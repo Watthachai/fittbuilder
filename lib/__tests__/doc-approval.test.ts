@@ -77,6 +77,17 @@ describe("approvalState", () => {
     expect(approvalState([approved], sent, read)).toEqual({ kind: "approved", request: approved });
   });
 
+  // Case #52 added the headline. It prints, so adding one after approval is a
+  // change; a quotation approved before the field existed is not.
+  it("stays approved from before the headline, and is changed once one is added", () => {
+    const older: Record<string, unknown> = { ...sent };
+    delete older.headline;
+    const approved = row({ status: "approved", snapshot: stored(older) });
+    expect(approvalState([approved], sent, read)).toEqual({ kind: "approved", request: approved });
+    const offered = { ...sent, headline: { ...sent.headline, text: "Exclusive Offer" } };
+    expect(approvalState([approved], offered, read)).toEqual({ kind: "changed", request: approved });
+  });
+
   it("is changed when the snapshot cannot be read as a document", () => {
     const approved = row({ status: "approved", snapshot: { rows: "not a list" } });
     expect(approvalState([approved], sent, read)).toEqual({ kind: "changed", request: approved });

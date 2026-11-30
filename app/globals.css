@@ -834,6 +834,21 @@ body {
   white-space: nowrap;
   padding: 1px 0;
 }
+/* Case #52: what makes this quotation special, under its number (QuoteHeadline).
+   Wider than the lines around it, so the values keep their own width (1%) and
+   the labels' column takes the rest: each label stays beside its value. */
+.fitt-paper .q-meta tr:not(.q-headline) td {
+  width: 1%;
+}
+.fitt-paper .q-meta .q-headline td {
+  padding: 4px 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink-dim);
+}
+.fitt-paper .q-meta .q-headline.is-accent td {
+  color: var(--accent-ink);
+}
 
 /* ---- the two parties ---- */
 .fitt-paper .q-parties {

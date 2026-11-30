@@ -581,6 +581,29 @@ export default function Quotation({
           />
         </Field>
       </div>
+      {/* One line under the number on paper (QuoteHeadline, case #52). */}
+      <div className="mt-3">
+        <Field label="ข้อความเด่นใต้เลขที่">
+          <input
+            value={doc.headline.text}
+            onChange={(e) => edit((d) => ({ ...d, headline: { ...d.headline, text: e.target.value } }))}
+            maxLength={80}
+            placeholder="เช่น Exclusive Offer – ประหยัด 311,000 บาท หรือ Monthly – 40,000 บาท/เดือน (ไม่บังคับ)"
+            className={inputCls}
+            disabled={readOnly}
+          />
+        </Field>
+        <label className="mt-2 flex items-center gap-2 text-[0.78125rem] text-chalk-dim">
+          <input
+            type="checkbox"
+            checked={doc.headline.accent}
+            onChange={(e) => edit((d) => ({ ...d, headline: { ...d.headline, accent: e.target.checked } }))}
+            disabled={readOnly}
+            className="h-4 w-4 accent-shine"
+          />
+          ใช้สีของแบรนด์ ให้ลูกค้าเห็นชัด (ไม่ติ๊กจะเป็นตัวหนาสีเทา)
+        </label>
+      </div>
 
       {/* Line items */}
       <div className="mt-5 flex items-center gap-2">

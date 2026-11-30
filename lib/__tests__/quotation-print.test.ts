@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import QuotationPrint from "@/components/studio/QuotationPrint";
 import QuoteTerms from "@/components/studio/QuoteTerms";
 import {
+  accentInk,
+  emptyHeadline,
   emptyRow,
   emptyTerm,
   newDoc,
@@ -13,6 +15,7 @@ import {
   restoreTermText,
   termTextEdited,
   withDueLine,
+  type QuoteHeadline,
 } from "@/lib/quote";
 import type { Shot } from "@/lib/shots";
 
@@ -327,5 +330,64 @@ describe("the instalment rows in the editor", () => {
     expect(panel(presetUat()[0])).not.toContain("คืนค่าข้อความ");
     expect(panel({ ...presetUat()[0], due: "" })).toContain("คืนค่าข้อความ");
     expect(panel({ ...presetUat()[0], due: "" }, true)).not.toContain("คืนค่าข้อความ");
+  });
+});
+
+/**
+ * Case #52: what makes this quotation special prints as one line right under
+ * its number, as the reporter sketched it — "Annual – ปีแรก 770,000 บาท", or
+ * "Exclusive Offer – ประหยัด 311,000 บาท" in the brand's colour.
+ */
+describe("the headline under the quotation's number", () => {
+  const paper = (headline: Partial<QuoteHeadline>) =>
+    renderToStaticMarkup(
+      createElement(QuotationPrint, {
+        doc: {
+          ...newDoc([], "Pace", "2026-11-30"),
+          quoteNo: "SQP12611-0012",
+          headline: { ...emptyHeadline(), ...headline },
+          brand: { ...newDoc([], "Pace", "2026-11-30").brand, accent: "#f59e0b" },
+        },
+        shots: [],
+        modules: [],
+        draft: false,
+      })
+    );
+
+  it("prints between the number and the date", () => {
+    const html = paper({ text: "Exclusive Offer – ประหยัด 311,000 บาท" });
+    const number = html.indexOf("SQP12611-0012");
+    const headline = html.indexOf("Exclusive Offer – ประหยัด 311,000 บาท");
+    const date = html.indexOf("วันที่ :");
+    expect(number).toBeGreaterThan(-1);
+    expect(number).toBeLessThan(headline);
+    expect(headline).toBeLessThan(date);
+  });
+
+  it("is in the brand's colour, darkened to read as text, when asked to stand out", () => {
+    expect(paper({ text: "Exclusive Offer", accent: true })).toContain('class="q-headline is-accent"');
+    expect(paper({ text: "Exclusive Offer", accent: true })).toContain("--accent-ink:#b87708");
+    expect(paper({ text: "Annual – ปีแรก 770,000 บาท" })).toContain('class="q-headline"');
+  });
+
+  it("prints nothing when it is empty or blank", () => {
+    expect(paper({})).not.toContain("q-headline");
+    expect(paper({ text: "   " })).not.toContain("q-headline");
+  });
+
+  it("reads as empty from a quotation saved before it existed", () => {
+    const saved = JSON.parse(JSON.stringify(newDoc([], "Pace", "2026-11-30")));
+    delete saved.headline;
+    expect(parseDoc(saved, "")?.headline).toEqual(emptyHeadline());
+  });
+});
+
+describe("accentInk", () => {
+  it("darkens the brand colour a quarter of the way to black", () => {
+    expect(accentInk("#f59e0b")).toBe("#b87708");
+  });
+
+  it("works from the default colour when the brand's is not a colour", () => {
+    expect(accentInk("red; background: url(x)")).toBe("#b87708");
   });
 });

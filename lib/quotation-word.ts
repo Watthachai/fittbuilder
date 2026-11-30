@@ -7,6 +7,7 @@ import {
   formatTHB,
   lineTotal,
   lumpSumScope,
+  accentInk,
   maintenanceTotals,
   marketComparison,
   paymentHead,
@@ -142,6 +143,10 @@ export function quotationDocx(doc: QuoteDoc, shots: Shot[], modules: ProposalMod
         ["วันที่ :", thaiDateShort(doc.issuedAt)],
         ["ยืนราคาถึง :", thaiDateShort(validUntil(doc))],
       ],
+      headline: {
+        text: doc.headline.text.trim(),
+        color: doc.headline.accent ? accentInk(doc.brand.accent).slice(1).toUpperCase() : null,
+      },
       customer: {
         attn: doc.customerAttn,
         name: doc.customerName,

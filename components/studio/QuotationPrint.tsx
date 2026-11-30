@@ -12,6 +12,7 @@ import {
   quoteTotals,
   lineTotal,
   rowBasis,
+  accentInk,
   safeAccent,
   thaiDate,
   thaiDateShort,
@@ -73,12 +74,17 @@ export default function QuotationPrint({
   const clauses = acceptanceClauses(doc);
   const brand = doc.brand;
   const accent = safeAccent(brand.accent);
+  const headline = doc.headline.text.trim();
   // Thumbnails are the point of the inventory: the customer sees what they are
   // buying, not just a list of names.
   const gallery = shots.filter((s) => s.url);
 
   return (
-    <div id="fitt-print-root" className="fitt-paper" style={{ ["--accent" as string]: accent }}>
+    <div
+      id="fitt-print-root"
+      className="fitt-paper"
+      style={{ ["--accent" as string]: accent, ["--accent-ink" as string]: accentInk(accent) }}
+    >
       {draft && <DraftMark />}
       <table className="q-sheet">
         {/* Page furniture — repeats on every printed page. */}
@@ -103,6 +109,11 @@ export default function QuotationPrint({
                         <th>เลขที่ :</th>
                         <td>{doc.quoteNo || "—"}</td>
                       </tr>
+                      {headline && (
+                        <tr className={doc.headline.accent ? "q-headline is-accent" : "q-headline"}>
+                          <td colSpan={2}>{headline}</td>
+                        </tr>
+                      )}
                       <tr>
                         <th>วันที่ :</th>
                         <td>{thaiDateShort(doc.issuedAt)}</td>

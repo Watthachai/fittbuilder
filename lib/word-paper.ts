@@ -209,6 +209,8 @@ export interface Letterhead {
   title: string;
   /** The numbered lines under the title: [label, value]. */
   meta: [string, string][];
+  /** One line printed after the first numbered line (QuoteHeadline); `color` null is grey. */
+  headline?: { text: string; color: string | null };
   customer: { attn: string; name: string; address: string; phone: string };
   presentedBy: string;
   brand: QuoteBrand;
@@ -239,9 +241,17 @@ export function letterhead(h: Letterhead): Header {
           cell(left, [para(h.logo ? [fitImage(h.logo, 200, 84)] : [])]),
           cell(right, [
             para([run(h.title, { bold: true, size: fs(24) })], { alignment: AlignmentType.RIGHT }),
-            ...h.meta.map(([label, value]) =>
-              para([run("\t"), run(label, { bold: true }), run(`\t${value}`)], { tabStops: metaTabs })
-            ),
+            ...h.meta.flatMap(([label, value], i) => [
+              para([run("\t"), run(label, { bold: true }), run(`\t${value}`)], { tabStops: metaTabs }),
+              ...(i === 0 && h.headline?.text
+                ? [
+                    para([run(h.headline.text, { bold: true, size: fs(16), color: h.headline.color ?? DIM })], {
+                      alignment: AlignmentType.RIGHT,
+                      spacing: { before: px(4), after: px(6) },
+                    }),
+                  ]
+                : []),
+            ]),
           ]),
         ],
       }),

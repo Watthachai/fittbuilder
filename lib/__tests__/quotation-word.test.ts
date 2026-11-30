@@ -41,6 +41,27 @@ describe("the quotation as a Word file", () => {
 });
 
 describe("the quotation's switches in the Word file", () => {
+  // Case #52: the headline prints right under the number, as on paper.
+  it("prints the headline between the number and the date", async () => {
+    const doc = quote({ headline: { text: "Exclusive Offer – ประหยัด 311,000 บาท", accent: false } });
+    const { header } = await readWord(quotationDocx(doc, [], [], NO_ART));
+    expect(header).toContain("SQP12605-0007\nExclusive Offer – ประหยัด 311,000 บาท\n\tวันที่ :");
+  });
+
+  it("colours the headline with the darkened brand colour when asked to stand out", async () => {
+    const doc = quote({
+      headline: { text: "Exclusive Offer – ประหยัด 311,000 บาท", accent: true },
+      brand: { ...quote().brand, accent: "#f59e0b" },
+    });
+    const { headerXml } = await readWord(quotationDocx(doc, [], [], NO_ART));
+    expect(headerXml).toMatch(/<w:b\/>(?:(?!<\/w:rPr>).)*<w:color w:val="B87708"\/>(?:(?!<\/w:r>).)*Exclusive Offer/);
+  });
+
+  it("prints nothing between the number and the date without a headline", async () => {
+    const { header } = await readWord(quotationDocx(quote(), [], [], NO_ART));
+    expect(header).toContain("SQP12605-0007\n\tวันที่ :");
+  });
+
   it("leaves the price basis out when it is switched off", async () => {
     const on = await readWord(quotationDocx(quote(), [], [], NO_ART));
     const off = await readWord(quotationDocx(quote({ showBasis: false }), [], [], NO_ART));

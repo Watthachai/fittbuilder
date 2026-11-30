@@ -234,6 +234,37 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 export const safeAccent = (v: string): string => (HEX.test(v) ? v : DEFAULT_ACCENT);
 
 /**
+ * The brand colour dark enough to read as text on white: a quarter of the way
+ * to black. The accent is chosen for rules and borders, and an amber that
+ * reads well as a dashed line is too pale for words.
+ */
+export function accentInk(v: string): string {
+  const hex = safeAccent(v);
+  const dark = (at: number) =>
+    Math.round(parseInt(hex.slice(at, at + 2), 16) * 0.75)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${dark(1)}${dark(3)}${dark(5)}`;
+}
+
+/**
+ * What makes this quotation special, one line right under its number (case #52,
+ * after the reporter's own sketch): "Annual – ปีแรก 770,000 บาท", or
+ * "Exclusive Offer – ประหยัด 311,000 บาท" in the brand's colour.
+ *
+ * Its own field rather than the edition's name: edition names are the
+ * sender's notes ("ก่อนดึง v2 กลับ") and not for the customer. It is document
+ * content, so each edition keeps its own. Empty prints nothing.
+ */
+export interface QuoteHeadline {
+  text: string;
+  /** In the brand's colour (accentInk); otherwise grey. */
+  accent: boolean;
+}
+
+export const emptyHeadline = (): QuoteHeadline => ({ text: "", accent: false });
+
+/**
  * Quote the whole job as one line at one agreed figure.
  *
  * Some customers do not want to see the scope priced screen by screen. Not
@@ -346,6 +377,7 @@ export interface QuoteDoc {
   /** The person sending it — printed under "นำเสนอโดย". */
   presentedBy: string;
   quoteNo: string;
+  headline: QuoteHeadline;
   /** ISO date (yyyy-mm-dd); the printed page formats it Thai. */
   issuedAt: string;
   validDays: number;
@@ -734,6 +766,7 @@ export function newDoc(shots: Shot[], projectName: string, today: string): Quote
     customerPhone: "",
     presentedBy: "",
     quoteNo: `Q-${today.replace(/-/g, "")}`,
+    headline: emptyHeadline(),
     issuedAt: today,
     validDays: 30,
     rows: rowsFromShots(shots),
@@ -821,6 +854,7 @@ export function parseDoc(payload: unknown, fallbackDate: string): QuoteDoc | nul
   const acc = obj(o.acceptance);
   const ma = obj(o.ma);
   const brand = obj(o.brand);
+  const headline = obj(o.headline);
   const lump = obj(o.lumpSum);
   const fallbackMa = defaultMaintenance();
   const terms = (raw: unknown[]): PaymentTerm[] =>
@@ -869,6 +903,7 @@ export function parseDoc(payload: unknown, fallbackDate: string): QuoteDoc | nul
     customerPhone: str(o.customerPhone),
     presentedBy: str(o.presentedBy),
     quoteNo: str(o.quoteNo),
+    headline: { text: str(headline.text), accent: bool(headline.accent, false) },
     issuedAt: str(o.issuedAt) || fallbackDate,
     validDays: n(o.validDays, 30),
     rows,

@@ -5,8 +5,9 @@ import { docContent, NUMBER_FIELDS } from "./doc-approval";
  *
  * The document itself is one row that every keystroke saves over, so "keep this
  * price, try another" had nowhere to live. An edition is that price kept apart
- * (migration 0069). Editions are never changed: going back to one copies it onto
- * the open document and it stays as it was.
+ * (migration 0069). What an edition says is never changed: going back to one
+ * copies it onto the open document and it stays as it was. Only its name can
+ * change, and one no longer wanted can be removed (case #52, migration 0071).
  *
  * Called an edition because "version" here is the Standard or Premium tier and
  * "revision" is the demo's history.

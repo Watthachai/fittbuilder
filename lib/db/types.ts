@@ -204,7 +204,7 @@ export interface Database {
         };
         Relationships: [];
       };
-      /** A copy of a quotation or proposal someone chose to keep (migration 0069). Added to, never changed. */
+      /** A copy of a quotation or proposal someone chose to keep (migration 0069). Only its name changes; it can be removed (0071). */
       fittbuilder_doc_editions: {
         Row: {
           id: string;
@@ -226,7 +226,10 @@ export interface Database {
           label?: string;
           payload: Json;
         };
-        Update: never;
+        /** The name only: the database refuses any other column. */
+        Update: {
+          label?: string;
+        };
         Relationships: [];
       };
       /** A quotation or proposal sent for approval, and the decision (migration 0063). Written only through its functions. */

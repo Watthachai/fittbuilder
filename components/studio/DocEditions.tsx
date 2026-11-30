@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { BookmarkPlus, ChevronDown, ChevronRight, Loader2, RotateCcw } from "lucide-react";
+import { BookmarkPlus, ChevronDown, ChevronRight, Loader2, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import type { ApprovalDocKind } from "@/lib/doc-approval";
 import { editionName, keptLabel, matchingEdition, type DocEdition } from "@/lib/doc-editions";
-import { listEditions, saveEdition } from "@/lib/doc-editions-store";
+import { deleteEdition, listEditions, renameEdition, saveEdition } from "@/lib/doc-editions-store";
+import { confirm, promptText } from "@/lib/confirm";
 import { toast } from "@/lib/toast";
 import type { VersionKey } from "@/lib/version-keys";
 
@@ -20,6 +21,8 @@ const reason = (e: unknown) => ({ description: e instanceof Error ? e.message : 
  * kept as an edition of its own unless one already says the same. Approval needs
  * no step here either. It compares the open document with what was approved, so
  * going back to the approved edition reads as approved and anything else does not.
+ *
+ * An edition can be renamed or removed (case #52); what it says is never edited.
  *
  * For people who can edit the document; a read-only panel does not show it.
  * @param read reads a stored document; must be stable between renders.
@@ -106,6 +109,53 @@ export function DocEditions<T extends object>({
     }
   };
 
+  const rename = async (edition: DocEdition) => {
+    const typed = await promptText({
+      title: `แก้ชื่อ v${edition.number}`,
+      label: "ชื่อฉบับ",
+      placeholder: "เว้นว่างได้ จะแสดงเป็นเลขฉบับอย่างเดียว",
+      defaultValue: edition.label,
+      confirmLabel: "บันทึกชื่อ",
+    });
+    if (typed === null) return;
+    const label = typed.trim();
+    if (label === edition.label) return;
+    if (label.length > 120) {
+      toast.error("ชื่อฉบับยาวได้ไม่เกิน 120 ตัวอักษร");
+      return;
+    }
+    setBusy(true);
+    try {
+      const renamed = await renameEdition(edition.id, label);
+      setEditions((list) => (list ?? []).map((e) => (e.id === renamed.id ? renamed : e)));
+      toast.success(`เปลี่ยนชื่อเป็น ${editionName(renamed)} แล้ว`);
+    } catch (e) {
+      toast.error("แก้ชื่อฉบับไม่สำเร็จ", reason(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (edition: DocEdition) => {
+    const ok = await confirm({
+      title: `ลบ ${editionName(edition)}?`,
+      message: "ลบฉบับนี้ถาวร — กู้คืนไม่ได้ เอกสารที่เปิดอยู่ไม่เปลี่ยน",
+      confirmLabel: "ลบ",
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await deleteEdition(edition.id);
+      setEditions((list) => (list ?? []).filter((e) => e.id !== edition.id));
+      toast.success(`ลบ ${editionName(edition)} แล้ว`);
+    } catch (e) {
+      toast.error("ลบฉบับไม่สำเร็จ", reason(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="mt-3 rounded-lg border border-night-edge p-2.5">
       <div className="flex items-center justify-between gap-2">
@@ -165,7 +215,27 @@ export function DocEditions<T extends object>({
         <ul className="mt-2 space-y-1">
           {editions.map((edition) => (
             <li key={edition.id} className="rounded-md border border-night-edge px-2 py-1.5">
-              <p className="break-words text-[0.78125rem] text-chalk">{editionName(edition)}</p>
+              <div className="flex items-start gap-0.5">
+                <p className="min-w-0 flex-1 break-words text-[0.78125rem] text-chalk">{editionName(edition)}</p>
+                <button
+                  onClick={() => void rename(edition)}
+                  disabled={busy}
+                  aria-label={`แก้ชื่อ v${edition.number}`}
+                  title="แก้ชื่อ"
+                  className="shrink-0 rounded p-1 text-chalk-dim transition hover:text-chalk disabled:opacity-50"
+                >
+                  <Pencil size={11} />
+                </button>
+                <button
+                  onClick={() => void remove(edition)}
+                  disabled={busy}
+                  aria-label={`ลบ v${edition.number}`}
+                  title="ลบ"
+                  className="shrink-0 rounded p-1 text-chalk-dim transition hover:text-halt disabled:opacity-50"
+                >
+                  <Trash2 size={11} />
+                </button>
+              </div>
               <p className="text-[0.6875rem] text-chalk-dim">
                 {edition.savedByName} · {when(edition.savedAt)}
               </p>

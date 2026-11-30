@@ -6,7 +6,7 @@ import type { ApprovalDocKind } from "./doc-approval";
 import type { DocEdition } from "./doc-editions";
 import type { VersionKey } from "./version-keys";
 
-/** Keeping and listing a document's editions (migration 0069). */
+/** Keeping, listing, renaming and removing a document's editions (migrations 0069, 0071). */
 const TABLE = "fittbuilder_doc_editions";
 const COLUMNS = "id, number, label, payload, saved_by_name, saved_at";
 
@@ -60,4 +60,20 @@ export async function saveEdition(
     .single();
   if (error) throw error;
   return toEdition(data);
+}
+
+/** Give an edition another name; what it says stays as it was kept. Empty takes the name away. */
+export async function renameEdition(id: string, label: string): Promise<DocEdition> {
+  const { data, error } = await createClient().from(TABLE).update({ label }).eq("id", id).select(COLUMNS);
+  if (error) throw error;
+  // No row back: someone removed it meanwhile, or this person may no longer edit the project.
+  if (!data?.length) throw new Error("ฉบับนี้ถูกลบไปแล้ว หรือคุณไม่มีสิทธิ์แก้เอกสารนี้");
+  return toEdition(data[0]);
+}
+
+/** Remove an edition for good. */
+export async function deleteEdition(id: string): Promise<void> {
+  const { data, error } = await createClient().from(TABLE).delete().eq("id", id).select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error("ฉบับนี้ถูกลบไปแล้ว หรือคุณไม่มีสิทธิ์แก้เอกสารนี้");
 }

@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/client";
 import { currentUser } from "@/lib/current-user";
 import type { Json } from "@/lib/db/types";
 import { parseDoc, type QuoteDoc } from "./quote";
-import type { VersionKey } from "./versions";
+import type { VersionKey } from "./version-keys";
 
 /**
  * Load/save a quotation — one per (project, version).

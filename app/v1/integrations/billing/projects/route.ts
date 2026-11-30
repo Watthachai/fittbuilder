@@ -18,7 +18,7 @@ const RATE_PER_MINUTE = 120;
 
 export async function GET(request: Request) {
   const requestId = randomUUID();
-  const auth = await authenticateBilling(request.headers.get("authorization"));
+  const auth = await authenticateBilling(request.headers.get("authorization"), requestId);
   if (!auth.ok) return billingError(auth.code, auth.message, requestId);
   const limit = await rateLimit(`billing:${auth.binding.id}`, RATE_PER_MINUTE, 60_000);
   if (!limit.ok) return billingError("rate_limited", "เรียกถี่เกินไป รอแล้วลองใหม่", requestId, limit.retryAfter);

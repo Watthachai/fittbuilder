@@ -1,7 +1,7 @@
 import { lineTotal, maintenanceTotals, parseDoc, paymentSchedule, quoteTotals, type QuoteDoc } from "@/lib/quote";
 import { parseProposal, type ProposalDoc } from "@/lib/proposal";
 import { docsFromFiles } from "@/lib/define";
-import { VERSION_KEYS } from "@/lib/versions";
+import { VERSION_KEYS } from "@/lib/version-keys";
 import type { ProjectFiles } from "@/lib/types";
 import type { Json } from "@/lib/db/types";
 import type {

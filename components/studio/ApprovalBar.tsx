@@ -15,7 +15,7 @@ import { parseProposal } from "@/lib/proposal";
 import { parseDoc, thaiDateShort } from "@/lib/quote";
 import { toast } from "@/lib/toast";
 import { useApprovalInbox } from "@/components/approvals/ApprovalInbox";
-import type { VersionKey } from "@/lib/versions";
+import type { VersionKey } from "@/lib/version-keys";
 
 // The reasons fittbuilder_project_approvers gives (migrations 0065, 0066).
 const ROLE_LABEL: Record<string, string> = {

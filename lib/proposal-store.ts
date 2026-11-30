@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/client";
 import { currentUser } from "@/lib/current-user";
 import type { Json } from "@/lib/db/types";
 import { parseProposal, type ProposalDoc } from "./proposal";
-import type { VersionKey } from "./versions";
+import type { VersionKey } from "./version-keys";
 
 /**
  * Load/save the project's one proposal.

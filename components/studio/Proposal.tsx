@@ -24,7 +24,7 @@ import { getProjectLetterhead, nextProjectDocNumber } from "@/lib/orgs";
 import { loadUserBrand } from "@/lib/user-brand";
 import { listShots, type Shot } from "@/lib/shots";
 import { docFileName, formatDocNo } from "@/lib/doc-number";
-import type { VersionKey } from "@/lib/versions";
+import type { VersionKey } from "@/lib/version-keys";
 import type { ProjectFiles } from "@/lib/types";
 import { toast } from "@/lib/toast";
 import { printSheet } from "@/lib/print-sheet";

@@ -30,7 +30,7 @@ import { useOrgSkillName } from "@/lib/skills/use-org-skill";
 import FittcoreExportModal from "./FittcoreExportModal";
 import { useIsAdmin } from "@/lib/useIsAdmin";
 import CaseBell from "@/components/cases/CaseBell";
-import type { VersionKey } from "@/lib/versions";
+import type { VersionKey } from "@/lib/version-keys";
 import ProjectPresence from "./ProjectPresence";
 import TeamChat from "./TeamChat";
 import VoiceSource from "./VoiceSource";

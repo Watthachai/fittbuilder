@@ -2,7 +2,8 @@
 
 import type { ProjectFiles, ProjectRecord } from "./types";
 import { docsFromFiles } from "./define";
-import { versionTag, type VersionKey } from "./versions";
+import { versionTag } from "./versions";
+import type { VersionKey } from "./version-keys";
 import { retargetAssetProxy } from "./asset-retarget";
 import { exportSiteUrl } from "./export-origin";
 

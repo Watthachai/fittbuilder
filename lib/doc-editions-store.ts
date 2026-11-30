@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/db/types";
 import type { ApprovalDocKind } from "./doc-approval";
 import type { DocEdition } from "./doc-editions";
-import type { VersionKey } from "./versions";
+import type { VersionKey } from "./version-keys";
 
 /** Keeping and listing a document's editions (migration 0069). */
 const TABLE = "fittbuilder_doc_editions";

@@ -39,6 +39,21 @@ export const CHANGE_BADGE: Record<ChangeType, { label: string; className: string
 // Newest first. SemVer: fix → PATCH, feature → MINOR, breaking → MAJOR.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.130.3",
+    date: "2026-11-30",
+    title: "FITT Billing เปิดรายละเอียดโปรเจกต์ได้แล้ว",
+    items: [
+      {
+        type: "fix",
+        text: "FITT Billing ขอรายละเอียดโปรเจกต์ทีละโปรเจกต์ได้แล้ว เดิมได้ข้อผิดพลาด 500 ทุกครั้ง ทั้งปุ่มเช็กตอนนี้และการเช็กอัตโนมัติทุก 5 นาที ส่วนการค้นรายชื่อโปรเจกต์ใช้ได้ตามปกติอยู่แล้ว",
+      },
+      {
+        type: "improvement",
+        text: "เมื่อ FITT Billing ได้คำตอบว่าระบบไม่พร้อมตอนตรวจกุญแจ บันทึกของเซิร์ฟเวอร์จะมีรหัสคำขอเดียวกับที่ Billing ได้รับ ทีมค้นหาสาเหตุจากรหัสที่ Billing แจ้งมาได้ทันที",
+      },
+    ],
+  },
+  {
     version: "0.130.2",
     date: "2026-11-26",
     title: "รับสรุปการประชุมจาก FITT Voice ที่ยาวได้ถึง 40,000 ตัวอักษร",

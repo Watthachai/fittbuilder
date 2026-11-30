@@ -4,7 +4,8 @@ import {
   ArrowRight, Check, ClipboardList, FileText, FlaskConical, Hammer, Loader2, RotateCcw,
   Rocket, ShieldCheck, Sparkles,
 } from "lucide-react";
-import { VERSION_KEYS, VERSION_LABEL, type VersionKey } from "@/lib/versions";
+import { VERSION_KEYS, type VersionKey } from "@/lib/version-keys";
+import { VERSION_LABEL } from "@/lib/versions";
 import { PHASES, phaseDef, phaseIndex, type PhaseId } from "@/lib/phases";
 
 /** Review phases whose advance gate needs an AI-generated report doc. */

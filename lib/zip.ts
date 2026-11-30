@@ -1,7 +1,8 @@
 "use client";
 
 import type { ProjectFiles } from "./types";
-import { versionTag, type VersionKey } from "./versions";
+import { versionTag } from "./versions";
+import type { VersionKey } from "./version-keys";
 import { retargetAssetProxy } from "./asset-retarget";
 import { exportSiteUrl } from "./export-origin";
 

@@ -6,7 +6,7 @@ import type { ApprovalDocKind } from "@/lib/doc-approval";
 import { editionName, keptLabel, matchingEdition, type DocEdition } from "@/lib/doc-editions";
 import { listEditions, saveEdition } from "@/lib/doc-editions-store";
 import { toast } from "@/lib/toast";
-import type { VersionKey } from "@/lib/versions";
+import type { VersionKey } from "@/lib/version-keys";
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Bangkok" });

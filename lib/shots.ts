@@ -1,7 +1,7 @@
 "use client";
 
 import { createClient } from "@/lib/supabase/client";
-import type { VersionKey } from "@/lib/versions";
+import type { VersionKey } from "@/lib/version-keys";
 
 /**
  * The screen inventory: one PNG per screen (and per modal hanging off it),

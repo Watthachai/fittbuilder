@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/db/types";
 import type { ProjectFiles } from "@/lib/types";
+import { VERSION_KEYS, type VersionKey } from "@/lib/version-keys";
 
 /**
  * The two sellable versions of a demo.
@@ -24,9 +25,6 @@ import type { ProjectFiles } from "@/lib/types";
  * project read never drags a version nobody asked for (migration 0031 explains
  * why that matters — project rows already reach 4.3 MB).
  */
-
-export const VERSION_KEYS = ["standard", "premium"] as const;
-export type VersionKey = (typeof VERSION_KEYS)[number];
 
 export const VERSION_LABEL: Record<VersionKey, string> = {
   standard: "ปกติ",

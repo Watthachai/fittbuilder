@@ -5,7 +5,7 @@ import { Braces, ChevronDown, FileText, Rocket, Send, Server, X } from "lucide-r
 import Markdown from "./Markdown";
 import Overlay from "@/components/ui/Overlay";
 import GlassSurface from "@/components/ui/GlassSurface";
-import type { VersionKey } from "@/lib/versions";
+import type { VersionKey } from "@/lib/version-keys";
 import type { ProjectRecord } from "@/lib/types";
 import { docsFromFiles } from "@/lib/define";
 import {

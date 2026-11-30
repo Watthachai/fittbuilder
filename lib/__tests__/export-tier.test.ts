@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { versionTag, VERSION_KEYS } from "@/lib/versions";
+import { versionTag } from "@/lib/versions";
+import { VERSION_KEYS } from "@/lib/version-keys";
 
 /**
  * Two tiers of one project export as two different products.

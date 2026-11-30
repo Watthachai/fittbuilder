@@ -18,7 +18,7 @@ import Overlay from "@/components/ui/Overlay";
 import GlassSurface from "@/components/ui/GlassSurface";
 import ImageLightbox from "@/components/ui/ImageLightbox";
 import { clearShots, deleteShot, listShots, thumbUrls, uploadShot, type Shot } from "@/lib/shots";
-import type { VersionKey } from "@/lib/versions";
+import type { VersionKey } from "@/lib/version-keys";
 import { pageFiles, type ScreenMap } from "@/lib/screen-map";
 import { screenIndexCoverage } from "@/lib/screen-index";
 import { SHOT_BRIDGE_VERSION } from "@/lib/scaffold";

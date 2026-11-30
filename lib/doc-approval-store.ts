@@ -5,7 +5,7 @@ import { currentUser } from "@/lib/current-user";
 import { approvalAlerts, type ApprovalAlert } from "./approval-notice";
 import type { Json } from "@/lib/db/types";
 import type { ApprovalDocKind, ApprovalRow, ApprovalStage, ApprovalStatus } from "./doc-approval";
-import type { VersionKey } from "./versions";
+import type { VersionKey } from "./version-keys";
 
 /**
  * Reads and writes for approving quotations and proposals (migration 0063).

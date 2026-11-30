@@ -6,8 +6,8 @@ import {
   parkedVersions,
   switchVersion,
   VERSION_LABEL,
-  type VersionKey,
 } from "@/lib/versions";
+import type { VersionKey } from "@/lib/version-keys";
 import {
   useCallback,
   useEffect,

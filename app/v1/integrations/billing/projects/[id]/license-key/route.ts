@@ -15,7 +15,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }) {
   const requestId = randomUUID();
-  const auth = await authenticateBilling(request.headers.get("authorization"));
+  const auth = await authenticateBilling(request.headers.get("authorization"), requestId);
   if (!auth.ok) return billingError(auth.code, auth.message, requestId);
   const limit = await rateLimit(`billing:${auth.binding.id}`, RATE_PER_MINUTE, 60_000);
   if (!limit.ok) return billingError("rate_limited", "เรียกถี่เกินไป รอแล้วลองใหม่", requestId, limit.retryAfter);

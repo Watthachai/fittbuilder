@@ -10,6 +10,7 @@ import {
   proposalTimeline,
   screenDocFor,
   stepJourney,
+  textBlocks,
 } from "@/lib/proposal";
 import type { Shot } from "@/lib/shots";
 
@@ -272,5 +273,43 @@ describe("parseProposal", () => {
 
   it("backfills screenDocs for documents stored before the field existed", () => {
     expect(round({})!.screenDocs).toEqual({});
+  });
+});
+
+/**
+ * "สภาพการทำงานในปัจจุบัน" is typed (or drafted) as lines, often an intro line
+ * then "- " points. The paper ran them into one paragraph; the reader wants
+ * the points as 1. 2. 3.
+ */
+describe("the lines of a typed text as paragraphs and numbered points", () => {
+  it("keeps an intro line as a paragraph and its dashed lines as one list", () => {
+    expect(textBlocks("ปัญหาที่พบในปัจจุบัน (Pain Points)\n- พนักงานขายขาดเครื่องมือ\n- ข้อมูลอยู่ในความจำ")).toEqual([
+      { kind: "para", text: "ปัญหาที่พบในปัจจุบัน (Pain Points)" },
+      { kind: "list", items: ["พนักงานขายขาดเครื่องมือ", "ข้อมูลอยู่ในความจำ"] },
+    ]);
+  });
+
+  it("reads bullets and hand-typed numbers alike, and drops the numbers it will print itself", () => {
+    expect(textBlocks("1. ก\n2) ข\n• ค\n* ง")).toEqual([{ kind: "list", items: ["ก", "ข", "ค", "ง"] }]);
+  });
+
+  it("skips blank lines, and starts a new list after a line that is not a point", () => {
+    expect(textBlocks("- ก\n\n- ข\nสรุป\n- ค\n")).toEqual([
+      { kind: "list", items: ["ก", "ข"] },
+      { kind: "para", text: "สรุป" },
+      { kind: "list", items: ["ค"] },
+    ]);
+  });
+
+  it("leaves a figure or a minus sign at the start of a line as text", () => {
+    expect(textBlocks("1.5 ล้านบาทต่อปี\n-5% ทุกไตรมาส\n2566 ยอดตก")).toEqual([
+      { kind: "para", text: "1.5 ล้านบาทต่อปี" },
+      { kind: "para", text: "-5% ทุกไตรมาส" },
+      { kind: "para", text: "2566 ยอดตก" },
+    ]);
+  });
+
+  it("gives nothing for a blank text", () => {
+    expect(textBlocks("  \n ")).toEqual([]);
   });
 });

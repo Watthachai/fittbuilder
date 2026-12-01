@@ -69,6 +69,35 @@ export function howLines(how: string): string[] {
     .filter(Boolean);
 }
 
+/** A typed text read for paper: a line of prose, or a run of points numbered 1. 2. 3. */
+export type TextBlock = { kind: "para"; text: string } | { kind: "list"; items: string[] };
+
+/** A point's own marker — a bullet, or a number the paper prints itself. "1.5" and "-5%" are not markers. */
+const POINT = /^(?:[-•*–]|\d+[.)])\s+/;
+
+/**
+ * A typed text as paragraphs and numbered lists, for "สภาพการทำงานในปัจจุบัน".
+ * Each line is one block; consecutive lines starting with a bullet or a
+ * hand-typed number make one list, and the paper numbers it from 1. Blank
+ * lines are spacing, not breaks — only a line that is not a point ends a list.
+ */
+export function textBlocks(text: string): TextBlock[] {
+  const blocks: TextBlock[] = [];
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (!POINT.test(line)) {
+      blocks.push({ kind: "para", text: line });
+      continue;
+    }
+    const item = line.replace(POINT, "");
+    const last = blocks[blocks.length - 1];
+    if (last?.kind === "list") last.items.push(item);
+    else blocks.push({ kind: "list", items: [item] });
+  }
+  return blocks;
+}
+
 /** The stored doc for a screen name, or null — names join after trimming. */
 export function screenDocFor(doc: ProposalDoc, name: string): ScreenDoc | null {
   const d = doc.screenDocs[name.trim()];

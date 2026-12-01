@@ -473,12 +473,15 @@ export default function Proposal({
               <textarea
                 value={doc.context}
                 onChange={(e) => edit((d) => ({ ...d, context: e.target.value }))}
-                rows={3}
-                placeholder="เช่น ทุกวันนี้ทีมขายจดออเดอร์ลงกระดาษ แล้วมาคีย์ซ้ำตอนเย็น ตัวเลขสต๊อกไม่ตรงกันระหว่างหน้าร้านกับคลัง…"
+                rows={4}
+                placeholder={"เช่น ทุกวันนี้ทีมขายจดออเดอร์ลงกระดาษ\n- คีย์ซ้ำตอนเย็นทุกวัน\n- ตัวเลขสต๊อกไม่ตรงกันระหว่างหน้าร้านกับคลัง"}
                 className={inputCls}
                 disabled={readOnly}
               />
             </Field>
+            <p className="mt-1.5 text-[0.78125rem] leading-relaxed text-chalk-dim">
+              ขึ้นบรรทัดใหม่แล้วใส่ - นำหน้า จะพิมพ์เป็นข้อ 1. 2. 3.
+            </p>
           </div>
 
           {/* Points: the three-column argument. */}

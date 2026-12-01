@@ -157,3 +157,12 @@ describe("blank lines in a part's points", () => {
     expect(paper(["ค้นหาเอกสาร", "", "  ", "ส่งออกผลการค้นหา", "", ""])).toBe(paper(["ค้นหาเอกสาร", "ส่งออกผลการค้นหา"]));
   });
 });
+
+describe("the current situation on paper", () => {
+  it("prints the dashed points as a numbered list under the intro line", () => {
+    const doc = { ...newProposal("Pace", "2026-12-01"), context: "ปัญหาที่พบ (Pain Points)\n- ขาดเครื่องมือ\n- ข้อมูลกระจัดกระจาย" };
+    const html = renderToStaticMarkup(createElement(ProposalPrint, { doc, quote: null, shots: [] }));
+    expect(html).toContain("<p>ปัญหาที่พบ (Pain Points)</p><ol><li>ขาดเครื่องมือ</li><li>ข้อมูลกระจัดกระจาย</li></ol>");
+    expect(html).not.toContain("- ขาดเครื่องมือ");
+  });
+});

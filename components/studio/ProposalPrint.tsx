@@ -7,6 +7,7 @@ import {
   screenDocFor,
   proposalTimeline,
   stepJourney,
+  textBlocks,
   type ProposalDoc,
 } from "@/lib/proposal";
 import { partPoints } from "@/lib/proposal-modules";
@@ -132,7 +133,17 @@ export default function ProposalPrint({
               {doc.context.trim() && (
                 <section className="q-block p-context">
                   <h2>สภาพการทำงานในปัจจุบัน</h2>
-                  <p>{doc.context}</p>
+                  {textBlocks(doc.context).map((b, i) =>
+                    b.kind === "para" ? (
+                      <p key={i}>{b.text}</p>
+                    ) : (
+                      <ol key={i}>
+                        {b.items.map((x, j) => (
+                          <li key={j}>{x}</li>
+                        ))}
+                      </ol>
+                    )
+                  )}
                 </section>
               )}
 

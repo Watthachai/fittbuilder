@@ -8,13 +8,14 @@ import { Packer, type Document } from "docx";
  * docx objects that build it: `header` is the page furniture that repeats on
  * every page, `body` is the document itself, and `pictures` counts the
  * pictures placed in each. `headerXml` is the header as Word stores it, for
- * what text alone cannot show (bold, colour).
+ * what text alone cannot show (bold, colour), and `bodyXml` the same for the
+ * body (list numbering).
  * Line breaks inside a paragraph come back as "\n", tabs as "\t", and each
  * paragraph ends with "\n".
  */
 export async function readWord(
   doc: Document
-): Promise<{ header: string; headerXml: string; body: string; pictures: { header: number; body: number } }> {
+): Promise<{ header: string; headerXml: string; body: string; bodyXml: string; pictures: { header: number; body: number } }> {
   const zip = await JSZip.loadAsync(await Packer.toBuffer(doc));
   const names = Object.keys(zip.files);
   const read = (name: string) => zip.file(name)!.async("string");
@@ -25,6 +26,7 @@ export async function readWord(
     header: text(headers),
     headerXml: headers,
     body: text(body),
+    bodyXml: body,
     pictures: { header: count(headers), body: count(body) },
   };
 }

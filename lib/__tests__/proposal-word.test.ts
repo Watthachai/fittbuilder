@@ -92,3 +92,22 @@ describe("blank lines in a part's points, as a Word file", () => {
     expect(blank.body).toBe(clean.body);
   });
 });
+
+describe("the current situation as a Word file", () => {
+  it("writes the intro, then each dashed point as its own numbered paragraph", async () => {
+    const word = await readWord(
+      proposalDocx(proposal({ context: "ปัญหาที่พบ (Pain Points)\n- ขาดเครื่องมือ\n- ข้อมูลกระจัดกระจาย" }), quote, shots, art)
+    );
+    expect(word.body).toContain("ปัญหาที่พบ (Pain Points)\nขาดเครื่องมือ\nข้อมูลกระจัดกระจาย\n");
+    expect(word.body).not.toContain("- ขาดเครื่องมือ");
+    // The numbering sits in the point's own paragraph.
+    expect(word.bodyXml).toMatch(/<w:p><w:pPr>(?:(?!<\/w:p>).)*<w:numPr>(?:(?!<\/w:p>).)*ขาดเครื่องมือ/);
+  });
+
+  it("numbers a second list from 1 again", async () => {
+    const word = await readWord(proposalDocx(proposal({ context: "- ก\nสรุป\n- ข", excluded: [] }), quote, shots, art));
+    const numIds = [...word.bodyXml.matchAll(/<w:numId w:val="(\d+)"\/>/g)].map((m) => m[1]);
+    expect(numIds).toHaveLength(2);
+    expect(numIds[0]).not.toBe(numIds[1]);
+  });
+});

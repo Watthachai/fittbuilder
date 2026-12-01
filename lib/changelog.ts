@@ -39,6 +39,18 @@ export const CHANGE_BADGE: Record<ChangeType, { label: string; className: string
 // Newest first. SemVer: fix → PATCH, feature → MINOR, breaking → MAJOR.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.131.1",
+    date: "2026-12-01",
+    title: "สภาพการทำงานในปัจจุบันพิมพ์เป็นข้อ 1. 2. 3.",
+    items: [
+      {
+        type: "fix",
+        text: "ในข้อเสนอโครงการ ช่อง “สภาพการทำงานในปัจจุบัน” ที่พิมพ์แยกบรรทัดและใส่ - นำหน้าไว้ เคยถูกพิมพ์ต่อกันเป็นย่อหน้ายาวย่อหน้าเดียว ตอนนี้พิมพ์เป็นข้อ 1. 2. 3. ทั้งตอนพิมพ์ บันทึกเป็น PDF และไฟล์ Word บรรทัดที่ไม่มี - นำหน้าพิมพ์เป็นย่อหน้าแยกตามที่ขึ้นบรรทัดไว้",
+      },
+    ],
+    guide: "proposal",
+  },
+  {
     version: "0.131.0",
     date: "2026-11-30",
     title: "แก้ชื่อหรือลบฉบับที่บันทึกไว้ได้ และใส่ข้อความเด่นใต้เลขที่ใบเสนอราคา",

@@ -1290,6 +1290,17 @@ body {
   max-width: 82ch;
   line-height: 1.55;
 }
+/* The typed points, numbered by the paper (textBlocks) — same list as .q-clauses. */
+.fitt-paper .p-context ol {
+  list-style: decimal outside;
+  margin: 2px 0 0;
+  padding-left: 22px;
+  max-width: 82ch;
+}
+.fitt-paper .p-context li {
+  margin-top: 2px;
+  line-height: 1.55;
+}
 .fitt-paper .p-points {
   width: 100%;
   border-collapse: collapse;

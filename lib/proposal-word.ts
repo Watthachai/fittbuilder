@@ -6,6 +6,7 @@ import {
   proposalTimeline,
   screenDocFor,
   stepJourney,
+  textBlocks,
   type ProposalDoc,
   type ProposalStep,
 } from "@/lib/proposal";
@@ -53,7 +54,14 @@ export function proposalDocx(doc: ProposalDoc, quote: QuoteDoc | null, shots: Sh
   if (doc.subject) body.push(para([run(`เรื่อง : ${doc.subject}`, { bold: true })], { spacing: { before: px(14) } }));
 
   if (doc.context.trim()) {
-    body.push(heading("สภาพการทำงานในปัจจุบัน", accent), para(typed(doc.context)));
+    body.push(heading("สภาพการทำงานในปัจจุบัน", accent));
+    // Each list is its own numbering instance, so a second list starts at 1 again.
+    textBlocks(doc.context).forEach((b, k) => {
+      if (b.kind === "para") body.push(para([run(b.text)], { spacing: { before: px(3) } }));
+      else
+        for (const x of b.items)
+          body.push(para([run(x)], { numbering: { reference: LIST.numbered, level: 0, instance: k }, spacing: { before: px(3) } }));
+    });
   }
 
   if (points.length > 0) {

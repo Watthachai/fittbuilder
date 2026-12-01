@@ -672,9 +672,9 @@ export default function Quotation({
           />
         </Field>
       </div>
-      {/* One line under the number on paper (QuoteHeadline, case #52). */}
+      {/* One line above the number on paper (QuoteHeadline, cases #52 and #56). */}
       <div className="mt-3">
-        <Field label="ข้อความเด่นใต้เลขที่">
+        <Field label="ข้อความเด่นเหนือเลขที่">
           <input
             value={doc.headline.text}
             onChange={(e) => edit((d) => ({ ...d, headline: { ...d.headline, text: e.target.value } }))}

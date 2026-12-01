@@ -39,6 +39,22 @@ export const CHANGE_BADGE: Record<ChangeType, { label: string; className: string
 // Newest first. SemVer: fix → PATCH, feature → MINOR, breaking → MAJOR.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.132.1",
+    date: "2026-12-01",
+    title: "ข้อความเด่นย้ายไปอยู่เหนือเลขที่ใบเสนอราคา",
+    items: [
+      {
+        type: "improvement",
+        text: "ข้อความเด่น เช่น Exclusive Offer – ประหยัด 311,000 บาท พิมพ์ใต้หัวเอกสาร เหนือเลขที่ แทนที่จะอยู่ใต้เลขที่ ทั้งตอนพิมพ์ บันทึกเป็น PDF และไฟล์ Word ช่องในหน้าแก้ไขเปลี่ยนชื่อเป็น “ข้อความเด่นเหนือเลขที่”",
+      },
+      {
+        type: "fix",
+        text: "ในไฟล์ Word ป้าย “เลขที่ :” ขยับให้มีที่พอสำหรับเลขที่ที่มีชื่อฉบับต่อท้ายยาวๆ เลขที่จึงอยู่บรรทัดเดียวข้างป้าย ไม่ตกไปอยู่ใต้ป้าย",
+      },
+    ],
+    guide: "doc-editions",
+  },
+  {
     version: "0.132.0",
     date: "2026-12-01",
     title: "ใบเสนอราคารายปีหรือรายเดือน เลข Rev. อัตโนมัติ และชื่อฉบับต่อท้ายเลขที่",

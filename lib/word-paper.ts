@@ -204,12 +204,22 @@ export function framedShot(img: WordImage, widthPx: number, alt: string): ImageR
 }
 
 /** Who the paper is addressed to and who sends it: the same in both documents. */
+/** Thai vowel and tone marks: printed above or below a letter, no width of their own. */
+const MARKS = /[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g;
+
+/**
+ * About how wide a numbered line's value prints, in css px: its letters at the
+ * average width of the face at 12.5px, a little generous. A Word file cannot
+ * measure text; an estimate that errs wide only moves the labels further left.
+ */
+const printedWidth = (text: string): number => text.replace(MARKS, "").length * 7.5;
+
 export interface Letterhead {
   /** "ใบเสนอราคา" / "ข้อเสนอโครงการ". */
   title: string;
   /** The numbered lines under the title: [label, value]. */
   meta: [string, string][];
-  /** One line printed after the first numbered line (QuoteHeadline); `color` null is grey. */
+  /** One line printed between the title and the numbered lines (QuoteHeadline, case #56); `color` null is grey. */
   headline?: { text: string; color: string | null };
   customer: { attn: string; name: string; address: string; phone: string };
   presentedBy: string;
@@ -229,8 +239,12 @@ export function letterhead(h: Letterhead): Header {
   // stop for the labels and one at the edge for the values. Tab stops rather
   // than a table nested in the cell, which Apple's renderer collapses to the
   // width of its text.
+  // The labels' stop sits 130px in from the edge, further for a value wider
+  // than that ("SQP-0002-Rev.1 (พิเศษ ลด 311,000 บาท)"): right-aligned text with
+  // no room before its stop wraps under its label.
+  const room = Math.max(130, ...h.meta.map(([, value]) => printedWidth(value) + 14));
   const metaTabs = [
-    { type: TabStopType.RIGHT, position: right - px(130) },
+    { type: TabStopType.RIGHT, position: Math.max(px(90), right - px(room)) },
     { type: TabStopType.RIGHT, position: right },
   ];
   const top = grid(
@@ -241,17 +255,17 @@ export function letterhead(h: Letterhead): Header {
           cell(left, [para(h.logo ? [fitImage(h.logo, 200, 84)] : [])]),
           cell(right, [
             para([run(h.title, { bold: true, size: fs(24) })], { alignment: AlignmentType.RIGHT }),
-            ...h.meta.flatMap(([label, value], i) => [
-              para([run("\t"), run(label, { bold: true }), run(`\t${value}`)], { tabStops: metaTabs }),
-              ...(i === 0 && h.headline?.text
-                ? [
-                    para([run(h.headline.text, { bold: true, size: fs(16), color: h.headline.color ?? DIM })], {
-                      alignment: AlignmentType.RIGHT,
-                      spacing: { before: px(4), after: px(6) },
-                    }),
-                  ]
-                : []),
-            ]),
+            ...(h.headline?.text
+              ? [
+                  para([run(h.headline.text, { bold: true, size: fs(16), color: h.headline.color ?? DIM })], {
+                    alignment: AlignmentType.RIGHT,
+                    spacing: { before: px(4), after: px(6) },
+                  }),
+                ]
+              : []),
+            ...h.meta.map(([label, value]) =>
+              para([run("\t"), run(label, { bold: true }), run(`\t${value}`)], { tabStops: metaTabs })
+            ),
           ]),
         ],
       }),

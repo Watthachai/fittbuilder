@@ -834,7 +834,7 @@ body {
   white-space: nowrap;
   padding: 1px 0;
 }
-/* Case #52: what makes this quotation special, under its number (QuoteHeadline).
+/* Case #52: what makes this quotation special (QuoteHeadline), above the number since case #56.
    Wider than the lines around it, so the values keep their own width (1%) and
    the labels' column takes the rest: each label stays beside its value. */
 .fitt-paper .q-meta tr:not(.q-headline) td {

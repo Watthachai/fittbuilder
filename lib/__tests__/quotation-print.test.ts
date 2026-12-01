@@ -338,7 +338,8 @@ describe("the instalment rows in the editor", () => {
  * its number, as the reporter sketched it — "Annual – ปีแรก 770,000 บาท", or
  * "Exclusive Offer – ประหยัด 311,000 บาท" in the brand's colour.
  */
-describe("the headline under the quotation's number", () => {
+// Case #56: the headline moved from under the number to above it.
+describe("the headline above the quotation's number", () => {
   const paper = (headline: Partial<QuoteHeadline>) =>
     renderToStaticMarkup(
       createElement(QuotationPrint, {
@@ -354,14 +355,14 @@ describe("the headline under the quotation's number", () => {
       })
     );
 
-  it("prints between the number and the date", () => {
+  it("prints between the title and the number", () => {
     const html = paper({ text: "Exclusive Offer – ประหยัด 311,000 บาท" });
-    const number = html.indexOf("SQP12611-0012");
+    const title = html.indexOf("<h1>");
     const headline = html.indexOf("Exclusive Offer – ประหยัด 311,000 บาท");
-    const date = html.indexOf("วันที่ :");
-    expect(number).toBeGreaterThan(-1);
-    expect(number).toBeLessThan(headline);
-    expect(headline).toBeLessThan(date);
+    const number = html.indexOf("เลขที่ :");
+    expect(title).toBeGreaterThan(-1);
+    expect(title).toBeLessThan(headline);
+    expect(headline).toBeLessThan(number);
   });
 
   it("is in the brand's colour, darkened to read as text, when asked to stand out", () => {

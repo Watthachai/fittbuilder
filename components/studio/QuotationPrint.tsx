@@ -107,15 +107,16 @@ export default function QuotationPrint({
                   <h1>{quoteTitle(doc)}</h1>
                   <table className="q-meta">
                     <tbody>
-                      <tr>
-                        <th>เลขที่ :</th>
-                        <td>{numberLine(doc)}</td>
-                      </tr>
+                      {/* Above the number: the first thing read under the title (case #56). */}
                       {headline && (
                         <tr className={doc.headline.accent ? "q-headline is-accent" : "q-headline"}>
                           <td colSpan={2}>{headline}</td>
                         </tr>
                       )}
+                      <tr>
+                        <th>เลขที่ :</th>
+                        <td>{numberLine(doc)}</td>
+                      </tr>
                       <tr>
                         <th>วันที่ :</th>
                         <td>{thaiDateShort(doc.issuedAt)}</td>

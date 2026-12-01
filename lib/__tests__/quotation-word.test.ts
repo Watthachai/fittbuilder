@@ -41,11 +41,11 @@ describe("the quotation as a Word file", () => {
 });
 
 describe("the quotation's switches in the Word file", () => {
-  // Case #52: the headline prints right under the number, as on paper.
-  it("prints the headline between the number and the date", async () => {
+  // Case #52, moved above the number by case #56: between the title and เลขที่, as on paper.
+  it("prints the headline between the title and the number", async () => {
     const doc = quote({ headline: { text: "Exclusive Offer – ประหยัด 311,000 บาท", accent: false } });
     const { header } = await readWord(quotationDocx(doc, [], [], NO_ART));
-    expect(header).toContain("SQP12605-0007\nExclusive Offer – ประหยัด 311,000 บาท\n\tวันที่ :");
+    expect(header).toContain("ใบเสนอราคา\nExclusive Offer – ประหยัด 311,000 บาท\n\tเลขที่ :");
   });
 
   it("colours the headline with the darkened brand colour when asked to stand out", async () => {
@@ -57,9 +57,9 @@ describe("the quotation's switches in the Word file", () => {
     expect(headerXml).toMatch(/<w:b\/>(?:(?!<\/w:rPr>).)*<w:color w:val="B87708"\/>(?:(?!<\/w:r>).)*Exclusive Offer/);
   });
 
-  it("prints nothing between the number and the date without a headline", async () => {
+  it("prints nothing between the title and the number without a headline", async () => {
     const { header } = await readWord(quotationDocx(quote(), [], [], NO_ART));
-    expect(header).toContain("SQP12605-0007\n\tวันที่ :");
+    expect(header).toContain("ใบเสนอราคา\n\tเลขที่ :");
   });
 
   it("leaves the price basis out when it is switched off", async () => {
@@ -230,5 +230,24 @@ describe("the quotation's title, name and revision as a Word file", () => {
   it("notes nothing on an original", async () => {
     const { body } = await readWord(quotationDocx(quote({ quoteNo: "SQP-0002" }), [], [], NO_ART));
     expect(body).not.toContain("ฉบับแก้ไข");
+  });
+});
+
+// A long number line (an edition name after a revision) must not run into its label.
+describe("the numbered lines' label column in the Word file", () => {
+  const labelStop = async (over: Partial<QuoteDoc>) => {
+    const { headerXml } = await readWord(quotationDocx(quote(over), [], [], NO_ART));
+    return Number(/<w:tab w:val="right" w:pos="(\d+)"\/>/.exec(headerXml)![1]);
+  };
+
+  it("stays where it was for an ordinary number", async () => {
+    expect(await labelStop({ quoteNo: "SQP12605-0007" })).toBe(await labelStop({ quoteNo: "SQP-0002" }));
+  });
+
+  it("moves left far enough for a number with an edition name", async () => {
+    const plain = await labelStop({ quoteNo: "SQP-0002" });
+    const named = await labelStop({ quoteNo: "SQP-0002-Rev.1", editionLabel: "พิเศษ ลด 311,000 บาท" });
+    // ~31 printed characters at ~7.5px each, against 130px for an ordinary number.
+    expect(plain - named).toBeGreaterThan(100 * 15);
   });
 });

@@ -29,14 +29,15 @@ export function formatDocNo(type: DocType, docCode: string, seq: number): string
 /**
  * The .pdf a browser saves is named after document.title, so the export path
  * sets it to this. "SQP12605-0002-บริษัท พิธานไลฟ์ จำกัด" — the number first so
- * files sort by issue order, the customer after so a human can read the list.
+ * files sort by issue order, the customer after so a human can read the list. A
+ * quotation puts its title suffix between them: "SQP-0002-รายปีราคาพิเศษ-…".
  *
  * Characters that break a filename on Windows/macOS (\ / : * ? " < > |) are
  * stripped; Thai and spaces are kept, since every OS in use here allows them.
- * Either part alone when the other is missing: the number when there is no
- * customer yet, the customer when a personal project has issued no number.
+ * A blank part is left out: the number alone when there is no customer yet,
+ * the customer alone when a personal project has issued no number.
  */
-export function docFileName(docNo: string, customerName: string): string {
+export function docFileName(...parts: string[]): string {
   const safe = (s: string) => s.replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, " ").trim();
-  return [safe(docNo), safe(customerName)].filter(Boolean).join("-");
+  return parts.map(safe).filter(Boolean).join("-");
 }

@@ -47,3 +47,11 @@ describe("docFileName", () => {
     expect(docFileName("", "บริษัท พิธานไลฟ์ จำกัด")).toBe("บริษัท พิธานไลฟ์ จำกัด");
   });
 });
+
+// Cases #53 and #55: a quotation's file carries its title suffix too.
+describe("docFileName with a title suffix", () => {
+  it("joins every part in order and drops the blank ones", () => {
+    expect(docFileName("SQP-0002-Rev.1", "รายปีราคาพิเศษ", "บริษัท ก")).toBe("SQP-0002-Rev.1-รายปีราคาพิเศษ-บริษัท ก");
+    expect(docFileName("SQP-0002", "  ", "บริษัท ก")).toBe("SQP-0002-บริษัท ก");
+  });
+});

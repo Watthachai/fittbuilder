@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BookmarkPlus, ChevronDown, ChevronRight, Loader2, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import type { ApprovalDocKind } from "@/lib/doc-approval";
-import { editionName, keptLabel, matchingEdition, type DocEdition } from "@/lib/doc-editions";
+import { editionName, editionTitle, keptLabel, matchingEdition, type DocEdition } from "@/lib/doc-editions";
 import { deleteEdition, listEditions, renameEdition, saveEdition } from "@/lib/doc-editions-store";
 import { confirm, promptText } from "@/lib/confirm";
 import { toast } from "@/lib/toast";
@@ -27,6 +27,8 @@ const reason = (e: unknown) => ({ description: e instanceof Error ? e.message : 
  * For people who can edit the document; a read-only panel does not show it.
  * @param read reads a stored document; must be stable between renders.
  * @param onRestore puts the edition's content on the open document.
+ * @param numberOf the number a document was kept with, listed before its name; must be stable.
+ * @param suggestLabel the name offered when keeping the open document.
  */
 export function DocEditions<T extends object>({
   projectId,
@@ -35,6 +37,8 @@ export function DocEditions<T extends object>({
   doc,
   read,
   onRestore,
+  numberOf,
+  suggestLabel,
 }: {
   projectId: string;
   kind: ApprovalDocKind;
@@ -42,6 +46,8 @@ export function DocEditions<T extends object>({
   doc: T;
   read: (payload: unknown) => T | null;
   onRestore: (saved: T) => void;
+  numberOf?: (doc: T) => string;
+  suggestLabel?: (doc: T) => string;
 }) {
   const [editions, setEditions] = useState<DocEdition[] | null>(null);
   const [open, setOpen] = useState(false);
@@ -67,6 +73,17 @@ export function DocEditions<T extends object>({
     () => (open && editions ? matchingEdition(doc, editions, read) : null),
     [open, doc, editions, read]
   );
+
+  // Read once per list, not per keystroke on the open document.
+  const keptNumbers = useMemo(() => {
+    const numbers = new Map<string, string>();
+    if (!numberOf || !editions) return numbers;
+    for (const e of editions) {
+      const saved = read(e.payload);
+      if (saved) numbers.set(e.id, numberOf(saved));
+    }
+    return numbers;
+  }, [editions, read, numberOf]);
 
   const keep = async () => {
     setBusy(true);
@@ -168,7 +185,10 @@ export function DocEditions<T extends object>({
           <span>ฉบับที่บันทึกไว้{editions?.length ? ` (${editions.length})` : ""}</span>
         </button>
         <button
-          onClick={() => setNaming((v) => !v)}
+          onClick={() => {
+            if (!naming) setLabel(suggestLabel?.(doc) ?? "");
+            setNaming((v) => !v);
+          }}
           disabled={busy}
           className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-night-edge px-2 py-1 font-display text-[0.78125rem] text-chalk transition hover:border-shine/60 disabled:opacity-50"
         >
@@ -216,7 +236,9 @@ export function DocEditions<T extends object>({
           {editions.map((edition) => (
             <li key={edition.id} className="rounded-md border border-night-edge px-2 py-1.5">
               <div className="flex items-start gap-0.5">
-                <p className="min-w-0 flex-1 break-words text-[0.78125rem] text-chalk">{editionName(edition)}</p>
+                <p className="min-w-0 flex-1 break-words text-[0.78125rem] text-chalk">
+                  {editionTitle(edition, keptNumbers.get(edition.id) ?? "")}
+                </p>
                 <button
                   onClick={() => void rename(edition)}
                   disabled={busy}

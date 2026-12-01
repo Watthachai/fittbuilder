@@ -38,7 +38,13 @@ import {
   type Size,
 } from "@/lib/quote";
 import { loadQuote, saveQuote } from "@/lib/quote-store";
-import { restoredDoc } from "@/lib/doc-editions";
+import {
+  numberAtExport,
+  QUOTE_KIND_LABEL,
+  restoredQuote,
+  switchKind,
+  TITLE_SUFFIX_PICKS,
+} from "@/lib/quote-number";
 import { ApprovalBar, readQuote, useDocApproval } from "./ApprovalBar";
 import { DocEditions } from "./DocEditions";
 import { loadProposal } from "@/lib/proposal-store";
@@ -74,6 +80,12 @@ import { CoEditMarks, CoEditors } from "./CoEditMarks";
  */
 
 const SIZES: Size[] = ["S", "M", "L"];
+
+
+/** The number an edition was kept with, listed before its name (case #55). */
+const keptNumber = (d: QuoteDoc): string => d.quoteNo;
+/** The name offered when keeping the quotation: its ชื่อฉบับ. */
+const keptName = (d: QuoteDoc): string => d.editionLabel;
 
 export default function Quotation({
   projectId,
@@ -344,15 +356,29 @@ export default function Quotation({
     current: QuoteDoc
   ): Promise<{ docNo: string; shots: Shot[]; modules: ProposalModule[] }> => {
     // Issue the running document number on first export, then freeze it into
-    // the doc so a reprint keeps the same one (SQP12605-0002). Only for a
-    // workspace project — a personal one keeps whatever is in the field.
+    // the doc so a reprint keeps the same one (SQP12605-0002). Approved again
+    // since, it is the next revision (SQP12605-0002-Rev.1, cases #53/#55). Only
+    // for a workspace project — a personal one keeps whatever is in the field.
     let docNo = current.quoteNo;
-    if (orgId && !docNo.startsWith("SQP")) {
+    if (orgId && approval.state.kind === "approved") {
+      const approvedBy = approval.state.request.id;
       try {
-        const letterhead = await getProjectLetterhead(projectId);
-        const seq = await nextProjectDocNumber(projectId);
-        docNo = formatDocNo("quotation", letterhead?.docCode ?? "", seq);
-        edit((d) => ({ ...d, quoteNo: docNo }));
+        const at = numberAtExport(current, approvedBy);
+        const next =
+          at === "issue"
+            ? {
+                quoteNo: formatDocNo(
+                  "quotation",
+                  (await getProjectLetterhead(projectId))?.docCode ?? "",
+                  await nextProjectDocNumber(projectId)
+                ),
+                numberedBy: approvedBy,
+              }
+            : at;
+        docNo = next.quoteNo;
+        if (next.quoteNo !== current.quoteNo || next.numberedBy !== current.numberedBy) {
+          edit((d) => ({ ...d, ...next }));
+        }
       } catch (e) {
         toast.error("ออกเลขที่เอกสารไม่สำเร็จ", {
           description: e instanceof Error ? e.message : undefined,
@@ -404,7 +430,7 @@ export default function Quotation({
       await printSheet(
         () => setSheet({ shots: printable, modules, draft: false }),
         () => setSheet(null),
-        { fileName: docFileName(docNo, doc.customerName) }
+        { fileName: docFileName(docNo, doc.titleSuffix, doc.customerName) }
       );
     } finally {
       setExporting(null);
@@ -430,7 +456,7 @@ export default function Quotation({
           setSheet(null);
           setPreview(materials);
         },
-        { fileName: `ตัวอย่าง-${docFileName(doc.quoteNo, doc.customerName)}` }
+        { fileName: `ตัวอย่าง-${docFileName(doc.quoteNo, doc.titleSuffix, doc.customerName)}` }
       );
     } finally {
       setExporting(null);
@@ -448,7 +474,7 @@ export default function Quotation({
         { ...doc, quoteNo: docNo },
         fresh,
         modules,
-        docFileName(docNo, doc.customerName)
+        docFileName(docNo, doc.titleSuffix, doc.customerName)
       );
       if (missing > 0) toast.warning(`ไฟล์ Word ขาดภาพ ${missing} ภาพ`, { description: "โหลดภาพไม่สำเร็จ ลองบันทึกอีกครั้ง" });
     } catch (e) {
@@ -544,6 +570,29 @@ export default function Quotation({
           </Field>
         </div>
       </div>
+      {/* Yearly or monthly, each on its own number and schedule (cases #53, #55). */}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <span className="font-display text-[0.71875rem] uppercase tracking-widest text-chalk-dim">แบบใบเสนอราคา</span>
+        <div className="flex items-center gap-0.5 rounded-lg border border-night-edge bg-night p-0.5">
+          {(["yearly", "monthly"] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              onClick={() => edit((d) => switchKind(d, kind))}
+              disabled={readOnly}
+              aria-pressed={doc.kind === kind}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition disabled:opacity-50 ${
+                doc.kind === kind ? "bg-shine text-night" : "text-chalk-dim hover:text-chalk"
+              }`}
+            >
+              {QUOTE_KIND_LABEL[kind]}
+            </button>
+          ))}
+        </div>
+        <span className="text-[0.71875rem] text-chalk-dim">
+          แต่ละแบบมีเลขที่และตารางงวดของตัวเอง สลับกลับมาได้ของเดิม
+        </span>
+      </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-4">
         <Field label="เรื่อง">
           <input
@@ -576,6 +625,48 @@ export default function Quotation({
             min={0}
             value={doc.validDays}
             onChange={(e) => edit((d) => ({ ...d, validDays: Number(e.target.value) }))}
+            className={inputCls}
+            disabled={readOnly}
+          />
+        </Field>
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div>
+          <Field label="คำต่อท้ายหัวเอกสาร">
+            <input
+              value={doc.titleSuffix}
+              onChange={(e) => edit((d) => ({ ...d, titleSuffix: e.target.value }))}
+              maxLength={40}
+              placeholder="ใบเสนอราคา - … (ไม่บังคับ)"
+              className={inputCls}
+              disabled={readOnly}
+            />
+          </Field>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {TITLE_SUFFIX_PICKS.map((pick) => (
+              <button
+                key={pick}
+                type="button"
+                onClick={() => edit((d) => ({ ...d, titleSuffix: pick }))}
+                disabled={readOnly}
+                aria-pressed={doc.titleSuffix === pick}
+                className={`rounded-full border px-2 py-0.5 text-[0.71875rem] transition disabled:opacity-50 ${
+                  doc.titleSuffix === pick
+                    ? "border-shine text-shine"
+                    : "border-night-edge text-chalk-dim hover:text-chalk"
+                }`}
+              >
+                {pick}
+              </button>
+            ))}
+          </div>
+        </div>
+        <Field label="ชื่อฉบับ (พิมพ์ต่อท้ายเลขที่)">
+          <input
+            value={doc.editionLabel}
+            onChange={(e) => edit((d) => ({ ...d, editionLabel: e.target.value }))}
+            maxLength={60}
+            placeholder="เช่น Annual – ปีแรก 770,000 บาท (ไม่บังคับ)"
             className={inputCls}
             disabled={readOnly}
           />
@@ -1113,7 +1204,9 @@ export default function Quotation({
               version={version}
               doc={doc}
               read={readQuote}
-              onRestore={(saved) => edit((d) => restoredDoc(saved, d))}
+              onRestore={(saved) => edit((d) => restoredQuote(saved, d))}
+              numberOf={keptNumber}
+              suggestLabel={keptName}
             />
           )}
           {orgId !== null && (

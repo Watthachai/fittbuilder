@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyOps, diffDoc } from "../co-edit";
 import { approvalState, type ApprovalRow } from "../doc-approval";
-import { editionName, matchingEdition, restoredDoc, type DocEdition } from "../doc-editions";
+import { editionName, editionTitle, matchingEdition, restoredDoc, type DocEdition } from "../doc-editions";
 import { newProposal, parseProposal } from "../proposal";
 import { newDoc, parseDoc, type QuoteDoc } from "../quote";
 
@@ -125,5 +125,16 @@ describe("pulling an edition back, with someone else on the document", () => {
     const { doc: there, complete } = applyOps(live, diffDoc(live, back));
     expect(complete).toBe(true);
     expect(stored(there)).toEqual(stored(back));
+  });
+});
+
+// Case #55: each kept quotation is listed under the number it was kept with.
+describe("editionTitle", () => {
+  it("puts the kept number before the edition's name", () => {
+    expect(editionTitle({ number: 3, label: "พิเศษ ลด 311,000 บาท" }, "SQP-0002-Rev.1")).toBe("SQP-0002-Rev.1 · v3 · พิเศษ ลด 311,000 บาท");
+  });
+
+  it("is the edition's name alone without a number", () => {
+    expect(editionTitle({ number: 3, label: "" }, "")).toBe("v3");
   });
 });

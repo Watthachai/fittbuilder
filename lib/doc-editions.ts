@@ -27,6 +27,10 @@ export interface DocEdition {
 export const editionName = ({ number, label }: Pick<DocEdition, "number" | "label">): string =>
   label ? `v${number} · ${label}` : `v${number}`;
 
+/** An edition in the list, under the number it was kept with: "SQP-0002-Rev.1 · v3 · พิเศษ ลด 311,000 บาท" (case #55). */
+export const editionTitle = (edition: Pick<DocEdition, "number" | "label">, keptNumber: string): string =>
+  keptNumber.trim() ? `${keptNumber.trim()} · ${editionName(edition)}` : editionName(edition);
+
 /** What the open document kept as an edition is called when going back to another. */
 export const keptLabel = (goingBackTo: number): string => `ก่อนดึง v${goingBackTo} กลับ`;
 

@@ -359,6 +359,15 @@ export interface QuoteDiscount {
  */
 export type QuoteLayout = "list" | "cover";
 
+/** Priced by the year (60/40 by default) or as a monthly fee, each under its own number (cases #53, #55). */
+export type QuoteKind = "yearly" | "monthly";
+
+/** A quotation number and the approval it was last printed under (lib/quote-number). */
+export interface IssuedNumber {
+  quoteNo: string;
+  numberedBy: string | null;
+}
+
 export interface QuoteDoc {
   /** What the job is, on the paper's subject line. */
   subject: string;
@@ -378,6 +387,20 @@ export interface QuoteDoc {
   presentedBy: string;
   quoteNo: string;
   headline: QuoteHeadline;
+  /** Yearly or monthly. Switching puts the number and schedule in use aside (switchKind). */
+  kind: QuoteKind;
+  /** Printed after the title: "ใบเสนอราคา - รายปีราคาพิเศษ". Empty prints the title alone. */
+  titleSuffix: string;
+  /** This edition's name, printed after the number: "SQP-0002 (Annual – ปีแรก 770,000 บาท)". */
+  editionLabel: string;
+  /**
+   * The approval request the number was last printed under: printed under a
+   * newer one, the number is revised (-Rev.N). Null on a number printed before
+   * revisions were counted. Numbering, not content — outside approval (NUMBER_FIELDS).
+   */
+  numberedBy: string | null;
+  /** The other kind's number, put aside while this one is in use. Outside approval too. */
+  numberSaved: Partial<Record<QuoteKind, IssuedNumber>>;
   /** ISO date (yyyy-mm-dd); the printed page formats it Thai. */
   issuedAt: string;
   validDays: number;
@@ -767,6 +790,11 @@ export function newDoc(shots: Shot[], projectName: string, today: string): Quote
     presentedBy: "",
     quoteNo: `Q-${today.replace(/-/g, "")}`,
     headline: emptyHeadline(),
+    kind: "yearly",
+    titleSuffix: "",
+    editionLabel: "",
+    numberedBy: null,
+    numberSaved: {},
     issuedAt: today,
     validDays: 30,
     rows: rowsFromShots(shots),
@@ -812,6 +840,19 @@ function parseDiscount(o: Record<string, unknown>): QuoteDiscount {
   }
   const legacy = o.discountPercent;
   return { kind: "percent", value: typeof legacy === "number" && Number.isFinite(legacy) ? legacy : 0 };
+}
+
+/** The numbers put aside per kind. One that does not read as a number is dropped, as if never issued. */
+function parseNumberSaved(raw: unknown): Partial<Record<QuoteKind, IssuedNumber>> {
+  const saved: Partial<Record<QuoteKind, IssuedNumber>> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return saved;
+  for (const kind of ["yearly", "monthly"] as const) {
+    const s = (raw as Record<string, unknown>)[kind];
+    if (!s || typeof s !== "object") continue;
+    const { quoteNo, numberedBy } = s as Record<string, unknown>;
+    if (typeof quoteNo === "string") saved[kind] = { quoteNo, numberedBy: typeof numberedBy === "string" ? numberedBy : null };
+  }
+  return saved;
 }
 
 export function parseDoc(payload: unknown, fallbackDate: string): QuoteDoc | null {
@@ -904,6 +945,12 @@ export function parseDoc(payload: unknown, fallbackDate: string): QuoteDoc | nul
     presentedBy: str(o.presentedBy),
     quoteNo: str(o.quoteNo),
     headline: { text: str(headline.text), accent: bool(headline.accent, false) },
+    // Every quotation before cases #53/#55 was a yearly one, untitled and unnamed.
+    kind: o.kind === "monthly" ? "monthly" : "yearly",
+    titleSuffix: str(o.titleSuffix),
+    editionLabel: str(o.editionLabel),
+    numberedBy: typeof o.numberedBy === "string" ? o.numberedBy : null,
+    numberSaved: parseNumberSaved(o.numberSaved),
     issuedAt: str(o.issuedAt) || fallbackDate,
     validDays: n(o.validDays, 30),
     rows,

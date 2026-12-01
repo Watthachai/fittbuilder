@@ -58,10 +58,12 @@ export type ApprovalState =
   | { kind: "changed"; request: ApprovalRow };
 
 /**
- * Issued on the first export and written into the document (SQP…, PRP…).
- * Counting them would undo an approval the moment the document is printed.
+ * Issued on the first export and written into the document (SQP…, PRP…), with
+ * what a quotation's numbering keeps beside its number: the approval it was
+ * printed under and the other kind's number (lib/quote-number). Counting them
+ * would undo an approval the moment the document is printed.
  */
-export const NUMBER_FIELDS: ReadonlySet<string> = new Set(["quoteNo", "proposalNo"]);
+export const NUMBER_FIELDS: ReadonlySet<string> = new Set(["quoteNo", "proposalNo", "numberedBy", "numberSaved"]);
 
 /** JSON with every object's keys sorted, so equal documents read the same. */
 function canonical(value: unknown): string {

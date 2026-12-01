@@ -209,3 +209,26 @@ describe("an instalment's blank wording in the Word file", () => {
     expect(both.body).toContain("100%");
   });
 });
+
+// Cases #53 and #55: the same title, name and revision note as on paper.
+describe("the quotation's title, name and revision as a Word file", () => {
+  it("prints the suffix in the title and the name after the number", async () => {
+    const { header } = await readWord(
+      quotationDocx(quote({ quoteNo: "SQP-0002", titleSuffix: "รายเดือน", editionLabel: "Monthly – 40,000 บาท/เดือน" }), [], [], NO_ART)
+    );
+    expect(header).toContain("ใบเสนอราคา - รายเดือน");
+    expect(header).toContain("SQP-0002 (Monthly – 40,000 บาท/เดือน)");
+  });
+
+  it("notes a revision by the first number before the signatures", async () => {
+    const { body } = await readWord(quotationDocx(quote({ quoteNo: "SQP-0002-Rev.1" }), [], [], NO_ART));
+    const note = body.indexOf("ใบเสนอราคาฉบับนี้เป็นฉบับแก้ไข และใช้แทนใบเสนอราคาเลขที่ SQP-0002 ฉบับเดิม");
+    expect(note).toBeGreaterThan(-1);
+    expect(note).toBeLessThan(body.indexOf("ลงนามผู้เสนอราคา"));
+  });
+
+  it("notes nothing on an original", async () => {
+    const { body } = await readWord(quotationDocx(quote({ quoteNo: "SQP-0002" }), [], [], NO_ART));
+    expect(body).not.toContain("ฉบับแก้ไข");
+  });
+});

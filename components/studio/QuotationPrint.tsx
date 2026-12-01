@@ -24,6 +24,7 @@ import {
   printsPrice,
 } from "@/lib/quote";
 import { acceptanceClauses } from "@/lib/quote-clauses";
+import { numberLine, quoteTitle, revisionNote } from "@/lib/quote-number";
 import { quoteSheet } from "@/lib/quote-sheet";
 import type { ProposalModule } from "@/lib/proposal-modules";
 import type { Shot } from "@/lib/shots";
@@ -75,6 +76,7 @@ export default function QuotationPrint({
   const brand = doc.brand;
   const accent = safeAccent(brand.accent);
   const headline = doc.headline.text.trim();
+  const revision = revisionNote(doc);
   // Thumbnails are the point of the inventory: the customer sees what they are
   // buying, not just a list of names.
   const gallery = shots.filter((s) => s.url);
@@ -102,12 +104,12 @@ export default function QuotationPrint({
                   )}
                 </div>
                 <div className="q-title">
-                  <h1>ใบเสนอราคา</h1>
+                  <h1>{quoteTitle(doc)}</h1>
                   <table className="q-meta">
                     <tbody>
                       <tr>
                         <th>เลขที่ :</th>
-                        <td>{doc.quoteNo || "—"}</td>
+                        <td>{numberLine(doc)}</td>
                       </tr>
                       {headline && (
                         <tr className={doc.headline.accent ? "q-headline is-accent" : "q-headline"}>
@@ -407,10 +409,12 @@ export default function QuotationPrint({
                 </section>
               )}
 
-              {doc.terms.trim() && (
+              {(doc.terms.trim() || revision) && (
                 <section className="q-block q-terms">
                   <h2>หมายเหตุ</h2>
-                  <pre>{doc.terms}</pre>
+                  {doc.terms.trim() && <pre>{doc.terms}</pre>}
+                  {/* A revision names the first number it replaces (cases #53, #55). */}
+                  {revision && <p className="q-revision">{revision}</p>}
                 </section>
               )}
 

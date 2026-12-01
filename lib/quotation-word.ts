@@ -24,6 +24,7 @@ import {
   type BillingCycle,
 } from "@/lib/quote";
 import { acceptanceClauses } from "@/lib/quote-clauses";
+import { numberLine, quoteTitle, revisionNote } from "@/lib/quote-number";
 import { bahtText } from "@/lib/baht-text";
 import type { ProposalModule } from "@/lib/proposal-modules";
 import { quoteSheet, type QuoteSheet, type SheetLine } from "@/lib/quote-sheet";
@@ -102,9 +103,11 @@ export function quotationDocx(doc: QuoteDoc, shots: Shot[], modules: ProposalMod
     }
   }
 
-  if (doc.terms.trim()) {
+  const revision = revisionNote(doc);
+  if (doc.terms.trim() || revision) {
     body.push(heading("หมายเหตุ", accent));
-    for (const line of doc.terms.replace(/\s+$/, "").split("\n")) body.push(para([run(line)]));
+    if (doc.terms.trim()) for (const line of doc.terms.replace(/\s+$/, "").split("\n")) body.push(para([run(line)]));
+    if (revision) body.push(para([run(revision, { bold: true })], { spacing: { before: px(4) } }));
   }
 
   body.push(
@@ -134,12 +137,12 @@ export function quotationDocx(doc: QuoteDoc, shots: Shot[], modules: ProposalMod
   }
 
   return wordDocument({
-    title: `ใบเสนอราคา ${doc.quoteNo}`.trim(),
+    title: `${quoteTitle(doc)} ${doc.quoteNo}`.trim(),
     creator: doc.brand.name,
     header: letterhead({
-      title: "ใบเสนอราคา",
+      title: quoteTitle(doc),
       meta: [
-        ["เลขที่ :", doc.quoteNo || "—"],
+        ["เลขที่ :", numberLine(doc)],
         ["วันที่ :", thaiDateShort(doc.issuedAt)],
         ["ยืนราคาถึง :", thaiDateShort(validUntil(doc))],
       ],

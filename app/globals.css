@@ -1141,6 +1141,11 @@ body {
   font: inherit;
   white-space: pre-wrap;
 }
+/* A revision names the number it replaces (cases #53, #55). */
+.fitt-paper .q-terms .q-revision {
+  margin-top: 4px;
+  font-weight: 600;
+}
 
 .fitt-paper .q-thanks {
   margin-top: 22px;

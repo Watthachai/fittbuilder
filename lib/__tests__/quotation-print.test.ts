@@ -391,3 +391,38 @@ describe("accentInk", () => {
     expect(accentInk("red; background: url(x)")).toBe("#b87708");
   });
 });
+
+/**
+ * Cases #53 and #55: the kind of offer in the title, the edition's name after
+ * the number, and a revision saying which number it replaces.
+ */
+describe("the quotation's title, name and revision on paper", () => {
+  const paper = (over: Partial<ReturnType<typeof newDoc>>) =>
+    renderToStaticMarkup(
+      createElement(QuotationPrint, {
+        doc: { ...newDoc([], "Pace", "2026-12-01"), quoteNo: "SQP-0002", ...over },
+        shots: [],
+        modules: [],
+        draft: false,
+      })
+    );
+
+  it("prints the suffix in the title and the name after the number", () => {
+    const html = paper({ titleSuffix: "รายปีราคาพิเศษ", editionLabel: "พิเศษ ลด 311,000 บาท" });
+    expect(html).toContain("<h1>ใบเสนอราคา - รายปีราคาพิเศษ</h1>");
+    expect(html).toContain("<td>SQP-0002 (พิเศษ ลด 311,000 บาท)</td>");
+  });
+
+  it("notes a revision by the first number, after the terms", () => {
+    const html = paper({ quoteNo: "SQP-0002-Rev.2", terms: "ราคานี้ไม่รวมค่าเดินทาง" });
+    const note = html.indexOf("ใบเสนอราคาฉบับนี้เป็นฉบับแก้ไข และใช้แทนใบเสนอราคาเลขที่ SQP-0002 ฉบับเดิม");
+    expect(note).toBeGreaterThan(html.indexOf("ราคานี้ไม่รวมค่าเดินทาง"));
+    expect(note).toBeLessThan(html.indexOf("ลงนามผู้เสนอราคา"));
+  });
+
+  it("prints the plain title and no note on an original", () => {
+    const html = paper({});
+    expect(html).toContain("<h1>ใบเสนอราคา</h1>");
+    expect(html).not.toContain("ฉบับแก้ไข");
+  });
+});

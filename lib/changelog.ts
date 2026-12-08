@@ -39,6 +39,20 @@ export const CHANGE_BADGE: Record<ChangeType, { label: string; className: string
 // Newest first. SemVer: fix → PATCH, feature → MINOR, breaking → MAJOR.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.133.0",
+    date: "2026-12-08",
+    title: "เดโมใช้ข้อมูลจริงจาก API ได้",
+    items: [
+      {
+        type: "feature",
+        text: "ใส่ API จริงไว้ใน Skill Template ได้ทั้งในหน้าแอดมินและผู้เชี่ยวชาญประจำ workspace (ที่อยู่ API, header ที่ใช้ส่งกุญแจ และ endpoint) ทุกเดโมของเทมเพลตนั้นจะดึงและบันทึกข้อมูลผ่าน API จริงแทนข้อมูลจำลอง มีปุ่มลองเรียกทีละ endpoint",
+      },
+      {
+        type: "feature",
+        text: "พิมพ์บอก API ในแชตของ studio ได้ ระบบบันทึก API ให้โปรเจกต์และทำหน้าจอที่ใช้ API นั้นในรอบเดียวกัน เรียกได้ทั้งอ่าน เพิ่ม แก้ไข และลบ ผ่านตัวกลางของ FITT Builder จึงใช้ได้แม้ API ไม่ได้เปิด CORS",
+      },
+    ],
+    guide: "template-api",
     version: "0.132.2",
     date: "2026-12-08",
     title: "หัวกระดาษขึ้นครบทุกหน้าของใบเสนอราคาและข้อเสนอโครงการ",

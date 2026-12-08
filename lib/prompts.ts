@@ -5,6 +5,7 @@ import { truncateDoc } from "./context-builder";
 import { DEMO_PACKAGE_JSON, TAILWIND_BROWSER_CDN } from "./scaffold";
 import type { DocKind } from "./types";
 import type { SkillTemplate } from "./skills/types";
+import type { ApiConnection } from "./skills/api";
 
 /** Format a skill's question bank as a prioritized interview checklist. */
 function renderQuestionBank(skill: SkillTemplate): string {
@@ -49,6 +50,38 @@ ${skill.seedData}${
 ${skill.designHints}`
       : ""
   }`;
+}
+
+/**
+ * The project's real APIs (lib/skills/api.ts), for the first build and for every
+ * edit: what each endpoint does and returns, and how the demo calls it — through
+ * src/api/client.ts, which the generate route writes. The key is never put in
+ * front of the model; it only lives in that file.
+ */
+export function renderApiConnections(apis: ApiConnection[]): string {
+  if (apis.length === 0) return "";
+  const fence = (text: string) => {
+    let ticks = "```";
+    while (text.includes(ticks)) ticks += "`";
+    return `${ticks}json\n${text}\n${ticks}`;
+  };
+  const blocks = apis.map((c) => {
+    const lines = c.endpoints.map((e) => {
+      const head = `- ${e.method} ${e.path}${e.description ? ` — ${e.description}` : ""}`;
+      return e.sample ? `${head}\n  ตัวอย่างข้อมูลที่ได้กลับมา:\n${fence(e.sample)}` : head;
+    });
+    return `Connection ${JSON.stringify(c.id)} — ${c.name} (${c.baseUrl}):\n${lines.join("\n") || "- (ยังไม่ได้ระบุ endpoint — ถามผู้ใช้ก่อนใช้)"}`;
+  });
+  return `API CONNECTIONS — real APIs this demo calls, instead of mock data for whatever they cover.
+src/api/client.ts is written for you on every turn (never write, edit or delete it). Use it:
+  import { api } from "./api/client"   (fix the relative path from the file you are in, e.g. "../api/client" from src/pages/)
+  const orders = await api<Order[]>(${JSON.stringify(apis[0].id)}, "/orders");
+  await api(${JSON.stringify(apis[0].id)}, "/orders", { method: "POST", body: { ... } });
+  await api(${JSON.stringify(apis[0].id)}, \`/orders/\${id}\`, { method: "DELETE" });
+It throws ApiError (a Thai message, and .status) — always catch it.
+RULES: load on mount with a visible loading state; on an error show its Thai message with a "ลองใหม่" button; a screen that changes data calls the real POST/PUT/PATCH/DELETE and refreshes from the API after it; type responses from the samples; keep mock data only for what no endpoint covers; never copy an API address, key or header value into any file.
+
+${blocks.join("\n\n")}`;
 }
 
 /**
@@ -130,7 +163,8 @@ const RUNTIME_RULES = `RULES THAT HOLD ON EVERY TURN — creating the project or
 - LANGUAGE follows the ORIGINAL BRIEF, not the spec documents — those get written up in Thai whatever the brief said, so taking the cue from them silently turns an English brief into a Thai app. Thai brief → every visible string in Thai (the Anuphan font is already loaded). English brief → every visible string in English. Where the brief spells out the exact wording of a string, reproduce it letter for letter; never translate copy that was given to you.
 - MODALS/DIALOGS/DRAWERS must be closeable four ways, all of them: an explicit close control (an × in the header AND/OR a "ปิด/ยกเลิก" button), the Escape key, a click on the backdrop, and — for accessibility and so tools can find it — the dialog root must carry role="dialog" aria-modal="true". The overlay wrapper (the fixed inset-0 backdrop) gets onClick={onClose}; the panel inside stops propagation (onClick={(e)=>e.stopPropagation()}) so a click on the panel does not close it. A modal a user can open but not close is a trap — and one with no role is invisible to the screen-inventory capture, which then reports it "ปิด modal นี้ไม่ได้".
 - EVERY modal/dialog/drawer MUST be rendered through a portal to document.body — \`import { createPortal } from "react-dom"\` then \`return createPortal(<div className="fixed inset-0 z-50 …">…</div>, document.body)\`. This is not a style preference, it is the only way the overlay covers the SCREEN. \`position: fixed\` resolves against the viewport ONLY while no ancestor creates a containing block, and transform, filter, backdrop-filter, perspective, will-change and contain all create one — so a single \`backdrop-blur\` on a nav, or a \`translate-x\` on a sidebar that slides, silently re-anchors the backdrop to that box. The dim then stops at the edge of <main>, the header and sidebar stay bright, and the dialog is centred inside a panel instead of the window. An ancestor with overflow-hidden clips it the same way. Rendering under <body> removes every one of those ancestors at once. NEVER position an overlay with \`absolute inset-0\` — that anchors to the nearest positioned ancestor by design and produces the identical bug.
-- Never call external APIs or backends. All data is local mock data in the React code.
+- Never call external APIs or backends yourself — EXCEPT the API connections listed under API CONNECTIONS (when this prompt has that section), and only through api() from src/api/client.ts. All other data is local mock data in the React code.
+- ADDING A REAL API FROM THE CHAT: when the user's message gives a real API to use — its address, and its endpoints or what to fetch from it — declare it with ONE directive per API, outside any file: <api>{"id":"erp","name":"ระบบ ERP","baseUrl":"https://api.example.com/v1","headers":[{"name":"x-api-key","value":"…"}],"endpoints":[{"method":"GET","path":"/orders","description":"รายการใบสั่งขาย","sample":"[{…}]"}]}</api> — id is a-z, 0-9 and - starting with a letter; methods are GET POST PUT PATCH DELETE; at most 5 APIs. To stop using one: <api-remove id="erp"/>. The studio saves it and writes src/api/client.ts in the same turn, so the screens you write now already import { api } from it and call api("erp", "/orders"). When the address, the endpoints, or the key/header the API needs are missing, ASK for them instead of guessing. NEVER write a key, a header value or an API address into any source file — they live only in the directive and in src/api/client.ts, which you never write or edit.
 - JSX TEXT (anything written between tags) may not contain a bare \`>\` or \`}\`. The preview compiles with esbuild, which rejects them outright — "The character ">" is not valid inside a JSX element" — and the WHOLE app stops, not just that page. Quoting a line of code, a comparison or an arrow as text is exactly where this happens: put it inside an expression, \`<code>{'if (parsed.length > 0)'}</code>\`, \`<span>{'> 90%'}</span>\`, or write the → character instead of "->". Backticks in JSX text are ordinary characters and protect nothing. When fixing this error, change the character itself; moving the text to another component keeps the same crash.
 - A function passed to a state setter runs LATER, not where it is written. Never read a ref (\`someRef.current\`) inside one — copy what you need into a local first: \`const start = dragRef.current; if (!start) return; setPos((p) => ({ ...p, x: start.x + dx }))\`. Written as \`setPos((p) => ({ ...p, x: dragRef.current!.x + dx }))\`, a pointer-up that clears the ref before React runs the updater crashes the whole app with "Cannot read properties of null" — the drag/pan/zoom handlers on canvases and floor plans are exactly where this happens.
 - NEVER build a paid-tier switch into the app (a "Free/Pro", "Standard/Premium" or "ปลดล็อก" toggle that reveals features already present in the code). Every demo here can be exported as a zip and built for a real customer, so a tier toggle ships the paid code inside the free customer's bundle — one DevTools click and it is unlocked. Build ONE tier: whatever the user asked for. A separate tier is a separate project (the studio forks one on request). A toggle that only changes data or appearance — theme, language, currency, a plan-comparison PRICING TABLE — is fine and not what this rule is about.`;
@@ -283,9 +317,11 @@ export function buildGenerationSystemPrompt(
   specContext?: string,
   persona?: string,
   skill?: SkillTemplate,
-  kit?: Record<string, string>
+  kit?: Record<string, string>,
+  apis?: ApiConnection[]
 ): string {
   const skillBlock = skill ? `${renderSkillForBuild(skill)}\n\n` : "";
+  const apiBlock = apis?.length ? `${renderApiConnections(apis)}\n\n` : "";
   // After the domain guidance, so the kit has the last word on how things look
   // and a template that still says "recharts" or "dark sidebar" loses to it.
   const kitBlock = kit ? `${renderKit(kit)}\n\n` : "";
@@ -297,10 +333,11 @@ ${RUNTIME_RULES}
 
 ${ARCHITECTURE}
 
-${skillBlock}${kitBlock}${specContext ? `${specContext}\n\n` : ""}${OUTPUT_CONTRACT}`;
+${skillBlock}${apiBlock}${kitBlock}${specContext ? `${specContext}\n\n` : ""}${OUTPUT_CONTRACT}`;
 }
 
-export function buildIterationSystemPrompt(persona?: string): string {
+export function buildIterationSystemPrompt(persona?: string, apis?: ApiConnection[]): string {
+  const apiBlock = apis?.length ? `\n\n${renderApiConnections(apis)}` : "";
   return `${persona ?? DEFAULT_BUILD_PERSONA}
 
 The user has an existing generated project and wants a modification described in plain language (Thai or English).
@@ -319,7 +356,7 @@ ITERATION RULES:
 6. STRUCTURE IS PART OF THE DELIVERABLE. Never grow a file past ~200 lines to fit the change, and never move page/feature code up into App.tsx. If the code you must touch sits inside an already-oversized file, extract exactly that region into a properly-named new file (pages/, components/, hooks/, data/, lib/) — a <file> block — and <edit> the old file to drop that region and import it back; make your change in the new file and leave the rest of the old one untouched. Split as you go; do not rewrite the whole project unless the user asked for it.
 7. A file you edit keeps EVERY export it had. Other files import those names — a restyle of components/ui/ui.tsx that drops Skeleton leaves kit.tsx importing nothing, and the whole app stops on "does not provide an export named 'Skeleton'". Restyle an export; never remove or rename one that another file imports.
 
-${RUNTIME_RULES}
+${RUNTIME_RULES}${apiBlock}
 
 ${ARCHITECTURE}
 

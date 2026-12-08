@@ -58,3 +58,14 @@ describe("retargetAssetProxy", () => {
     expect(retargetAssetProxy(files, PROD)).toBe(files);
   });
 });
+
+/** The API relay's address is baked the same way, and moves the same way (template API spec). */
+describe("the API relay's address", () => {
+  const PROD = "https://fitt-builder.example";
+  it("moves to the origin serving the studio, with the project and the destination kept", () => {
+    const src = 'const RELAY = "http://localhost:3000/api/relay?p=abc&url=";';
+    expect(retargetAssetProxyText(src, PROD)).toBe(`const RELAY = "${PROD}/api/relay?p=abc&url=";`);
+    expect(retargetAssetProxy({ "src/api/client.ts": src }, PROD)["src/api/client.ts"]).toContain(`${PROD}/api/relay?p=abc&url=`);
+  });
+});
+

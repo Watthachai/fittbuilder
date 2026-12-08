@@ -18,15 +18,19 @@ import type { ProjectFiles } from "@/lib/types";
  * keep their historical origin; every place that runs them normalizes.
  */
 
-/** An absolute origin immediately followed by our relay path. */
-const RELAY = /https?:\/\/[^\s"'`()\\]*?\/api\/asset\?url=/g;
+/**
+ * An absolute origin immediately followed by one of our relay paths: the media
+ * relay (/api/asset?url=) or the API relay (/api/relay?p=…, written into
+ * src/api/client.ts — lib/skills/api-client.ts). Only the origin moves; the
+ * relay path and everything after it stay as they were.
+ */
+const RELAY = /https?:\/\/[^\s"'`()\\]*?(\/api\/(?:asset\?url=|relay\?p=))/g;
 
 export function retargetAssetProxy(files: ProjectFiles, origin: string): ProjectFiles {
-  const target = `${origin}/api/asset?url=`;
   let changed = false;
   const out: ProjectFiles = {};
   for (const [path, contents] of Object.entries(files)) {
-    const next = contents.replace(RELAY, target);
+    const next = contents.replace(RELAY, `${origin}$1`);
     out[path] = next;
     if (next !== contents) changed = true;
   }
@@ -36,5 +40,5 @@ export function retargetAssetProxy(files: ProjectFiles, origin: string): Project
 
 /** Single-file form for the incremental write paths. */
 export function retargetAssetProxyText(contents: string, origin: string): string {
-  return contents.replace(RELAY, `${origin}/api/asset?url=`);
+  return contents.replace(RELAY, `${origin}$1`);
 }

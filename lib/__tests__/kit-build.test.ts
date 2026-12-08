@@ -121,7 +121,7 @@ describe("the generation prompt when a build starts with the kit", () => {
 describe("the generate route", () => {
   it("ships the kit on a first build of a back-office template only", () => {
     expect(route).toContain("const kit = !iteration && skill?.kit ? KIT_SOURCES : undefined;");
-    expect(route).toMatch(/persona,\s*skill,\s*kit\s*\)/);
+    expect(route).toMatch(/persona,\s*skill,\s*kit,\s*apis\s*\)/);
   });
 
   it("writes the kit before the model's first file", () => {

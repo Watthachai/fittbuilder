@@ -684,6 +684,7 @@ export interface Database {
           skill_id: string | null;
           org_id: string | null;
           runner_last: Json | null;
+          apis: Json | null;
           created_at: string;
           updated_at: string;
         };
@@ -705,6 +706,7 @@ export interface Database {
           skill_id?: string | null;
           org_id?: string | null;
           runner_last?: Json | null;
+          apis?: Json | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -726,6 +728,7 @@ export interface Database {
           skill_id?: string | null;
           org_id?: string | null;
           runner_last?: Json | null;
+          apis?: Json | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -905,6 +908,7 @@ export interface Database {
           domain_knowledge: string;
           build_guidance: string;
           seed_data: string;
+          apis: Json | null;
           design_hints: string | null;
           question_bank: Json;
           org_id: string | null;
@@ -926,6 +930,7 @@ export interface Database {
           domain_knowledge?: string;
           build_guidance?: string;
           seed_data?: string;
+          apis?: Json | null;
           design_hints?: string | null;
           question_bank?: Json;
           org_id?: string | null;
@@ -947,6 +952,7 @@ export interface Database {
           domain_knowledge?: string;
           build_guidance?: string;
           seed_data?: string;
+          apis?: Json | null;
           design_hints?: string | null;
           question_bank?: Json;
           org_id?: string | null;

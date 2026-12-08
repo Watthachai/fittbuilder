@@ -5,6 +5,8 @@
  * Build generation (incl. realistic seed data).
  */
 
+import type { ApiConnection } from "./api";
+
 export type SkillQuestionType = "single" | "multi" | "text";
 
 export interface SkillQuestion {
@@ -89,4 +91,6 @@ export interface SkillTemplate {
   kit?: boolean;
   /** What this domain sells on top of the standard build. */
   premiumOptions: PremiumOption[];
+  /** Real APIs every demo of this template calls (lib/skills/api.ts). */
+  apis?: ApiConnection[];
 }

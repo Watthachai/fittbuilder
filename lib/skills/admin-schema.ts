@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SKILL_IDS } from "./registry";
+import { apiConnectionsSchema } from "./api";
 
 /** Validation for admin-authored skill templates (request bodies). */
 export const skillQuestionSchema = z.object({
@@ -29,6 +30,7 @@ export const skillTemplateBodySchema = z.object({
   seedData: z.string().max(20_000).default(""),
   designHints: z.string().max(2_000).optional(),
   questionBank: z.array(skillQuestionSchema).max(30).default([]),
+  apis: apiConnectionsSchema.optional(),
 });
 
 /** Update: every field optional, slug immutable, plus an optional status change. */
@@ -55,6 +57,7 @@ export function bodyToRow(b: SkillTemplateBody, createdBy: string) {
     seed_data: b.seedData,
     design_hints: b.designHints ?? null,
     question_bank: b.questionBank,
+    apis: b.apis ?? null,
     created_by: createdBy,
   };
 }
@@ -73,6 +76,7 @@ export function updateToRow(b: SkillTemplateUpdate): Record<string, unknown> {
   if (b.seedData !== undefined) row.seed_data = b.seedData;
   if (b.designHints !== undefined) row.design_hints = b.designHints ?? null;
   if (b.questionBank !== undefined) row.question_bank = b.questionBank;
+  if (b.apis !== undefined) row.apis = b.apis;
   if (b.status !== undefined) row.status = b.status;
   return row;
 }

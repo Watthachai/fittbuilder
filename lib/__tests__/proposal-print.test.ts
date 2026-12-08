@@ -166,3 +166,23 @@ describe("the current situation on paper", () => {
     expect(html).not.toContain("- ขาดเครื่องมือ");
   });
 });
+
+/** Case #57, the proposal's half: the same sheet, the same header, the same fix. */
+describe("the proposal's letterhead that repeats on every printed page (case #57)", () => {
+  const doc = { ...newProposal("SiamPools", "2026-11-09"), proposalNo: "SPP-0001", customerName: "บริษัท สยาม พูลส์ (ไทยแลนด์) จำกัด", presentedBy: "นางสาว อริศรา" };
+  doc.brand = { ...doc.brand, name: "บริษัท ดิจิทัล แวลู จำกัด", address: "9/12 ซอยกรุงเทพกรีฑา 7", taxId: "0105556052700" };
+  const html = renderToStaticMarkup(createElement(ProposalPrint, { doc, quote: null, shots: [] }));
+  const head = html.slice(html.indexOf('<table class="q-sheet">'), html.indexOf("</thead>"));
+
+  it("holds the title and the number, and leaves both parties out", () => {
+    expect(head).toContain("ข้อเสนอโครงการ");
+    expect(head).toContain("SPP-0001");
+    for (const text of ["บริษัท สยาม พูลส์", "9/12 ซอยกรุงเทพกรีฑา 7", "0105556052700", "นางสาว อริศรา"]) expect(head).not.toContain(text);
+  });
+
+  it("still prints both parties once, on the first page", () => {
+    for (const text of ["บริษัท สยาม พูลส์", "9/12 ซอยกรุงเทพกรีฑา 7", "0105556052700", "นางสาว อริศรา"]) {
+      expect(html.split(text).length - 1).toBe(1);
+    }
+  });
+});

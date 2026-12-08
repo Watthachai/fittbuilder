@@ -82,7 +82,28 @@ export default function ProposalPrint({
                   </table>
                 </div>
               </div>
+            </td>
+          </tr>
+        </thead>
 
+        <tfoot>
+          <tr>
+            <td>
+              {/* Nothing prints down here — the letterhead tops every page, and
+                  the owner decided the paper carries no product mark.
+                  The empty tfoot stays: table-footer-group is what makes multi-
+                  page printing paginate correctly. */}
+            </td>
+          </tr>
+        </tfoot>
+
+        <tbody>
+          <tr>
+            <td>
+              {/* The two parties print once, at the top of page one. They are not page
+                  furniture: Chrome repeats a table header only while it is short against
+                  the page, and with both parties in it a sender with a long address lost
+                  the letterhead on every page after the first (case #57). */}
               <div className="q-parties">
                 <table className="q-to">
                   <tbody>
@@ -110,24 +131,6 @@ export default function ProposalPrint({
                   )}
                 </div>
               </div>
-            </td>
-          </tr>
-        </thead>
-
-        <tfoot>
-          <tr>
-            <td>
-              {/* Nothing prints down here — the sender signs the top of every
-                  page, and the owner decided the paper carries no product mark.
-                  The empty tfoot stays: table-footer-group is what makes multi-
-                  page printing paginate correctly. */}
-            </td>
-          </tr>
-        </tfoot>
-
-        <tbody>
-          <tr>
-            <td>
               {doc.subject && <p className="q-subject">เรื่อง : {doc.subject}</p>}
 
               {doc.context.trim() && (

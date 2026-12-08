@@ -427,3 +427,44 @@ describe("the quotation's title, name and revision on paper", () => {
     expect(html).not.toContain("ฉบับแก้ไข");
   });
 });
+
+/**
+ * Case #57: a three-page quotation printed its letterhead on page one only.
+ * The letterhead repeats because it is the sheet's <thead>, and Chrome repeats a
+ * table header only while it is short against the page. The header carried both
+ * parties too — the customer, and the sender's name, address, tax id and sales
+ * contact — which pushed a sender with a three-line address past that point, and
+ * pages two and three printed with no header at all. The page furniture is the
+ * logo, the title and the number; the parties print once, on page one, under it.
+ */
+describe("the letterhead that repeats on every printed page (case #57)", () => {
+  const doc = {
+    ...newDoc([], "SiamPools", "2026-11-09"),
+    quoteNo: "SQP-0002",
+    customerName: "บริษัท สยาม พูลส์ (ไทยแลนด์) จำกัด",
+    customerAddress: "16/9 หมู่ 2 ตำบลท่าศาลา",
+    presentedBy: "นางสาว อริศรา",
+  };
+  doc.brand = { ...doc.brand, name: "บริษัท ดิจิทัล แวลู จำกัด", address: "9/12 ซอยกรุงเทพกรีฑา 7", taxId: "0105556052700" };
+  const html = renderToStaticMarkup(createElement(QuotationPrint, { doc, shots: [], modules: [], draft: false }));
+  // the sheet's own header: the first <thead> after the sheet opens (nothing inside it has a thead of its own)
+  const head = html.slice(html.indexOf('<table class="q-sheet">'), html.indexOf("</thead>"));
+
+  it("holds the title and the number, which every page needs", () => {
+    expect(head).toContain("ใบเสนอราคา");
+    expect(head).toContain("SQP-0002");
+  });
+
+  it("leaves both parties out, so it stays short enough to repeat", () => {
+    expect(head).not.toContain("บริษัท สยาม พูลส์");
+    expect(head).not.toContain("9/12 ซอยกรุงเทพกรีฑา 7");
+    expect(head).not.toContain("0105556052700");
+    expect(head).not.toContain("นางสาว อริศรา");
+  });
+
+  it("still prints both parties once, on the first page", () => {
+    for (const text of ["บริษัท สยาม พูลส์", "9/12 ซอยกรุงเทพกรีฑา 7", "0105556052700", "นางสาว อริศรา"]) {
+      expect(html.split(text).length - 1).toBe(1);
+    }
+  });
+});

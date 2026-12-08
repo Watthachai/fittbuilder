@@ -89,7 +89,8 @@ export default function QuotationPrint({
     >
       {draft && <DraftMark />}
       <table className="q-sheet">
-        {/* Page furniture — repeats on every printed page. */}
+        {/* Page furniture — repeats on every printed page: the logo, the title and the
+            number, nothing more, so it stays short enough for the browser to repeat it. */}
         <thead>
           <tr>
             <td>
@@ -129,7 +130,28 @@ export default function QuotationPrint({
                   </table>
                 </div>
               </div>
+            </td>
+          </tr>
+        </thead>
 
+        <tfoot>
+          <tr>
+            <td>
+              {/* Nothing prints down here — the letterhead tops every page, and
+                  the owner decided the paper carries no product mark.
+                  The empty tfoot stays: table-footer-group is what makes multi-
+                  page printing paginate correctly. */}
+            </td>
+          </tr>
+        </tfoot>
+
+        <tbody>
+          <tr>
+            <td>
+              {/* The two parties print once, at the top of page one. They are not page
+                  furniture: Chrome repeats a table header only while it is short against
+                  the page, and with both parties in it a sender with a long address lost
+                  the letterhead on every page after the first (case #57). */}
               <div className="q-parties">
                 {/* Recipient — labelled lines, read as a form by whoever checks
                     the legal entity against the tax address. */}
@@ -162,24 +184,6 @@ export default function QuotationPrint({
                   )}
                 </div>
               </div>
-            </td>
-          </tr>
-        </thead>
-
-        <tfoot>
-          <tr>
-            <td>
-              {/* Nothing prints down here — the sender signs the top of every
-                  page, and the owner decided the paper carries no product mark.
-                  The empty tfoot stays: table-footer-group is what makes multi-
-                  page printing paginate correctly. */}
-            </td>
-          </tr>
-        </tfoot>
-
-        <tbody>
-          <tr>
-            <td>
               {doc.subject && <p className="q-subject">เรื่อง : {doc.subject}</p>}
 
               {sheet ? (

@@ -791,6 +791,11 @@ body {
   padding: 0;
   vertical-align: top;
 }
+/* The gap under the letterhead, on every page it tops. On page one it is the
+   space above the two parties, which no longer carry a margin of their own. */
+.fitt-paper .q-sheet > thead > tr > td {
+  padding-bottom: 10px;
+}
 
 /* ---- letterhead ---- */
 .fitt-paper .q-top {
@@ -856,7 +861,6 @@ body {
   align-items: flex-start;
   justify-content: space-between;
   gap: 28px;
-  margin-top: 10px;
 }
 .fitt-paper .q-to {
   border-collapse: collapse;
@@ -1591,6 +1595,24 @@ body {
      space below itself. */
   .fitt-paper {
     padding-bottom: 0;
+  }
+  /* Pages after the first start at the sheet's edge (@page has no margin, so
+     the browser prints no header of its own), and the letterhead that repeats
+     there would sit in the strip a printer cannot reach. Part of the first
+     page's 14mm moves into the letterhead, which every page carries: page one
+     is unchanged, the others get 8mm. Kept small on purpose — Chrome repeats a
+     table header only while it is at most a quarter of the page, about 74mm on
+     A4 (case #57), and this letterhead is about 45mm. */
+  .fitt-paper {
+    padding-top: 6mm;
+  }
+  .fitt-paper .q-sheet > thead > tr > td {
+    padding-top: 8mm;
+  }
+  /* The closing line goes with the signatures it introduces, never alone at
+     the foot of the page before them. */
+  .fitt-paper .q-thanks {
+    break-after: avoid;
   }
   .fitt-paper .fitt-draft-mark {
     position: fixed;

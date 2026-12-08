@@ -47,7 +47,7 @@ A demo built today shows mock data only: the build rules say "Never call externa
   ```
   Limits: ≤ 5 connections per template and per project, ≤ 30 endpoints and ≤ 10 headers each,
   sample ≤ 20 KB.
-- Migration `0070_api_connections.sql`: nullable `apis jsonb` on `fittbuilder_skill_templates` and on
+- Migration `0072_api_connections.sql`: nullable `apis jsonb` on `fittbuilder_skill_templates` and on
   `fittbuilder_projects`. No policy change: each follows its row's existing read/write policies.
 - `SkillTemplate.apis?` mapped in `lib/skills/db-mapper.ts`; `ProjectRecord.apis?` in
   `lib/db/project-mapper.ts`. Built-in code templates (`lib/skills/*.ts`) carry none.
@@ -141,6 +141,6 @@ A demo built today shows mock data only: the build rules say "Never call externa
   project, add an API by prompt → the same; both again on a shared link.
 
 ## Release
-- Migration 0070 applied to production at release (needs the owner's OK), version 0.133.0
+- Migration 0072 applied to production at release (needs the owner's OK), version 0.133.0
   (feature), changelog entry and a `/guide` section on adding an API to a template or by prompt
   (`guide:` link).

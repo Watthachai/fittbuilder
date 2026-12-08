@@ -16,7 +16,7 @@
 - Limits: ≤ 5 connections per template and per project; ≤ 30 endpoints and ≤ 10 headers per connection; sample ≤ 20 KB; request body ≤ 1 MB; response ≤ 5 MB; timeout 15 s; relay rate limit 240/min per IP.
 - Methods: GET, POST, PUT, PATCH, DELETE (+ OPTIONS preflight). Connection id: `^[a-z][a-z0-9-]{0,23}$`.
 - Never to a private/internal address (reuse `isPrivateAddress` via `resolvePublicTarget`); any port is allowed on a public address (ruling: APIs run on 8080 etc.; spec says "everything callable").
-- Tests: `npx vitest run`; typecheck: `npx next typegen && npx tsc --noEmit --incremental false`. No push; migration 0070 is applied to production only with the owner's OK.
+- Tests: `npx vitest run`; typecheck: `npx next typegen && npx tsc --noEmit --incremental false`. No push; migration 0072 is applied to production only with the owner's OK.
 - Ruling vs spec: `ProjectRecord.apis` is not added — the studio never reads it in this change and `projectToRow` must not write it (like `runner_last`); the route reads `apis` server-side.
 
 ## Review Focus
@@ -31,7 +31,7 @@
 
 ### Task 1: The connection model, its columns and its editor schema
 
-**Files:** Create `lib/skills/api.ts`, `supabase/migrations/0070_api_connections.sql`, `lib/__tests__/api-connections.test.ts`. Modify `lib/skills/types.ts` (SkillTemplate `apis?: ApiConnection[]`), `lib/skills/db-mapper.ts` (row `apis`, mapping both ways), `lib/skills/admin-schema.ts` (body/update accept `apis`, `bodyToRow`/`updateToRow` write it), `lib/db/types.ts` (both tables' Row/Insert/Update gain `apis: Json | null`).
+**Files:** Create `lib/skills/api.ts`, `supabase/migrations/0072_api_connections.sql`, `lib/__tests__/api-connections.test.ts`. Modify `lib/skills/types.ts` (SkillTemplate `apis?: ApiConnection[]`), `lib/skills/db-mapper.ts` (row `apis`, mapping both ways), `lib/skills/admin-schema.ts` (body/update accept `apis`, `bodyToRow`/`updateToRow` write it), `lib/db/types.ts` (both tables' Row/Insert/Update gain `apis: Json | null`).
 
 **Interfaces — Produces:**
 - `apiConnectionSchema`, `apiConnectionsSchema` (zod, limits above), `type ApiConnection`, `type ApiEndpoint`, `type ApiMethod`.

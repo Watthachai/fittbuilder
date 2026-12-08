@@ -52,7 +52,8 @@ export async function api<T = unknown>(
   path: string,
   init: { method?: ApiMethod; body?: unknown } = {}
 ): Promise<T> {
-  const c = CONNECTIONS[connection] as { baseUrl: string; headers: Record<string, string> };
+  const c = (CONNECTIONS as Record<string, { baseUrl: string; headers: Record<string, string> } | undefined>)[connection];
+  if (!c) throw new ApiError(0, \`ไม่มีการเชื่อม API "\${connection}" ในโปรเจกต์นี้แล้ว\`);
   const url = c.baseUrl + (path.startsWith("/") ? path : "/" + path);
   const headers: Record<string, string> = { accept: "application/json", ...c.headers };
   let body: string | undefined;

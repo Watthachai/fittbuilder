@@ -47,4 +47,10 @@ describe("the API client written into a demo", () => {
     expect(source).toContain("เรียก API ไม่สำเร็จ (สถานะ");
     expect(source).toContain("return null as T");
   });
+
+  it("still compiles with no connections, and says so when a screen calls one that was removed", () => {
+    const source = apiClientSource([], at);
+    expect(source).toContain("export type ApiConnectionId = never;");
+    expect(source).toContain("ไม่มีการเชื่อม API");
+  });
 });

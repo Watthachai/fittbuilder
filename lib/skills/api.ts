@@ -139,3 +139,16 @@ export function applyApiDirectives(
   }
   return { apis, notes };
 }
+
+/**
+ * Files other than src/api/client.ts that carry one of the connections' header
+ * values — a key the model copied despite the rule. Values shorter than 8
+ * characters are not keys ("json", "Bearer"). The reply names these files.
+ */
+export function keyLeaks(files: Record<string, string>, apis: ApiConnection[]): string[] {
+  const secrets = apis.flatMap((c) => c.headers.map((h) => h.value.trim())).filter((v) => v.length >= 8);
+  if (secrets.length === 0) return [];
+  return Object.entries(files)
+    .filter(([path, text]) => path !== "src/api/client.ts" && secrets.some((v) => text.includes(v)))
+    .map(([path]) => path);
+}

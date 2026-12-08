@@ -5,6 +5,7 @@ import {
   applyApiDirectives,
   connectionFor,
   effectiveApis,
+  keyLeaks,
   type ApiConnection,
 } from "@/lib/skills/api";
 import { rowToSkillTemplate, type SkillTemplateRow } from "@/lib/skills/db-mapper";
@@ -118,5 +119,21 @@ describe("connections stored with a template", () => {
   it("are written by the admin form", () => {
     const body = skillTemplateBodySchema.parse({ slug: "erp-x", name: "x", nameEn: "x", apis: [erp] });
     expect(bodyToRow(body, "u1").apis).toEqual([erp]);
+  });
+});
+
+describe("a key the model copied out of the client", () => {
+  it("is found in any file but src/api/client.ts", () => {
+    const files = {
+      "src/api/client.ts": 'const CONNECTIONS = {"erp":{"headers":{"x-api-key":"demo-key-123456"}}}',
+      "src/pages/Orders.tsx": 'fetch(url, { headers: { "x-api-key": "demo-key-123456" } })',
+      "src/App.tsx": "export default function App() {}",
+    };
+    expect(keyLeaks(files, [erp])).toEqual(["src/pages/Orders.tsx"]);
+  });
+
+  it("ignores a header value too short to be a key", () => {
+    const short = { ...erp, headers: [{ name: "accept", value: "json" }] };
+    expect(keyLeaks({ "src/App.tsx": 'const t = "json";' }, [short])).toEqual([]);
   });
 });

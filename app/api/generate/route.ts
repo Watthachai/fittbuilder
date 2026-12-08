@@ -36,6 +36,9 @@ import { contextFor, namedIn, overBudget } from "@/lib/iteration-context";
 import { pickFiles } from "@/lib/pick-files";
 import { getProjectOrgDnaContext } from "@/lib/org-context";
 import { resolveSkillForProject } from "@/lib/skills/org-resolve";
+import { applyApiDirectives, effectiveApis, keyLeaks, type ApiConnection, type ApiDirective } from "@/lib/skills/api";
+import { ownApis, saveOwnApis } from "@/lib/skills/api-server";
+import { API_CLIENT_PATH, apiClientSource } from "@/lib/skills/api-client";
 import { createClient } from "@/lib/supabase/server";
 import type { GenerateEvent } from "@/lib/types";
 import { markIncomplete, TURN_CUT_LABEL, type TurnCut } from "@/lib/tasks";
@@ -188,6 +191,19 @@ export async function POST(request: Request) {
   const persona = (await getAgent("code-builder").catch(() => null))?.body;
   const skill = await resolveSkillForProject(body.skillId, ctxProjectId);
   /**
+   * Real APIs (lib/skills/api.ts): the template's, then this project's own from
+   * the studio chat. The demo reaches them through src/api/client.ts, which this
+   * route writes every turn from the connections as they are now — and which is
+   * therefore never the model's to write.
+   */
+  const own = ctxProjectId ? await ownApis(ctxProjectId) : null;
+  let projectApis: ApiConnection[] = own?.apis ?? [];
+  let apis = effectiveApis(skill?.apis, projectApis);
+  const apiSite = publicSiteUrl(request);
+  const apiClientFor = (list: ApiConnection[]): string | null =>
+    ctxProjectId && apiSite ? apiClientSource(list, { siteUrl: apiSite, projectId: ctxProjectId }) : null;
+  const apiDirectives: ApiDirective[] = [];
+  /**
    * A back-office build starts with the studio's own kit already in the project.
    *
    * First builds only: an edit turn finds the kit among the files it is sent,
@@ -195,7 +211,7 @@ export async function POST(request: Request) {
    */
   const kit = !iteration && skill?.kit ? KIT_SOURCES : undefined;
   /** The kit's files are this turn's to write, not the model's. */
-  const shipped = (path: string) => kit !== undefined && path in kit;
+  const shipped = (path: string) => (kit !== undefined && path in kit) || path === API_CLIENT_PATH;
   /** The kit this project has: shipped this turn, or already in the project on an edit. */
   const kitFiles = kitOf(kit ?? body.previousFiles ?? {});
   /** A model file as the project receives it. */
@@ -206,7 +222,7 @@ export async function POST(request: Request) {
     return fixed;
   };
   const baseSystem = iteration
-    ? buildIterationSystemPrompt(persona)
+    ? buildIterationSystemPrompt(persona, apis)
     : buildGenerationSystemPrompt(
         buildSpecContext({
           brief: body.brief,
@@ -217,7 +233,8 @@ export async function POST(request: Request) {
         }),
         persona,
         skill,
-        kit
+        kit,
+        apis
       );
   // Workspace Org DNA shapes the build (flow/structure/roles) when present.
   const orgCtx = ctxProjectId ? await getProjectOrgDnaContext(ctxProjectId) : "";
@@ -446,6 +463,9 @@ export async function POST(request: Request) {
           send({ type: "status", message: "เริ่มจากชุดหน้าจอเดียวกับระบบ HR ของสตูดิโอ" });
           for (const [path, content] of Object.entries(kit)) send({ type: "file", path, content });
         }
+        // The project's API client, before any screen that imports it.
+        const apiClient = apis.length ? apiClientFor(apis) : null;
+        if (apiClient) send({ type: "file", path: API_CLIENT_PATH, content: apiClient });
 
         const user = await buildUser((message) => send({ type: "status", message }));
         // Where the turn's time goes, for the server log: the prompt ready, the
@@ -481,7 +501,8 @@ export async function POST(request: Request) {
               continue;
             }
             textAt ??= Date.now();
-            const { files, edits, deletes, deps } = parser.push(part.text);
+            const { files, edits, deletes, deps, apis: asked } = parser.push(part.text);
+            apiDirectives.push(...asked);
             for (const file of files) {
               const path = normalizePath(file.path);
               if (RESERVED_PATHS.has(path) || !isSafePath(path) || shipped(path)) continue;
@@ -605,6 +626,37 @@ export async function POST(request: Request) {
         if (unplaced.length > 0) {
           console.warn(`[generate] ${unplaced.length} edit(s) not placed: ${unplaced.map((m) => `${m.path} (${m.reason})`).join(", ")}`);
         }
+        /**
+         * The APIs the user gave in the chat this turn (<api> / <api-remove>): saved
+         * to the project, and the client rewritten so the screens just written can
+         * call them. Never fails the turn — what could not be saved is said.
+         */
+        let apiNote = "";
+        if (apiDirectives.length > 0) {
+          if (!ctxProjectId) {
+            apiNote = "\n\nยังเชื่อม API ไม่ได้: ต้องบันทึกโปรเจกต์ก่อน แล้วสั่งอีกครั้ง";
+          } else {
+            const next = applyApiDirectives(projectApis, apiDirectives);
+            try {
+              if (JSON.stringify(next.apis) !== JSON.stringify(projectApis)) {
+                await saveOwnApis(ctxProjectId, next.apis);
+                projectApis = next.apis;
+                apis = effectiveApis(skill?.apis, projectApis);
+                const client = apiClientFor(apis);
+                if (client) send({ type: "file", path: API_CLIENT_PATH, content: client });
+              }
+              apiNote = next.notes.length ? `\n\n🔌 ${next.notes.join("\n🔌 ")}` : "";
+            } catch (error) {
+              console.error("[generate] saving API connections failed:", error);
+              apiNote = "\n\nบันทึกการเชื่อม API ไม่สำเร็จ ลองสั่งอีกครั้ง";
+            }
+          }
+        }
+        const leaked = keyLeaks(produced, apis);
+        if (leaked.length > 0) {
+          apiNote += `\n\n⚠️ กุญแจของ API อยู่ในไฟล์ ${leaked.join(", ")} ด้วย — ควรเรียกผ่าน src/api/client.ts เท่านั้น สั่งให้แก้ได้เลย`;
+        }
+
         const unplacedPaths = [...new Set(unplaced.map((miss) => miss.path))];
         /** Files left exactly as they were, named — never a "เรียบร้อย" over them. */
         const editGap = unplacedPaths.length > 0 ? unplacedNote(unplacedPaths) : "";
@@ -623,7 +675,7 @@ export async function POST(request: Request) {
               `ยังไม่ได้แก้ไฟล์ — AI หยุดกลางทางเพราะ${TURN_CUT_LABEL[cut]}`
             : editGap
               ? `${editGap}${reply ? `\n\n${reply}` : ""}`
-              : reply || "ไม่มีไฟล์ที่ต้องเปลี่ยน — ลองอธิบายสิ่งที่อยากได้ให้ชัดขึ้นได้ครับ";
+              : ((reply || (apiNote ? "" : "ไม่มีไฟล์ที่ต้องเปลี่ยน — ลองอธิบายสิ่งที่อยากได้ให้ชัดขึ้นได้ครับ")) + apiNote).trim();
           turn = ended(outcomeOf(cut), null);
           await finish({ note, deleted: [], cut });
           return;
@@ -663,6 +715,7 @@ export async function POST(request: Request) {
         } catch {
           assetNote = "";
         }
+        assetNote += apiNote;
 
         // AWAITED, and before `done`: the browser clears the draft once it has
         // saved the finished files, so this write has to land first or the two

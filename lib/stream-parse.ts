@@ -1,3 +1,4 @@
+import type { ApiDirective } from "./skills/api";
 import type { EditPair } from "@/lib/apply-edit";
 
 /**
@@ -30,6 +31,9 @@ const EDIT_RE = /<edit\s+path="([^"]+)"\s*>([\s\S]*?)<\/edit>/;
 const PAIR_RE = /<find>\r?\n?([\s\S]*?)\r?\n?<\/find>\s*<replace>\r?\n?([\s\S]*?)\r?\n?<\/replace>/g;
 const DELETE_RE = /<delete\s+path="([^"]+)"\s*\/>/;
 const DEPS_RE = /<deps>\s*([\s\S]*?)\s*<\/deps>/;
+// A real API the user gave in the chat (lib/skills/api.ts), and removing one.
+const API_RE = /<api>\s*([\s\S]*?)\s*<\/api>/;
+const API_REMOVE_RE = /<api-remove\s+id="([^"]+)"\s*\/>/;
 
 export class FileStreamParser {
   private buffer = "";
@@ -37,12 +41,13 @@ export class FileStreamParser {
   private sawFile = false;
 
   /** Feed a chunk; return any files/edits/deletes/deps whose blocks are now complete. */
-  push(chunk: string): { files: ParsedFile[]; edits: ParsedEdit[]; deletes: string[]; deps: string[] } {
+  push(chunk: string): { files: ParsedFile[]; edits: ParsedEdit[]; deletes: string[]; deps: string[]; apis: ApiDirective[] } {
     this.buffer += chunk;
     const files: ParsedFile[] = [];
     const edits: ParsedEdit[] = [];
     const deletes: string[] = [];
     const deps: string[] = [];
+    const apis: ApiDirective[] = [];
 
     // npm packages the build wants installed (extracted independently of files).
     for (;;) {
@@ -53,6 +58,17 @@ export class FileStreamParser {
         if (trimmed) deps.push(trimmed);
       }
       this.buffer = this.buffer.slice(0, depsMatch.index) + this.buffer.slice(depsMatch.index + depsMatch[0].length);
+    }
+
+    // API connections the user gave in the chat — taken out of the text like <deps>,
+    // so the key they carry never reaches the reply.
+    for (;;) {
+      const add = API_RE.exec(this.buffer);
+      const remove = API_REMOVE_RE.exec(this.buffer);
+      const next = [add, remove].filter((m): m is RegExpExecArray => m !== null).sort((a, b) => a.index - b.index)[0];
+      if (!next) break;
+      apis.push(next === add ? { kind: "add", json: next[1] } : { kind: "remove", id: next[1] });
+      this.buffer = this.buffer.slice(0, next.index) + this.buffer.slice(next.index + next[0].length);
     }
 
     for (;;) {
@@ -81,7 +97,7 @@ export class FileStreamParser {
       this.buffer = this.buffer.slice(next.index + next[0].length);
     }
 
-    return { files, edits, deletes, deps };
+    return { files, edits, deletes, deps, apis };
   }
 
   /**
@@ -91,7 +107,8 @@ export class FileStreamParser {
    * dangling partial <file …> or <edit …> fragment left in the buffer is stripped.
    */
   getReply(): string {
-    const tail = this.buffer.replace(/<(?:file|edit)\b[\s\S]*$/, "").trim();
+    // A directive cut off mid-way is dropped too: an unfinished <api> holds a key.
+    const tail = this.buffer.replace(/<(?:file|edit|api)\b[\s\S]*$/, "").trim();
     return tail || this.note.trim();
   }
 }

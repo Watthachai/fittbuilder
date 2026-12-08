@@ -1,6 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { FileStreamParser, salvageJsonFiles } from "../stream-parse";
 
+describe("FileStreamParser — API directives", () => {
+  const conn = '{"id":"erp","name":"ERP","baseUrl":"https://api.example.com","headers":[{"name":"x-api-key","value":"secret-key-1"}],"endpoints":[]}';
+
+  it("picks up an <api> directive, even split across chunks, and keeps it out of the reply", () => {
+    const p = new FileStreamParser();
+    expect(p.push(`เชื่อมให้แล้ว\n<api>${conn.slice(0, 20)}`).apis).toEqual([]);
+    const out = p.push(`${conn.slice(20)}</api>`);
+    expect(out.apis).toEqual([{ kind: "add", json: conn }]);
+    p.push("\nใช้ข้อมูลจริงจาก ERP แล้ว");
+    expect(p.getReply()).not.toContain("secret-key-1");
+    expect(p.getReply()).toContain("ใช้ข้อมูลจริงจาก ERP แล้ว");
+  });
+
+  it("picks up <api-remove>", () => {
+    expect(new FileStreamParser().push('<api-remove id="erp"/>').apis).toEqual([{ kind: "remove", id: "erp" }]);
+  });
+
+  it("never shows the key of a directive the turn was cut in the middle of", () => {
+    const p = new FileStreamParser();
+    p.push(`สรุป\n<api>${conn.slice(0, 120)}`);
+    expect(p.getReply()).not.toContain("secret-key-1");
+  });
+});
+
 describe("FileStreamParser", () => {
   it("emits a file once its closing tag arrives", () => {
     const p = new FileStreamParser();
@@ -9,6 +33,7 @@ describe("FileStreamParser", () => {
       edits: [],
       deletes: [],
       deps: [],
+      apis: [],
     });
     const out = p.push("\n</file>\nสรุป: แก้แล้ว");
     expect(out.files).toEqual([{ path: "src/App.tsx", content: "export default App;" }]);

@@ -53,6 +53,8 @@ export const CHANGELOG: ChangelogEntry[] = [
       },
     ],
     guide: "template-api",
+  },
+  {
     version: "0.132.2",
     date: "2026-12-08",
     title: "หัวกระดาษขึ้นครบทุกหน้าของใบเสนอราคาและข้อเสนอโครงการ",

@@ -38,6 +38,9 @@ const PUBLIC_PREFIXES = [
   // The relay is reached from inside the preview, which runs on
   // *.webcontainer-api.io and carries none of our cookies.
   "/api/asset",
+  // The API relay, for the same reason. /api/relay/try (the editors' ลองเรียก)
+  // sits under this prefix and checks the signed-in user itself.
+  "/api/relay",
   // Backend-to-backend integrations (FITT Voice). They carry a service
   // credential, not a session; each route checks it before anything else.
   "/v1/integrations",

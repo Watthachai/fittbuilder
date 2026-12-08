@@ -111,7 +111,10 @@ export interface PublicTarget {
  * answers with both a public and a private address would otherwise pass and
  * then connect to whichever the OS preferred.
  */
-export async function resolvePublicTarget(url: string): Promise<PublicTarget | null> {
+export async function resolvePublicTarget(
+  url: string,
+  opts: { anyPort?: boolean } = {}
+): Promise<PublicTarget | null> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -123,8 +126,10 @@ export async function resolvePublicTarget(url: string): Promise<PublicTarget | n
 
   const port = Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
   // Only the two ports assets are actually served on. Anything else is someone
-  // using us to reach a service, not to load a picture.
-  if (port !== 80 && port !== 443) return null;
+  // using us to reach a service, not to load a picture. The API relay reaches
+  // services on purpose (many APIs listen on 8080 and the like), so it may ask
+  // for any port — the address is still required to be public.
+  if (!opts.anyPort && port !== 80 && port !== 443) return null;
 
   const hostname = parsed.hostname.replace(/^\[|\]$/g, "");
   const common = {

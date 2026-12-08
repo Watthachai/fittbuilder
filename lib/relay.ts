@@ -79,8 +79,8 @@ export async function relay(request: Request, deps: RelayDeps): Promise<Response
 
   let body: Uint8Array | undefined;
   if (request.method !== "GET") {
-    const bytes = new Uint8Array(await request.arrayBuffer());
-    if (bytes.length > MAX_REQUEST_BYTES) return say(413, "ข้อมูลที่ส่งใหญ่เกิน 1 MB");
+    const bytes = await readCapped(request, MAX_REQUEST_BYTES);
+    if (bytes === null) return say(413, "ข้อมูลที่ส่งใหญ่เกิน 1 MB");
     if (bytes.length > 0) body = bytes;
   }
 
@@ -102,4 +102,33 @@ export async function relay(request: Request, deps: RelayDeps): Promise<Response
     status: answer.status,
     headers: { ...SAFE, ...(answer.contentType ? { "Content-Type": answer.contentType } : {}) },
   });
+}
+
+/**
+ * The request body, or null past `cap` — read chunk by chunk and abandoned the
+ * moment it passes the cap, so a body that never ends cannot fill our memory
+ * (arrayBuffer() would hold all of it first and only then let us look).
+ */
+async function readCapped(request: Request, cap: number): Promise<Uint8Array | null> {
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > cap) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
 }

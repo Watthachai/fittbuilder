@@ -101,4 +101,26 @@ describe("the relay", () => {
       expect(res.headers.get("access-control-allow-origin")).toBe("*");
     }
   });
+
+  it("stops reading a body that never ends once it passes 1 MB", async () => {
+    const { sent } = harness();
+    let pulled = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      // slow and small, so a relay that buffers everything holds little before the test gives up on it
+      async pull(controller) {
+        pulled++;
+        await new Promise((r) => setTimeout(r, 1));
+        controller.enqueue(new Uint8Array(16 * 1024));
+      },
+    });
+    const deps = { apisFor: async () => [erp], resolve: async () => target, send: async () => ({ error: "unreachable" as const }) };
+    const res = await relay(
+      new Request(at("https://api.example.com/v1/orders"), { method: "POST", body: endless, duplex: "half" } as RequestInit),
+      deps
+    );
+    expect(res.status).toBe(413);
+    expect(pulled).toBeLessThan(80);
+    expect(sent).toHaveLength(0);
+  }, 2_000);
 });
+

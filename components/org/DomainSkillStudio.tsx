@@ -5,7 +5,10 @@ import { Loader2, Save, Sparkles, Trash2 } from "lucide-react";
 import SkillIcon from "@/components/studio/SkillIcon";
 import Markdown from "@/components/studio/Markdown";
 import { streamOrgSkill } from "@/lib/sse";
-import { getOrgSkill, saveOrgSkill, deleteOrgSkill } from "@/lib/org-skills";
+import { getOrgSkill, saveOrgSkill, deleteOrgSkill, saveOrgSkillApis } from "@/lib/org-skills";
+import ApiConnectionsEditor from "@/components/skills/ApiConnectionsEditor";
+import { connectionsProblem } from "@/lib/skills/api-editor";
+import type { ApiConnection } from "@/lib/skills/api";
 import { confirm } from "@/lib/confirm";
 import { toast } from "@/lib/toast";
 import type { GeneratedSkill } from "@/lib/types";
@@ -13,6 +16,27 @@ import type { SkillTemplate } from "@/lib/skills/types";
 
 export default function DomainSkillStudio({ orgId }: { orgId: string }) {
   const [existing, setExisting] = useState<SkillTemplate | null>(null);
+  const [apis, setApis] = useState<ApiConnection[]>([]);
+  const [savingApis, setSavingApis] = useState(false);
+  // The specialist's APIs follow whichever specialist is showing.
+  useEffect(() => setApis(existing?.apis ?? []), [existing]);
+
+  async function saveApis() {
+    const problem = apis.length ? connectionsProblem(apis) : null;
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    setSavingApis(true);
+    try {
+      await saveOrgSkillApis(orgId, apis);
+      toast.success("บันทึกการเชื่อม API แล้ว เดโมที่สร้างหรือแก้ครั้งถัดไปจะใช้ API นี้");
+    } catch {
+      toast.error("บันทึกการเชื่อม API ไม่สำเร็จ");
+    } finally {
+      setSavingApis(false);
+    }
+  }
   const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(""); // streamed research text (the "reveal")
@@ -273,6 +297,25 @@ export default function DomainSkillStudio({ orgId }: { orgId: string }) {
             className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-shine px-4 py-2 font-display text-sm font-semibold text-night transition hover:brightness-110"
           >
             <Save size={15} /> บันทึก
+          </button>
+        </div>
+      )}
+      {existing && (
+        <div className="mt-5 border-t border-night-edge pt-4">
+          <h3 className="font-display text-sm font-semibold">API จริงที่เดโมของ workspace นี้เรียก</h3>
+          <p className="mt-1 text-[0.8125rem] text-chalk-dim">
+            ทุกเดโมใน workspace นี้จะดึงและบันทึกข้อมูลผ่าน API เหล่านี้แทนข้อมูลจำลอง
+          </p>
+          <div className="mt-3">
+            <ApiConnectionsEditor value={apis} onChange={setApis} />
+          </div>
+          <button
+            type="button"
+            onClick={() => void saveApis()}
+            disabled={savingApis}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-shine px-3 py-1.5 text-sm font-medium text-night disabled:opacity-50"
+          >
+            {savingApis ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} บันทึกการเชื่อม API
           </button>
         </div>
       )}

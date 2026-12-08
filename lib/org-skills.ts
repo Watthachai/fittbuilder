@@ -5,9 +5,10 @@ import { currentUser } from "@/lib/current-user";
 import { rowToSkillTemplate, skillTemplateToInsertRow, type SkillTemplateRow } from "@/lib/skills/db-mapper";
 import type { SkillTemplate } from "@/lib/skills/types";
 import type { GeneratedSkill } from "@/lib/types";
+import type { ApiConnection } from "@/lib/skills/api";
 
 const SELECT =
-  "id, slug, name, name_en, tagline, icon, keywords, persona, domain_knowledge, build_guidance, seed_data, design_hints, question_bank, status, created_by, created_at, updated_at, org_id, source";
+  "id, slug, name, name_en, tagline, icon, keywords, persona, domain_knowledge, build_guidance, seed_data, design_hints, question_bank, status, created_by, created_at, updated_at, org_id, source, apis";
 
 /** Deterministic slug for a workspace's single v1 specialist. Uses the FULL org
  *  id so two orgs can never collide (a truncated id is only 32 bits). */
@@ -58,6 +59,16 @@ export async function deleteOrgSkill(orgId: string): Promise<void> {
   const { error } = await supabase
     .from("fittbuilder_skill_templates")
     .delete()
+    .eq("org_id", orgId);
+  if (error) throw error;
+}
+
+/** Save the workspace specialist's API connections (an update the member policy allows). */
+export async function saveOrgSkillApis(orgId: string, apis: ApiConnection[]): Promise<void> {
+  const supabase = createClient();
+  const { error } = await supabase
+    .from("fittbuilder_skill_templates")
+    .update({ apis: apis as unknown as never })
     .eq("org_id", orgId);
   if (error) throw error;
 }

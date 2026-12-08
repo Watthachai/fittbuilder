@@ -1,6 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
+import ApiConnectionsEditor from "@/components/skills/ApiConnectionsEditor";
+import { parseConnections, type ApiConnection } from "@/lib/skills/api";
+import { connectionsProblem } from "@/lib/skills/api-editor";
 import {
   ChevronDown,
   ChevronRight,
@@ -60,6 +63,7 @@ export default function SkillTemplateForm({
   const [buildGuidance, setBuildGuidance] = useState(initial?.build_guidance ?? "");
   const [seedData, setSeedData] = useState(initial?.seed_data ?? "");
   const [designHints, setDesignHints] = useState(initial?.design_hints ?? "");
+  const [apis, setApis] = useState<ApiConnection[]>(parseConnections(initial?.apis) ?? []);
   const [questions, setQuestions] = useState<QuestionDraft[]>(
     (initial?.question_bank ?? []).map(toDraft)
   );
@@ -154,6 +158,11 @@ export default function SkillTemplateForm({
 
   async function submit() {
     setError(null);
+    const apiProblem = apis.length ? connectionsProblem(apis) : null;
+    if (apiProblem) {
+      setError(apiProblem);
+      return;
+    }
     setBusy(true);
     const questionBank: SkillQuestion[] = questions
       .filter((q) => q.label.trim())
@@ -179,6 +188,7 @@ export default function SkillTemplateForm({
       seedData,
       designHints: designHints.trim() || undefined,
       questionBank,
+      apis,
     };
     try {
       const res = editing
@@ -355,6 +365,12 @@ export default function SkillTemplateForm({
       <Field label="build guidance — หน้าจอ/สถาปัตยกรรม (markdown)" value={buildGuidance} onChange={setBuildGuidance} rows={4} />
       <Field label="seed data — ข้อมูลตัวอย่างฝังใน demo (markdown)" value={seedData} onChange={setSeedData} rows={4} />
       <Field label="design hints (ไม่บังคับ)" value={designHints} onChange={setDesignHints} rows={2} />
+      <div>
+        <p className={LABEL}>API จริงที่เดโมของเทมเพลตนี้เรียก (ไม่บังคับ)</p>
+        <div className="mt-1">
+          <ApiConnectionsEditor value={apis} onChange={setApis} />
+        </div>
+      </div>
 
       {/* Question builder */}
       <div className="space-y-2">

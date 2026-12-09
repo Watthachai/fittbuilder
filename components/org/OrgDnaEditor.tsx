@@ -22,6 +22,7 @@ import OrgModules from "./OrgModules";
 import PainPointResult from "./PainPointResult";
 import SourceViewer from "./SourceViewer";
 import WorkspaceMembers from "./WorkspaceMembers";
+import OrgSystems from "./OrgSystems";
 import WorkspaceConnections from "./WorkspaceConnections";
 
 const MAX_VERSIONS = 12;
@@ -341,6 +342,9 @@ export default function OrgDnaEditor({ orgId }: { orgId: string }) {
 
         {/* What has been built for this workspace, module by module */}
         <OrgModules orgId={orgId} />
+
+        {/* Customer systems: projects joined as modules (linked systems) */}
+        <OrgSystems orgId={orgId} />
 
         {/* Team members + invites */}
         <WorkspaceMembers orgId={orgId} />

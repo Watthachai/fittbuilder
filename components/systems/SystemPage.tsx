@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Boxes, ExternalLink, Link2, Loader2, Pencil, Plus, Rocket, ShieldCheck, Sparkles, Unlink } from "lucide-react";
+import { ArrowLeft, Boxes, ExternalLink, Link2, Loader2, Pencil, Plus, Rocket, ShieldCheck, Sparkles, Unlink } from "lucide-react";
 import { useIsAdmin } from "@/lib/useIsAdmin";
 import { confirm, promptText } from "@/lib/confirm";
 import { toast } from "@/lib/toast";
@@ -129,7 +129,13 @@ export default function SystemPage({ id }: { id: string }) {
     <div className="mx-auto max-w-4xl px-4 pb-16 pt-6 sm:px-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-widest text-chalk-dim">
+          <Link
+            href={`/org/${system.orgId}`}
+            className="inline-flex items-center gap-1.5 text-[0.75rem] text-chalk-dim transition hover:text-shine"
+          >
+            <ArrowLeft size={12} /> workspace ของระบบนี้
+          </Link>
+          <p className="mt-2 flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-widest text-chalk-dim">
             <Boxes size={12} /> ระบบของลูกค้า
           </p>
           <h1 className="mt-1 flex items-center gap-2 truncate font-display text-xl font-semibold text-chalk">

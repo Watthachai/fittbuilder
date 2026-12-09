@@ -1,0 +1,127 @@
+import type { ProjectFiles } from "./types";
+
+/**
+ * A customer's system: several projects joined as modules B-01, B-02, … that the
+ * Code Runner builds into ONE repo and one app with a module menu.
+ *
+ * The previews stay separate in FITT Builder; what joins them is a code, one
+ * look, and the kind of request each module goes to the Code Runner as. Those
+ * rules live here, apart from the database and the screens, so they are tested
+ * alone (docs/superpowers/specs/2026-12-09-linked-systems-design.md).
+ */
+
+/** A module's code from its number: 1 → "B-01". Numbers are given once and never reused. */
+export function codeOf(seq: number): string {
+  return `B-${String(seq).padStart(2, "0")}`;
+}
+
+/** The files that carry a kit project's look: tokens, the frame, the shared pieces. */
+export const FRAME_FILES = [
+  "src/index.css",
+  "src/components/ui/shell.tsx",
+  "src/components/ui/ui.tsx",
+  "src/components/ui/kit.tsx",
+] as const;
+
+const SHELL = "src/components/ui/shell.tsx";
+const HTML = "index.html";
+
+/** Whether the project is built on the shared kit — the only kind whose look can be moved file by file. */
+export function usesKit(files: ProjectFiles | null): boolean {
+  return Boolean(files && files[SHELL]);
+}
+
+/** Google Fonts `<link>`s (stylesheets and preconnects) in a page's head. */
+const FONT_LINK = /<link\b[^>]*fonts\.(?:googleapis|gstatic)\.com[^>]*>\s*/gi;
+
+const fontLinks = (html: string) => (html.match(FONT_LINK) ?? []).map((l) => l.trim());
+
+/** The system's look, taken from B-01: its frame files, and index.html when it loads fonts. */
+export function frameOf(files: ProjectFiles): ProjectFiles {
+  const frame: ProjectFiles = {};
+  for (const path of FRAME_FILES) if (files[path] !== undefined) frame[path] = files[path];
+  if (files[HTML] && fontLinks(files[HTML]).length > 0) frame[HTML] = files[HTML];
+  return frame;
+}
+
+/** index.html with its font links replaced by the frame page's; title, body and everything else kept. */
+function withFonts(target: string, framePage: string): string {
+  const links = fontLinks(framePage);
+  const stripped = target.replace(FONT_LINK, "");
+  const block = links.map((l) => `    ${l}\n`).join("");
+  const charset = stripped.match(/<meta\s+charset[^>]*>\s*\n?/i);
+  if (charset && charset.index !== undefined) {
+    const at = charset.index + charset[0].length;
+    return stripped.slice(0, at) + block + stripped.slice(at);
+  }
+  return stripped.replace(/<\/head>/i, `${block}  </head>`);
+}
+
+/**
+ * A module wearing the system's look: the frame files replaced by B-01's, the
+ * page's fonts swapped. The module's screens, data and documents stay as they are.
+ */
+export function withFrame(target: ProjectFiles, frame: ProjectFiles): ProjectFiles {
+  const next: ProjectFiles = { ...target };
+  for (const path of FRAME_FILES) if (frame[path] !== undefined) next[path] = frame[path];
+  if (frame[HTML] && target[HTML]) next[HTML] = withFonts(target[HTML], frame[HTML]);
+  return next;
+}
+
+/** Whether the module still looks different from the system. */
+export function frameDiffers(target: ProjectFiles, frame: ProjectFiles): boolean {
+  for (const path of FRAME_FILES) if (frame[path] !== undefined && target[path] !== frame[path]) return true;
+  if (frame[HTML] && target[HTML]) return fontLinks(target[HTML]).join("\n") !== fontLinks(frame[HTML]).join("\n");
+  return false;
+}
+
+export type SystemModule = { code: string; seq: number; projectId: string; name: string; sent: boolean };
+export type SystemInfo = { id: string; name: string; baseProjectId: string; modules: SystemModule[] };
+
+const inOrder = (system: SystemInfo) => [...system.modules].sort((a, b) => a.seq - b.seq);
+
+export type SendMode =
+  | { kind: "standalone" }
+  | { kind: "system-base"; code: string }
+  | { kind: "add-module"; code: string }
+  | { kind: "blocked"; reason: string };
+
+/** What a project goes to the Code Runner as: alone, as the system's first module, or added to it. */
+export function sendMode(system: SystemInfo | null, projectId: string): SendMode {
+  if (!system) return { kind: "standalone" };
+  const me = system.modules.find((m) => m.projectId === projectId);
+  if (!me) return { kind: "standalone" };
+  if (projectId === system.baseProjectId) return { kind: "system-base", code: me.code };
+  const base = system.modules.find((m) => m.projectId === system.baseProjectId);
+  if (!base?.sent) return { kind: "blocked", reason: `ต้องส่ง ${base?.code ?? codeOf(1)} ก่อน` };
+  return { kind: "add-module", code: me.code };
+}
+
+/** The `system` block of the Code Runner request: this module, the base, and the whole menu in order. */
+export type FittcoreSystemBlock = {
+  id: string;
+  name: string;
+  module: { code: string; name: string };
+  base_project_id: string;
+  modules: { code: string; name: string; project_id: string }[];
+};
+
+export function systemBlock(system: SystemInfo, projectId: string): FittcoreSystemBlock {
+  const me = system.modules.find((m) => m.projectId === projectId);
+  if (!me) throw new Error("โปรเจกต์นี้ไม่ได้อยู่ในระบบ");
+  return {
+    id: system.id,
+    name: system.name,
+    module: { code: me.code, name: me.name },
+    base_project_id: system.baseProjectId,
+    modules: inOrder(system).map((m) => ({ code: m.code, name: m.name, project_id: m.projectId })),
+  };
+}
+
+/** Why a module cannot leave its system, or null when it can. */
+export function canUnlink(system: SystemInfo, projectId: string): string | null {
+  if (projectId === system.baseProjectId) return "B-01 เป็นโมดูลแรกของระบบ เอาออกไม่ได้";
+  const me = system.modules.find((m) => m.projectId === projectId);
+  if (me?.sent) return `${me.code} ส่งไป Code Runner แล้ว ตารางของโมดูลอยู่ในระบบของลูกค้าแล้ว เอาออกไม่ได้`;
+  return null;
+}

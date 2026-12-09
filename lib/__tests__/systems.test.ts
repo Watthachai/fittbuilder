@@ -1,0 +1,137 @@
+import { describe, expect, it } from "vitest";
+import { canUnlink, codeOf, frameDiffers, frameOf, sendMode, systemBlock, usesKit, withFrame } from "@/lib/systems";
+import type { SystemInfo } from "@/lib/systems";
+
+/**
+ * A customer's system: projects joined as modules B-01, B-02, … The rules here
+ * decide the codes, which files carry the system's look, and what kind of
+ * request a module goes to the Code Runner as.
+ */
+
+const HEAD = (fonts: string, title = "MMDS") => `<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    ${fonts}
+    <title>${title}</title>
+  </head>
+  <body class="bg-slate-50"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
+</html>
+`;
+const SARABUN = '<link rel="preconnect" href="https://fonts.googleapis.com" />\n    <link href="https://fonts.googleapis.com/css2?family=Sarabun&display=swap" rel="stylesheet" />';
+const KANIT = '<link href="https://fonts.googleapis.com/css2?family=Kanit&display=swap" rel="stylesheet" />';
+
+const base = {
+  "index.html": HEAD(SARABUN, "MMDS"),
+  "src/index.css": "/* B-01 tokens */",
+  "src/components/ui/shell.tsx": "export function Shell() { return 'B-01 frame'; }",
+  "src/components/ui/ui.tsx": "export const Card = 'B-01 card';",
+  "src/components/ui/kit.tsx": "export const DataTable = 'B-01 table';",
+  "src/pages/Orders.tsx": "B-01 orders",
+  "docs/PRD.md": "B-01 PRD",
+};
+const module2 = {
+  "index.html": HEAD(KANIT, "การเงิน"),
+  "src/index.css": "/* B-02 tokens */",
+  "src/components/ui/shell.tsx": "export function Shell() { return 'B-02 frame'; }",
+  "src/components/ui/ui.tsx": "export const Card = 'B-02 card';",
+  "src/pages/Ledger.tsx": "B-02 ledger",
+  "src/data/accounts.ts": "B-02 data",
+  "docs/PRD.md": "B-02 PRD",
+};
+
+const system = (sent: Record<string, boolean>): SystemInfo => ({
+  id: "sys-1",
+  name: "ระบบ Seishin",
+  baseProjectId: "p1",
+  modules: [
+    { code: "B-02", seq: 2, projectId: "p2", name: "การเงิน", sent: sent.p2 ?? false },
+    { code: "B-01", seq: 1, projectId: "p1", name: "MMDS", sent: sent.p1 ?? false },
+  ],
+});
+
+describe("module codes", () => {
+  it("are B and two digits from the module's number", () => {
+    expect(codeOf(1)).toBe("B-01");
+    expect(codeOf(2)).toBe("B-02");
+    expect(codeOf(12)).toBe("B-12");
+  });
+});
+
+describe("the system's look", () => {
+  it("is carried by the shared kit's frame files", () => {
+    expect(usesKit(base)).toBe(true);
+    expect(usesKit({ "src/App.tsx": "x" })).toBe(false);
+    expect(usesKit(null)).toBe(false);
+  });
+
+  it("takes only the frame files, and index.html for its fonts", () => {
+    expect(Object.keys(frameOf(base)).sort()).toEqual(
+      ["index.html", "src/components/ui/kit.tsx", "src/components/ui/shell.tsx", "src/components/ui/ui.tsx", "src/index.css"].sort()
+    );
+  });
+
+  it("moves into a module without touching its screens, data or documents", () => {
+    const next = withFrame(module2, frameOf(base));
+    expect(next["src/components/ui/shell.tsx"]).toBe(base["src/components/ui/shell.tsx"]);
+    expect(next["src/components/ui/ui.tsx"]).toBe(base["src/components/ui/ui.tsx"]);
+    expect(next["src/components/ui/kit.tsx"]).toBe(base["src/components/ui/kit.tsx"]);
+    expect(next["src/index.css"]).toBe(base["src/index.css"]);
+    expect(next["src/pages/Ledger.tsx"]).toBe(module2["src/pages/Ledger.tsx"]);
+    expect(next["src/data/accounts.ts"]).toBe(module2["src/data/accounts.ts"]);
+    expect(next["docs/PRD.md"]).toBe(module2["docs/PRD.md"]);
+    expect(next["src/pages/Orders.tsx"]).toBeUndefined();
+  });
+
+  it("gives index.html the system's fonts but keeps the module's title and body", () => {
+    const html = withFrame(module2, frameOf(base))["index.html"];
+    expect(html).toContain("family=Sarabun");
+    expect(html).not.toContain("family=Kanit");
+    expect(html).toContain("<title>การเงิน</title>");
+    expect(html).toContain('<body class="bg-slate-50">');
+  });
+
+  it("knows when a module already has the system's look", () => {
+    expect(frameDiffers(module2, frameOf(base))).toBe(true);
+    expect(frameDiffers(withFrame(module2, frameOf(base)), frameOf(base))).toBe(false);
+  });
+});
+
+describe("what a module is sent to the Code Runner as", () => {
+  it("is a normal send when the project is in no system", () => {
+    expect(sendMode(null, "p9")).toEqual({ kind: "standalone" });
+  });
+
+  it("builds the system's first module in the system layout", () => {
+    expect(sendMode(system({}), "p1")).toEqual({ kind: "system-base", code: "B-01" });
+  });
+
+  it("adds a later module to the system once B-01 has been sent", () => {
+    expect(sendMode(system({ p1: true }), "p2")).toEqual({ kind: "add-module", code: "B-02" });
+  });
+
+  it("refuses a later module while B-01 has never been sent", () => {
+    expect(sendMode(system({}), "p2")).toEqual({ kind: "blocked", reason: "ต้องส่ง B-01 ก่อน" });
+  });
+
+  it("tells CRN the whole menu, in code order", () => {
+    expect(systemBlock(system({ p1: true }), "p2")).toEqual({
+      id: "sys-1",
+      name: "ระบบ Seishin",
+      module: { code: "B-02", name: "การเงิน" },
+      base_project_id: "p1",
+      modules: [
+        { code: "B-01", name: "MMDS", project_id: "p1" },
+        { code: "B-02", name: "การเงิน", project_id: "p2" },
+      ],
+    });
+  });
+});
+
+describe("taking a module out", () => {
+  it("is refused for B-01 and for a module already sent to the Code Runner", () => {
+    expect(canUnlink(system({}), "p1")).toMatch(/B-01/);
+    expect(canUnlink(system({ p2: true }), "p2")).toMatch(/Code Runner/);
+    expect(canUnlink(system({}), "p2")).toBeNull();
+  });
+});

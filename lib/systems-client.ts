@@ -34,3 +34,6 @@ export const addNewModule = (id: string, name: string) =>
 
 export const unlinkModule = (id: string, projectId: string) =>
   call<{ ok: true }>(`/api/systems/${id}/modules/${projectId}`, { method: "DELETE" });
+
+export const listSystems = (orgId: string) =>
+  call<{ systems: { id: string; name: string }[] }>(`/api/systems?orgId=${encodeURIComponent(orgId)}`).then((b) => b.systems);

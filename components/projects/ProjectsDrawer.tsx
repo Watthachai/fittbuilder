@@ -39,6 +39,7 @@ import { WorkspaceIcon } from "@/lib/workspace-style";
 import { encodeShareUrl } from "@/lib/share";
 import { fileProjects, workspacesWithOthersProjects } from "@/lib/project-folders";
 import type { OrgRecord, ProjectSummary } from "@/lib/types";
+import { codeOf } from "@/lib/systems";
 
 type Tab = "mine" | "shared";
 
@@ -309,7 +310,14 @@ export default function ProjectsDrawer({
           )}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm text-chalk">{p.name}</span>
+          <span className="block truncate text-sm text-chalk">
+            {p.systemId && p.moduleSeq ? (
+              <span className="mr-1.5 font-mono text-[0.6875rem] text-shine" title="รหัสโมดูลในระบบของลูกค้า">
+                {codeOf(p.moduleSeq)}
+              </span>
+            ) : null}
+            {p.name}
+          </span>
           <span className="block truncate font-mono text-[0.625rem] text-chalk-dim">
             {p.generation?.live ? (
               <span className="text-shine">กำลังสร้าง…</span>

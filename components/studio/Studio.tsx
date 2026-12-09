@@ -102,7 +102,11 @@ import { createClient } from "@/lib/supabase/client";
 import { currentUser } from "@/lib/current-user";
 import { emitSystemLog } from "@/lib/team-chat-bus";
 import { toast } from "@/lib/toast";
-import { confirm } from "@/lib/confirm";
+import { confirm, promptText } from "@/lib/confirm";
+import { withFrame } from "@/lib/systems";
+import { linkExisting, makeSystem, systemOf, type SystemView } from "@/lib/systems-client";
+import SystemLookBar from "./SystemLookBar";
+import JoinSystemDialog from "@/components/systems/JoinSystemDialog";
 import ChatPanel from "./ChatPanel";
 import LiveCursors from "./LiveCursors";
 import CodePanel from "./CodePanel";
@@ -407,6 +411,9 @@ export default function Studio({ projectId }: { projectId: string }) {
   const [dnaCapture, setDnaCapture] = useState<DnaCapture | null>(null);
   const [dnaSaving, setDnaSaving] = useState(false);
   const [dnaOpen, setDnaOpen] = useState(false);
+  // The customer system this project is a module of: undefined while loading, null when none.
+  const [system, setSystem] = useState<SystemView | null | undefined>(undefined);
+  const [joiningSystem, setJoiningSystem] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
   const [skillPickerOpen, setSkillPickerOpen] = useState(false);
@@ -2189,6 +2196,55 @@ export default function Studio({ projectId }: { projectId: string }) {
     [persist, runTurn]
   );
 
+  const loadedProjectId = project?.id;
+  const reloadSystem = useCallback(async () => {
+    if (!loadedProjectId) return;
+    try {
+      setSystem(await systemOf(loadedProjectId));
+    } catch {
+      setSystem(null);
+    }
+  }, [loadedProjectId]);
+  useEffect(() => {
+    void reloadSystem();
+  }, [reloadSystem]);
+
+  /** Team: this project becomes B-01 of a new customer system. */
+  const handleMakeSystem = useCallback(async () => {
+    const current = projectRef.current;
+    if (!current) return;
+    if (!current.orgId) {
+      toast.error("ย้ายโปรเจกต์เข้า workspace ก่อน จึงจะทำเป็นระบบได้");
+      return;
+    }
+    const name = await promptText({ title: "ทำเป็นระบบของลูกค้า", label: "ชื่อระบบ", defaultValue: current.name, confirmLabel: "ทำเป็นระบบ" });
+    if (!name) return;
+    try {
+      await makeSystem(current.id, name);
+      toast.success(`${current.name} เป็น B-01 ของ ${name} แล้ว`);
+      await reloadSystem();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "ทำเป็นระบบไม่สำเร็จ");
+    }
+  }, [reloadSystem]);
+
+  /** Team: join a system of the workspace as its next module. */
+  const handleJoinSystem = useCallback(
+    async (systemId: string) => {
+      setJoiningSystem(false);
+      const current = projectRef.current;
+      if (!current) return;
+      try {
+        const code = await linkExisting(systemId, current.id);
+        toast.success(`${current.name} เป็น ${code} ของระบบแล้ว`);
+        await reloadSystem();
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "เพิ่มเข้าระบบไม่สำเร็จ");
+      }
+    },
+    [reloadSystem]
+  );
+
   /** Rewrite package.json's extra deps and reinstall in the container. */
   const applyDeps = useCallback(
     (extra: Record<string, string>, note: string) => {
@@ -2198,6 +2254,19 @@ export default function Studio({ projectId }: { projectId: string }) {
       const saved = persist(withHistory(current, files));
       pushTerminal(note);
       void boot(saved.files!); // package.json changed → WebContainer reinstalls
+    },
+    [boot, busy, persist, pushTerminal]
+  );
+
+  /** Put the system's look (B-01's frame files) into this module as a new, undoable version. */
+  const applySystemLook = useCallback(
+    (frame: ProjectFiles) => {
+      const current = projectRef.current;
+      if (!current?.files || busy) return;
+      const saved = persist(withHistory(current, withFrame(current.files, frame)));
+      pushTerminal("ใช้หน้าตาของระบบ (กรอบ สี ฟอนต์ จาก B-01)");
+      toast.success("ใช้หน้าตาของระบบแล้ว — ย้อนกลับได้ด้วย Undo");
+      void boot(saved.files!);
     },
     [boot, busy, persist, pushTerminal]
   );
@@ -3003,7 +3072,20 @@ export default function Studio({ projectId }: { projectId: string }) {
         }}
         onTeamShare={isOwner ? () => setShareOpen(true) : undefined}
         onRunnerSent={readOnly ? undefined : handleRunnerSent}
+        system={system}
+        onMakeSystem={readOnly ? undefined : () => void handleMakeSystem()}
+        onJoinSystem={readOnly ? undefined : () => {
+          if (!project.orgId) {
+            toast.error("ย้ายโปรเจกต์เข้า workspace ก่อน จึงจะเพิ่มเข้าระบบได้");
+            return;
+          }
+          setJoiningSystem(true);
+        }}
       />
+      {system && <SystemLookBar system={system} project={project} readOnly={readOnly} onApply={applySystemLook} />}
+      {joiningSystem && project.orgId && (
+        <JoinSystemDialog orgId={project.orgId} projectName={project.name} onClose={() => setJoiningSystem(false)} onPick={(id) => void handleJoinSystem(id)} />
+      )}
 
       <PhaseStepper
         phase={project.phase}

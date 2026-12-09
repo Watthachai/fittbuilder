@@ -19,6 +19,7 @@ import {
   Sparkles,
   Undo2,
   Users,
+  Boxes,
 } from "lucide-react";
 import { createSharedDemo, getProjectShare, updateProjectShare } from "@/lib/share";
 import { toast } from "@/lib/toast";
@@ -28,6 +29,8 @@ import { downloadZip } from "@/lib/zip";
 import { downloadFittcoreSpec, type GatewayIngestResult } from "@/lib/fittcore";
 import { useOrgSkillName } from "@/lib/skills/use-org-skill";
 import FittcoreExportModal from "./FittcoreExportModal";
+import { codeOf } from "@/lib/systems";
+import type { SystemView } from "@/lib/systems-client";
 import { useIsAdmin } from "@/lib/useIsAdmin";
 import CaseBell from "@/components/cases/CaseBell";
 import type { VersionKey } from "@/lib/version-keys";
@@ -63,6 +66,12 @@ interface TopBarProps {
   onTeamShare?: () => void;
   /** Persist the durable "sent to Code Runner" chip after a successful hand-off. */
   onRunnerSent?: (result: GatewayIngestResult) => void;
+  /** The customer system this project is a module of (null = none, undefined = not loaded). */
+  system?: SystemView | null;
+  /** Team: make this project B-01 of a new system. */
+  onMakeSystem?: () => void;
+  /** Team: add this project to a system of its workspace. */
+  onJoinSystem?: () => void;
 }
 
 export default function TopBar({
@@ -84,6 +93,9 @@ export default function TopBar({
   onOpenScreens,
   onTeamShare,
   onRunnerSent,
+  system,
+  onMakeSystem,
+  onJoinSystem,
 }: TopBarProps) {
   const [actionsOpen, setActionsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -174,6 +186,17 @@ export default function TopBar({
         <DnaMark size={16} bars={6} rainbow className="shrink-0" />
         <span className="truncate">{org ? `${org.name} · DNA` : "Org DNA"}</span>
       </button>
+      {system && (
+        <Link
+          href={`/system/${system.id}`}
+          title={`โมดูลของ ${system.name} — เปิดหน้าระบบ`}
+          className="hidden min-w-0 max-w-[200px] shrink items-center gap-1.5 rounded-full border border-shine/40 bg-shine/[0.06] px-2.5 py-1 text-xs text-chalk transition hover:border-shine md:inline-flex"
+        >
+          <Boxes size={13} className="shrink-0 text-shine" />
+          <span className="font-mono text-shine">{codeOf(project.moduleSeq ?? 1)}</span>
+          <span className="truncate">· {system.name}</span>
+        </Link>
+      )}
       <VoiceSource projectId={project.id} />
 
       <div className="mx-auto flex shrink-0 items-center rounded-sm border border-night-edge p-0.5">
@@ -317,6 +340,33 @@ export default function TopBar({
                 >
                   <Users size={14} /> เชิญทีม
                 </button>
+              )}
+              {canExport && system === null && (onMakeSystem || onJoinSystem) && (
+                <>
+                  <div className="my-1 border-t border-night-edge" />
+                  {onMakeSystem && (
+                    <button
+                      onClick={() => {
+                        setActionsOpen(false);
+                        onMakeSystem();
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-chalk/80 transition hover:bg-chalk/5 hover:text-chalk"
+                    >
+                      <Boxes size={14} /> ทำเป็นระบบ (โมดูลแรก B-01)
+                    </button>
+                  )}
+                  {onJoinSystem && (
+                    <button
+                      onClick={() => {
+                        setActionsOpen(false);
+                        onJoinSystem();
+                      }}
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-chalk/80 transition hover:bg-chalk/5 hover:text-chalk"
+                    >
+                      <Boxes size={14} /> เพิ่มเข้าระบบ…
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </>

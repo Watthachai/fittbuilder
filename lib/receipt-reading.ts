@@ -83,3 +83,77 @@ export function capVerdict(user: number, all: number): "ok" | "user" | "all" {
   if (all >= ALL_DAILY_CAP) return "all";
   return "ok";
 }
+
+/* ------------------------------------------------------------------ the route */
+
+/** A file as the route received it. */
+export type UploadedFile = { bytes: Uint8Array; name: string; type: string };
+
+/** What the document service said, after any waiting on a background job. */
+export type ProviderAnswer = { status: number; body: unknown; retryAfter?: number } | { error: "timeout" | "unreachable" };
+
+/** Everything the route needs from the outside world, handed in so the rules are tested alone. */
+export interface ReadingDeps {
+  /** The signed-in FITT Builder user, or null. */
+  userId(): Promise<string | null>;
+  /** The service's key — a server secret, never sent to a browser. */
+  key: string | undefined;
+  /** Readings logged since `since`: this person's, and everyone's. */
+  countSince(userId: string, since: Date): Promise<{ user: number; all: number }>;
+  analyze(file: UploadedFile, key: string, idempotencyKey: string): Promise<ProviderAnswer>;
+  log(row: { userId: string; status: number; ms: number; bytes: number; mime: string }): Promise<void>;
+  now(): Date;
+}
+
+export const ACCEPTED_TYPES = ["application/pdf", "image/jpeg", "image/png"];
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+type RouteAnswer = { status: number; body: Record<string, unknown> };
+
+const say = (status: number, code: string, message: string, extra: Record<string, unknown> = {}): RouteAnswer => ({
+  status,
+  body: { code, message, ...extra },
+});
+
+const providerMessage = (body: unknown): string => text(record(record(body).error).message);
+
+/**
+ * One reading, start to finish: who is asking, whether the server can read at
+ * all, whether the file is one it reads, whether today's caps allow it — and
+ * only then the service, with the file's own hash as the idempotency key so a
+ * retry of the same file is the same request.
+ */
+export async function handleReading(file: UploadedFile | null, deps: ReadingDeps): Promise<RouteAnswer> {
+  if (!file) return say(400, "NO_FILE", "ไม่ได้แนบไฟล์ใบเสร็จ");
+  const userId = await deps.userId();
+  if (!userId) return say(401, "SIGN_IN", "เข้าสู่ระบบ FITT Builder ก่อน จึงจะอ่านใบเสร็จด้วย AI จริงได้");
+  if (!deps.key) return say(503, "NO_KEY", "ระบบยังไม่ได้ตั้งค่า AI อ่านใบเสร็จ");
+  if (!ACCEPTED_TYPES.includes(file.type)) return say(400, "TYPE", "อ่านได้เฉพาะไฟล์ PDF, JPG และ PNG");
+  if (file.bytes.length > MAX_FILE_BYTES) return say(413, "SIZE", "ไฟล์ใหญ่เกิน 10 MB");
+
+  const started = deps.now();
+  const counts = await deps.countSince(userId, bangkokDayStart(started));
+  const verdict = capVerdict(counts.user, counts.all);
+  if (verdict === "user") return say(429, "DAILY_CAP", `วันนี้อ่านใบเสร็จด้วย AI ครบ ${USER_DAILY_CAP} ใบแล้ว พรุ่งนี้อ่านต่อได้`);
+  if (verdict === "all") return say(429, "DAILY_CAP", "วันนี้มีการอ่านใบเสร็จด้วย AI ครบโควตาของระบบแล้ว พรุ่งนี้อ่านต่อได้");
+
+  const answer = await deps.analyze(file, deps.key, await sha256Hex(file.bytes));
+  const status = "error" in answer ? (answer.error === "timeout" ? 504 : 502) : answer.status;
+  await deps.log({ userId, status, ms: deps.now().getTime() - started.getTime(), bytes: file.bytes.length, mime: file.type });
+
+  if ("error" in answer) {
+    return answer.error === "timeout"
+      ? say(504, "TIMEOUT", "AI อ่านใบเสร็จไม่เสร็จภายใน 2 นาที ลองอีกครั้ง")
+      : say(502, "FAILED", "ติดต่อบริการอ่านเอกสารไม่ได้ ลองอีกครั้ง");
+  }
+  if (answer.status === 200) {
+    const reading = toReading(answer.body);
+    return { status: 200, body: { reading, raw: answer.body, requestId: reading.requestId ?? null } };
+  }
+  if (answer.status === 429) {
+    return say(429, "PROVIDER_BUDGET", providerMessage(answer.body) || "โควตาของบริการอ่านเอกสารวันนี้หมดแล้ว", {
+      ...(answer.retryAfter !== undefined ? { retryAfter: answer.retryAfter } : {}),
+    });
+  }
+  return say(502, "FAILED", providerMessage(answer.body) || `บริการอ่านเอกสารตอบกลับสถานะ ${answer.status}`);
+}

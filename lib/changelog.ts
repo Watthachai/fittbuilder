@@ -39,6 +39,26 @@ export const CHANGE_BADGE: Record<ChangeType, { label: string; className: string
 // Newest first. SemVer: fix → PATCH, feature → MINOR, breaking → MAJOR.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.135.0",
+    date: "2026-12-09",
+    title: "รวมหลายโปรเจกต์เป็นระบบเดียว",
+    guide: "systems",
+    items: [
+      {
+        type: "feature",
+        text: "ทีม FITT ทำโปรเจกต์เป็นระบบของลูกค้าได้จากเมนู ⋯ ใน studio แต่ละโปรเจกต์เป็นโมดูลรหัส B-01, B-02, … หน้าระบบแสดงเมนูที่ลูกค้าจะเห็น สถานะการส่งของแต่ละโมดูล และใช้เพิ่มโมดูลใหม่หรือเชื่อมโปรเจกต์ที่มีอยู่",
+      },
+      {
+        type: "feature",
+        text: "โมดูลใหม่ build ครั้งแรกด้วยกรอบ สี และฟอนต์ของ B-01 ส่วนโปรเจกต์เดิมที่เชื่อมเข้ามากด “ใช้หน้าตาของระบบ” ได้ในคลิกเดียวและย้อนกลับได้ด้วย Undo",
+      },
+      {
+        type: "feature",
+        text: "หน้าต่างส่งไป Code Runner บอกว่าโมดูลนี้ส่งเป็นโมดูลแรกหรือเพิ่มเข้าระบบ และไม่ให้ส่งโมดูลอื่นก่อน B-01",
+      },
+    ],
+  },
+  {
     version: "0.134.0",
     date: "2026-12-09",
     title: "ระบบเบิกค่าใช้จ่ายในมาร์เก็ตเพลส",

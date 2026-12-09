@@ -1,3 +1,4 @@
+import { exportsOf, kitNamesImported } from "./kit-names";
 import type { ProjectFiles } from "./types";
 
 /**
@@ -66,6 +67,25 @@ export function withFrame(target: ProjectFiles, frame: ProjectFiles): ProjectFil
   for (const path of FRAME_FILES) if (frame[path] !== undefined) next[path] = frame[path];
   if (frame[HTML] && target[HTML]) next[HTML] = withFonts(target[HTML], frame[HTML]);
   return next;
+}
+
+/**
+ * The kit pieces the module's own files use that B-01's frame does not export.
+ * The kit grows from version to version, so a module built later may use pieces
+ * (a Drawer, a Wizard) that B-01's older files lack; swapping its frame for
+ * B-01's would leave its screens importing names that no longer exist.
+ */
+export function missingFromFrame(target: ProjectFiles, frame: ProjectFiles): string[] {
+  const swapped = FRAME_FILES.filter((path) => frame[path] !== undefined);
+  const missing = new Set<string>();
+  for (const [path, content] of Object.entries(target)) {
+    if ((swapped as readonly string[]).includes(path)) continue;
+    for (const [kitPath, names] of kitNamesImported(path, content, swapped)) {
+      const has = exportsOf(frame[kitPath]);
+      for (const name of names) if (!has.has(name)) missing.add(name);
+    }
+  }
+  return [...missing].sort();
 }
 
 /** Whether the module still looks different from the system. */

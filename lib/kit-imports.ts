@@ -1,4 +1,5 @@
 import { resolveFrom } from "./import-check";
+import { bindingsOf, exportsOf, IMPORT_RE, SOURCE_FILE, type Binding } from "./kit-names";
 import { KIT_SOURCES } from "./modules/sources";
 
 /**
@@ -16,10 +17,6 @@ import { KIT_SOURCES } from "./modules/sources";
  * has is left alone, so a genuine mistake still fails loudly.
  */
 
-const SOURCE_FILE = /\.[jt]sx?$/;
-const EXPORT_RE = /^export\s+(?:default\s+)?(?:async\s+)?(?:function|const|let|class|type|interface|enum)\s+([A-Za-z0-9_$]+)/gm;
-// import { A, B as C, type D } from "./x"  ·  import type { A } from "./x"
-const IMPORT_RE = /^import\s+(type\s+)?\{([^}]*)\}\s*from\s*(["'])(\.{1,2}\/[^"']+)\3;?[ \t]*$/gm;
 
 /** The kit files a project carries, by path — empty for a project built without the kit. */
 export function kitOf(files: Record<string, string>): Record<string, string> {
@@ -30,28 +27,8 @@ export function kitOf(files: Record<string, string>): Record<string, string> {
   );
 }
 
-/** The kit declares every export in place (`export function …`, `export const …`). */
-const exportsOf = (source: string) => new Set([...source.matchAll(EXPORT_RE)].map((m) => m[1]));
 
 const dirOf = (path: string) => path.slice(0, path.lastIndexOf("/"));
-
-interface Binding {
-  /** As written, e.g. "ConfirmDialog as Confirm" or "type Step". */
-  text: string;
-  name: string;
-  local: string;
-}
-
-function bindingsOf(body: string): Binding[] {
-  return body
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map((text) => {
-      const [name, local] = text.replace(/^type\s+/, "").split(/\s+as\s+/);
-      return { text, name, local: local ?? name };
-    });
-}
 
 export function fixKitImports(path: string, content: string, kit: Record<string, string>): string {
   if (!SOURCE_FILE.test(path)) return content;
@@ -102,3 +79,4 @@ export function fixKitImports(path: string, content: string, kit: Record<string,
       .join("\n");
   });
 }
+

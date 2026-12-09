@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canUnlink, codeOf, frameDiffers, frameOf, sendMode, systemBlock, usesKit, withFrame } from "@/lib/systems";
+import { canUnlink, codeOf, frameDiffers, frameOf, sendMode, systemBlock, usesKit, withFrame , missingFromFrame } from "@/lib/systems";
 import type { SystemInfo } from "@/lib/systems";
 
 /**
@@ -133,5 +133,34 @@ describe("taking a module out", () => {
     expect(canUnlink(system({}), "p1")).toMatch(/B-01/);
     expect(canUnlink(system({ p2: true }), "p2")).toMatch(/Code Runner/);
     expect(canUnlink(system({}), "p2")).toBeNull();
+  });
+});
+
+describe("whether B-01's frame can replace a module's", () => {
+  const frame = {
+    "src/components/ui/shell.tsx": 'import { Toaster } from "./kit";\nexport function Shell() {}\nexport type NavItem = { id: string };',
+    "src/components/ui/ui.tsx": "export function Button() {}\nexport const PALETTE = [];",
+    "src/components/ui/kit.tsx": "export function DataTable() {}\nexport function Toaster() {}",
+  };
+
+  it("names nothing when every piece the module uses is in B-01's frame", () => {
+    const module = {
+      ...frame,
+      "src/App.tsx": 'import { Shell, type NavItem } from "./components/ui/shell";\nimport { Button } from "./components/ui/ui";',
+    };
+    expect(missingFromFrame(module, frame)).toEqual([]);
+  });
+
+  it("names the pieces a newer kit gave the module that B-01's lacks", () => {
+    const module = {
+      ...frame,
+      "src/screens/Bom.tsx": 'import { DataTable, Drawer, Wizard as Steps } from "../components/ui/kit";\nimport { Button, Gauge } from "../components/ui/ui";',
+    };
+    expect(missingFromFrame(module, frame)).toEqual(["Drawer", "Gauge", "Wizard"]);
+  });
+
+  it("ignores what the frame files import from each other — they are replaced together", () => {
+    const module = { ...frame, "src/components/ui/shell.tsx": 'import { Gone } from "./kit";\nexport function Shell() {}' };
+    expect(missingFromFrame(module, frame)).toEqual([]);
   });
 });

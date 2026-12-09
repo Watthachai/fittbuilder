@@ -57,13 +57,16 @@ export default function FittcoreExportModal({
   const [showBody, setShowBody] = useState(false);
   const [delivery, setDelivery] = useState<DeliveryChoice>({ target: "local", admin_email: "" });
   // The customer system this project is a module of (undefined while loading).
+  // A failed load blocks sending: sent without its system, a module would become a repo of its own.
   const [system, setSystem] = useState<SystemView | null | undefined>(undefined);
+  const [systemError, setSystemError] = useState<string | null>(null);
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    setSystemError(null);
     void systemOf(project.id)
       .then((s) => !cancelled && setSystem(s))
-      .catch(() => !cancelled && setSystem(null));
+      .catch((e: unknown) => !cancelled && setSystemError(e instanceof Error ? e.message : "โหลดข้อมูลระบบไม่ได้"));
     return () => {
       cancelled = true;
     };
@@ -169,6 +172,11 @@ export default function FittcoreExportModal({
             <SuccessPanel result={result} project={project} />
           ) : (
             <>
+              {systemError && (
+                <div className="mb-3 rounded-lg border border-rose-400/40 bg-rose-400/10 px-3 py-2.5 text-[0.8125rem] text-rose-200">
+                  ยังส่งไม่ได้: โหลดข้อมูลว่าโปรเจกต์นี้อยู่ในระบบไหนไม่สำเร็จ ({systemError}) ปิดแล้วเปิดหน้าต่างนี้ใหม่
+                </div>
+              )}
               {system && mode.kind !== "standalone" && (
                 <div
                   className={`mb-3 rounded-lg border px-3 py-2.5 text-[0.8125rem] ${
@@ -288,7 +296,7 @@ export default function FittcoreExportModal({
               </button>
               <button
                 onClick={() => void send()}
-                disabled={sending || files.length === 0 || system === undefined || mode.kind === "blocked"}
+                disabled={sending || files.length === 0 || system === undefined || systemError !== null || mode.kind === "blocked"}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-shine px-4 py-2 font-display text-sm font-semibold text-night transition hover:bg-shine-soft disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {sending ? (

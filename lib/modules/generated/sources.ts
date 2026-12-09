@@ -6724,6 +6724,353 @@ function IncidentRecord({ no, onAct }: { no: string } & Handlers) {
 }
 `,
 
+  "ex/claim-form.tsx": `import { useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { CircleCheck, FileUp, Plus, Save, Send, Sparkles, Trash2, TriangleAlert } from "lucide-react";
+import { Badge, Button, FIELD, Note, Timeline } from "../ui";
+import { Drawer, Field, notify } from "../kit";
+import { EMPLOYEES } from "../pa/data";
+import {
+  AUDIT, CATEGORIES, bahtOf, claimErrors, fileProblem, fingerprintOf, nameOf, receiptOf, receiveUpload, saveClaim,
+  sentClaimOnFingerprint, submitClaim, totalOf, withAmount, withQty,
+} from "./data";
+import type { Claim, ClaimDraft, ClaimStatus } from "./data";
+import { ReceiptView } from "./receipt-view";
+
+/**
+ * Check a claim against its receipt, side by side: the paper on the left, what
+ * will be paid on the right. Two columns from 1024 px, one above the other below.
+ *
+ * A claim that has been sent is shown the same way, read-only — accounting
+ * reviews it in this very form, with an approve button handed in.
+ */
+
+export const STATUS_TONE: Record<ClaimStatus, "warn" | "info" | "ok"> = { ร่าง: "warn", รออนุมัติ: "info", อนุมัติแล้ว: "ok" };
+
+const PICK_CATEGORY = "เลือกหมวด";
+
+const Flag = () => (
+  <span className="ml-1.5 inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+    <TriangleAlert size={11} />
+    โปรดตรวจทาน
+  </span>
+);
+
+export function ClaimForm({
+  open,
+  draft,
+  claim,
+  readOnly = false,
+  onClose,
+  actions,
+}: {
+  open: boolean;
+  /** What the form starts from — a new draft, or an existing claim's fields. */
+  draft: ClaimDraft;
+  /** The saved claim, when there is one. */
+  claim?: Claim;
+  readOnly?: boolean;
+  onClose: () => void;
+  /** Extra buttons in the footer — accounting's "อนุมัติ". */
+  actions?: ReactNode;
+}) {
+  const [d, setD] = useState<ClaimDraft>(draft);
+  const [errors, setErrors] = useState<string[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const receipt = receiptOf(d.receiptNo);
+  const review = claim ? [] : (receipt.reading?.needsReview ?? []);
+  const total = totalOf(d.items);
+  const twin = sentClaimOnFingerprint(receipt.fingerprint, claim?.no);
+  const locked = readOnly || (claim !== undefined && claim.status !== "ร่าง");
+  const set = (patch: Partial<ClaimDraft>) => setD((x) => ({ ...x, ...patch }));
+  const setItem = (i: number, next: ClaimDraft["items"][number]) => set({ items: d.items.map((it, j) => (j === i ? next : it)) });
+
+  const save = (): Claim | null => {
+    try {
+      const saved = saveClaim(d, nameOf(d.employeeId));
+      set({ no: saved.no });
+      return saved;
+    } catch (e) {
+      notify((e as Error).message, "bad");
+      return null;
+    }
+  };
+
+  const saveDraft = () => {
+    const saved = save();
+    if (saved) {
+      notify(\`บันทึกฉบับร่าง \${saved.no} แล้ว\`);
+      onClose();
+    }
+  };
+
+  const send = () => {
+    const problems = claimErrors(d);
+    setErrors(problems);
+    if (problems.length) return;
+    const saved = save();
+    if (!saved) return;
+    try {
+      submitClaim(saved.no, nameOf(d.employeeId));
+      notify(\`ส่งใบเบิก \${saved.no} ให้ฝ่ายบัญชีแล้ว\`);
+      onClose();
+    } catch (e) {
+      setErrors([(e as Error).message]);
+    }
+  };
+
+  /** "เปลี่ยนไฟล์": the claim moves to a new receipt from the person's own machine. */
+  const changeFile = async (file: File | undefined) => {
+    if (!file) return;
+    const problem = fileProblem(file.type, file.size);
+    if (problem) {
+      notify(problem, "bad");
+      return;
+    }
+    const fingerprint = await fingerprintOf(await file.arrayBuffer());
+    const next = receiveUpload(d.employeeId, { name: file.name, type: file.type, size: file.size, url: URL.createObjectURL(file) }, fingerprint);
+    set({ receiptNo: next.no });
+    notify(\`แนบไฟล์ \${file.name} แทนแล้ว\`);
+  };
+
+  const trail = claim ? AUDIT.filter((a) => a.claimNo === claim.no) : [];
+  const origin = receipt.reading?.origin;
+
+  const footer = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="text-[13px] text-slate-500 dark:text-slate-400">
+        ยอดเบิก <span className="text-[15px] font-semibold tabular-nums text-slate-900 dark:text-slate-50">{bahtOf(total)}</span> บาท
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          {locked ? "ปิด" : "ยกเลิก"}
+        </Button>
+        {!locked && (
+          <>
+            <Button variant="secondary" icon={<Save size={15} />} onClick={saveDraft}>
+              บันทึกร่าง
+            </Button>
+            <Button variant="primary" icon={<Send size={15} />} onClick={send} disabled={twin !== undefined}>
+              ส่งใบเบิก
+            </Button>
+          </>
+        )}
+        {actions}
+      </div>
+    </div>
+  );
+
+  return (
+    <Drawer
+      open={open}
+      title={claim ? \`ใบเบิก \${claim.no}\` : "สร้างใบเบิกค่าใช้จ่าย"}
+      subtitle={locked ? "อ่านอย่างเดียว · ตรวจรายการคู่กับใบเสร็จ" : "ตรวจข้อมูลคู่กับใบเสร็จก่อนส่งให้ฝ่ายบัญชี"}
+      onClose={onClose}
+      width="max-w-6xl"
+      footer={footer}
+    >
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="flex flex-col gap-2">
+          <ReceiptView key={receipt.no} receipt={receipt} highlight={review} />
+          {!locked && (
+            <>
+              <input
+                ref={fileInput}
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                className="hidden"
+                onChange={(e) => void changeFile(e.target.files?.[0])}
+              />
+              <Button variant="secondary" icon={<FileUp size={15} />} onClick={() => fileInput.current?.click()}>
+                เปลี่ยนไฟล์
+              </Button>
+            </>
+          )}
+        </div>
+
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {claim && (
+              <Badge tone={STATUS_TONE[claim.status]} dot>
+                {claim.status}
+              </Badge>
+            )}
+            {origin === "AI" && <Badge tone="accent" icon={<Sparkles size={12} />}>อ่านด้วย AI</Badge>}
+            {origin === "ตัวอย่าง" && <Badge tone="idle">ผลอ่านตัวอย่าง</Badge>}
+            {!origin && <Badge tone="idle">กรอกเอง</Badge>}
+            <span className="text-[12px] text-slate-500 dark:text-slate-400">ใบเสร็จ {receipt.no}</span>
+          </div>
+
+          {twin && (
+            <Note tone="bad">
+              ใบเสร็จนี้ถูกใช้แล้วในใบเบิก <strong>{twin.no}</strong> ({twin.status}) ส่งซ้ำไม่ได้ เพื่อกันการจ่ายเงินซ้ำจากใบเสร็จเดียวกัน
+            </Note>
+          )}
+          {errors.length > 0 && (
+            <Note tone="bad">
+              {errors.map((e) => (
+                <div key={e}>• {e}</div>
+              ))}
+            </Note>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="ผู้ขอเบิก">
+              <select
+                className={FIELD}
+                value={d.employeeId}
+                disabled={locked}
+                onChange={(e) => set({ employeeId: Number(e.target.value) })}
+              >
+                {EMPLOYEES.filter((e) => e.status !== "ลาออก").map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name} · {e.department}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="วันที่ตามใบเสร็จ">
+              <span className="flex items-center">
+                <input type="date" className={FIELD + " w-full"} value={d.date} disabled={locked} onChange={(e) => set({ date: e.target.value })} />
+                {review.includes("date") && <Flag />}
+              </span>
+            </Field>
+            <Field label="ร้านค้า / ผู้ให้บริการ">
+              <span className="flex items-center">
+                <input className={FIELD + " w-full"} value={d.merchant} disabled={locked} placeholder="เช่น ร้านเครื่องเขียนตัวอย่าง" onChange={(e) => set({ merchant: e.target.value })} />
+                {review.includes("merchant") && <Flag />}
+              </span>
+            </Field>
+            <Field label="หมวดค่าใช้จ่าย">
+              <select
+                className={FIELD}
+                value={d.category || PICK_CATEGORY}
+                disabled={locked}
+                onChange={(e) => set({ category: e.target.value === PICK_CATEGORY ? "" : (e.target.value as ClaimDraft["category"]) })}
+              >
+                {[PICK_CATEGORY, ...CATEGORIES].map((c) => (
+                  <option key={c} value={c} disabled={c === PICK_CATEGORY}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <Field label="วัตถุประสงค์การเบิก">
+            <textarea className={FIELD + " min-h-[64px] w-full"} value={d.purpose} disabled={locked} placeholder="ใช้จ่ายเพื่ออะไร" onChange={(e) => set({ purpose: e.target.value })} />
+          </Field>
+
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">
+                รายการ
+                {review.includes("รายการ") && <Flag />}
+              </span>
+              {!locked && (
+                <Button variant="ghost" icon={<Plus size={14} />} onClick={() => set({ items: [...d.items, { name: "", qty: 1, unitSatang: 0, amountSatang: 0 }] })}>
+                  เพิ่มรายการ
+                </Button>
+              )}
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+              <table className="w-full text-[13px]">
+                <thead className="bg-slate-50 text-left text-[11.5px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2">รายการ</th>
+                    <th className="w-16 px-2 py-2 text-right">จำนวน</th>
+                    <th className="w-24 px-2 py-2 text-right">ราคาต่อหน่วย</th>
+                    <th className="w-28 px-2 py-2 text-right">รวม (บาท)</th>
+                    {!locked && <th className="w-8" />}
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.items.map((it, i) => (
+                    <tr key={i} className="border-t border-slate-100 dark:border-slate-800">
+                      <td className="px-2 py-1.5">
+                        <input className={FIELD + " w-full py-1.5"} value={it.name} disabled={locked} onChange={(e) => setItem(i, { ...it, name: e.target.value })} />
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          className={FIELD + " w-full py-1.5 text-right"}
+                          value={it.qty}
+                          disabled={locked}
+                          onChange={(e) => setItem(i, withQty(it, Number(e.target.value)))}
+                        />
+                      </td>
+                      <td className="px-2 py-1.5 text-right tabular-nums text-slate-500">{bahtOf(it.unitSatang)}</td>
+                      <td className="px-2 py-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          className={FIELD + " w-full py-1.5 text-right tabular-nums"}
+                          value={it.amountSatang / 100}
+                          disabled={locked}
+                          onChange={(e) => setItem(i, withAmount(it, Math.round((Number(e.target.value) || 0) * 100)))}
+                        />
+                      </td>
+                      {!locked && (
+                        <td className="pr-2">
+                          <button
+                            title="ลบรายการ"
+                            className="grid size-7 place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            onClick={() => set({ items: d.items.filter((_, j) => j !== i) })}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                  {d.items.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-4 text-center text-slate-400">
+                        ยังไม่มีรายการ
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-1.5 text-[11.5px] text-slate-500 dark:text-slate-400">
+              ยอดรวมของแต่ละรายการคือยอดตามใบเสร็จ ราคาต่อหน่วยคำนวณจากยอดนั้น จึงไม่คลาดเคลื่อนเมื่อหารไม่ลงตัว
+              {receipt.reading && receipt.reading.totalSatang !== total && (
+                <span className="text-amber-700 dark:text-amber-300"> · ยอดตามใบเสร็จ {bahtOf(receipt.reading.totalSatang)} บาท</span>
+              )}
+            </p>
+          </div>
+
+          {trail.length > 0 && (
+            <div>
+              <div className="mb-2 text-[13px] font-semibold text-slate-800 dark:text-slate-100">ประวัติการทำรายการ</div>
+              <Timeline
+                groups={[
+                  {
+                    heading: claim?.no ?? "",
+                    items: trail.map((a) => ({
+                      time: a.at,
+                      avatar: a.action === "อนุมัติ" ? <CircleCheck size={16} className="text-emerald-500" /> : undefined,
+                      body: (
+                        <span>
+                          <strong>{a.action}</strong> โดย {a.actor}
+                        </span>
+                      ),
+                      detail: a.note,
+                    })),
+                  },
+                ]}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    </Drawer>
+  );
+}
+`,
+
   "ex/data.ts": `import { commit } from "../kit";
 import { TODAY } from "../company";
 import { EMPLOYEES, employeeOf } from "../pa/data";
@@ -7051,18 +7398,28 @@ export function claimErrors(d: ClaimDraft): string[] {
   return errors;
 }
 
-/** Another claim, already sent or approved, paid from the same receipt bytes — or undefined. */
-export function duplicateOf(claimNo: string): Claim | undefined {
-  const claim = claimOf(claimNo);
-  const fingerprint = RECEIPTS.find((r) => r.no === claim.receiptNo)?.fingerprint;
-  if (!fingerprint) return undefined;
+/** A claim already sent or approved on a receipt with these bytes (other than \`exceptNo\`) — or undefined. */
+export function sentClaimOnFingerprint(fingerprint: string, exceptNo?: string): Claim | undefined {
   return CLAIMS.find(
     (c) =>
-      c.no !== claimNo &&
+      c.no !== exceptNo &&
       (c.status === "รออนุมัติ" || c.status === "อนุมัติแล้ว") &&
       RECEIPTS.find((r) => r.no === c.receiptNo)?.fingerprint === fingerprint
   );
 }
+
+/** Another claim, already sent or approved, paid from the same receipt bytes — or undefined. */
+export function duplicateOf(claimNo: string): Claim | undefined {
+  const claim = claimOf(claimNo);
+  const fingerprint = RECEIPTS.find((r) => r.no === claim.receiptNo)?.fingerprint;
+  return fingerprint ? sentClaimOnFingerprint(fingerprint, claimNo) : undefined;
+}
+
+/** The draft already open on a receipt, if the person started one. */
+export const draftOnReceipt = (receiptNo: string) => CLAIMS.find((c) => c.receiptNo === receiptNo && c.status === "ร่าง");
+
+/** What each flag in \`needsReview\` is called on screen. */
+export const REVIEW_LABEL: Record<string, string> = { merchant: "ร้านค้า", date: "วันที่", total: "ยอดรวม", รายการ: "รายการ" };
 
 /** A draft filled from a receipt's reading. Category and purpose are the person's to say. */
 export function draftFromReceipt(r: Receipt, employeeId: number): ClaimDraft {
@@ -7226,6 +7583,206 @@ export function approveClaim(claimNo: string): Claim {
 }
 `,
 
+  "ex/intake.tsx": `import { useState } from "react";
+import type { ReactNode } from "react";
+import { ArrowDown, CircleCheck, CircleX, Link2, Mail, MessageCircle, Send, Split, UserSearch } from "lucide-react";
+import { Badge, Button, Card, FIELD, Note } from "../ui";
+import { notify } from "../kit";
+import { employeeOf } from "../pa/data";
+import { LINE_LINKED, SAMPLES, linkLine, receiveEmail, sendByLine } from "./data";
+import type { SampleId } from "./data";
+
+/**
+ * How a receipt gets in when the employee does not open the system: a photo to
+ * the company's LINE, or an e-mail to the receipts mailbox. Both are simulated —
+ * no LINE or mail server is connected — but the rules are the real ones: LINE
+ * only knows people who linked their account, and an e-mail is split into one
+ * receipt per attachment and parked for accounting when the sender is unknown.
+ */
+
+const UNKNOWN_SENDER = "billing@unknown-vendor.example";
+
+type Step = { icon: ReactNode; title: string; detail: string; branches?: { tone: "ok" | "bad"; label: string; detail: string }[] };
+
+function Flow({ steps }: { steps: Step[] }) {
+  return (
+    <ol className="space-y-1">
+      {steps.map((s, i) => (
+        <li key={s.title}>
+          <div className="flex gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-3 dark:border-slate-800 dark:bg-slate-900">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300">{s.icon}</span>
+            <div className="min-w-0">
+              <div className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-50">{s.title}</div>
+              <div className="text-[12.5px] leading-relaxed text-slate-500 dark:text-slate-400">{s.detail}</div>
+              {s.branches && (
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {s.branches.map((b) => (
+                    <div
+                      key={b.label}
+                      className={
+                        "rounded-lg px-3 py-2 text-[12px] " +
+                        (b.tone === "ok"
+                          ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300"
+                          : "bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-300")
+                      }
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold">
+                        {b.tone === "ok" ? <CircleCheck size={13} /> : <CircleX size={13} />}
+                        {b.label}
+                      </div>
+                      <div className="mt-0.5 leading-relaxed">{b.detail}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+          {i < steps.length - 1 && (
+            <div className="flex justify-center py-0.5 text-slate-300 dark:text-slate-600">
+              <ArrowDown size={16} />
+            </div>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const LINE_FLOW: Step[] = [
+  { icon: <MessageCircle size={16} />, title: "ส่งรูปใบเสร็จเข้า LINE ของบริษัท", detail: "พนักงานถ่ายรูปใบเสร็จแล้วส่งเข้าแชต LINE Official ของบริษัท" },
+  {
+    icon: <UserSearch size={16} />,
+    title: "ตรวจว่าเชื่อมบัญชี LINE กับพนักงานแล้วหรือยัง",
+    detail: "ระบบรู้ว่าใบเสร็จเป็นของใครจากบัญชี LINE ที่เชื่อมไว้",
+    branches: [
+      { tone: "ok", label: "เชื่อมแล้ว", detail: "ใบเสร็จเข้ากล่องรับใบเสร็จของพนักงานคนนั้นทันที" },
+      { tone: "bad", label: "ยังไม่เชื่อม", detail: "ตอบกลับให้เชื่อมบัญชีก่อน แล้วส่งใบเสร็จใหม่" },
+    ],
+  },
+  { icon: <CircleCheck size={16} />, title: "อ่านใบเสร็จแล้วสร้างใบเบิก", detail: "พนักงานเปิดใบเสร็จ ตรวจผลอ่าน แล้วส่งใบเบิกให้ฝ่ายบัญชี" },
+];
+
+const MAIL_FLOW: Step[] = [
+  { icon: <Mail size={16} />, title: "อีเมลเข้ากล่อง receipts@ ของบริษัท", detail: "พนักงานหรือร้านค้าส่งใบเสร็จเป็นไฟล์แนบ" },
+  { icon: <Split size={16} />, title: "แยกไฟล์แนบ 1 ไฟล์ = ใบเสร็จ 1 ใบ", detail: "อีเมลเดียวที่แนบมาหลายไฟล์จะกลายเป็นใบเสร็จหลายใบ เบิกแยกกันได้" },
+  {
+    icon: <UserSearch size={16} />,
+    title: "จับคู่อีเมลผู้ส่งกับทะเบียนพนักงาน",
+    detail: "ใช้อีเมลที่อยู่ในทะเบียนพนักงานของระบบบุคคล",
+    branches: [
+      { tone: "ok", label: "พบพนักงาน", detail: "ใบเสร็จเข้ากล่องรับใบเสร็จของพนักงานคนนั้น" },
+      { tone: "bad", label: "ไม่รู้จักผู้ส่ง", detail: "ใบเสร็จรอในคิว “ใบเสร็จรอมอบหมาย” ให้ฝ่ายบัญชีระบุเจ้าของ" },
+    ],
+  },
+  { icon: <CircleCheck size={16} />, title: "อ่านใบเสร็จแล้วสร้างใบเบิก", detail: "เมื่อมีเจ้าของแล้ว พนักงานสร้างใบเบิกจากใบเสร็จได้ตามปกติ" },
+];
+
+export function IntakeSection({ actingId }: { actingId: number }) {
+  const me = employeeOf(actingId);
+  const linked = LINE_LINKED.includes(actingId);
+  const [sample, setSample] = useState<SampleId>("rounding");
+  const [lineReply, setLineReply] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const sendLine = () => {
+    try {
+      const r = sendByLine(actingId, sample);
+      setLineReply({ ok: true, text: \`รับใบเสร็จ \${r.no} แล้ว เข้ากล่องรับใบเสร็จของ\${me.name}\` });
+      notify(\`รับใบเสร็จจาก LINE แล้ว (\${r.no})\`);
+    } catch (e) {
+      setLineReply({ ok: false, text: (e as Error).message });
+    }
+  };
+
+  const mailFromMe = () => {
+    const got = receiveEmail(me.personal.email, ["tax-invoice", "rounding"]);
+    notify(\`รับอีเมลจาก \${me.personal.email} แยกเป็นใบเสร็จ \${got.length} ใบ (\${got.map((r) => r.no).join(", ")})\`);
+  };
+
+  const mailFromStranger = () => {
+    const [r] = receiveEmail(UNKNOWN_SENDER, ["faded"]);
+    notify(\`ไม่รู้จักผู้ส่ง \${UNKNOWN_SENDER} — ใบเสร็จ \${r.no} รอฝ่ายบัญชีมอบหมาย\`, "warn");
+  };
+
+  return (
+    <div className="grid gap-3 xl:grid-cols-2">
+      <Card
+        title={
+          <span className="flex items-center gap-2">
+            <MessageCircle size={15} className="text-emerald-500" />
+            ส่งใบเสร็จผ่าน LINE
+          </span>
+        }
+        action={
+          linked ? (
+            <Badge tone="ok" dot>
+              เชื่อม LINE แล้ว
+            </Badge>
+          ) : (
+            <Badge tone="warn" dot>
+              ยังไม่เชื่อม LINE
+            </Badge>
+          )
+        }
+      >
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <select className={FIELD} value={sample} onChange={(e) => setSample(e.target.value as SampleId)}>
+              {(Object.keys(SAMPLES) as SampleId[]).map((id) => (
+                <option key={id} value={id}>
+                  {SAMPLES[id].title}
+                </option>
+              ))}
+            </select>
+            <Button variant="primary" icon={<Send size={15} />} onClick={sendLine}>
+              จำลองส่งผ่าน LINE
+            </Button>
+            {!linked && (
+              <Button
+                variant="secondary"
+                icon={<Link2 size={15} />}
+                onClick={() => {
+                  linkLine(actingId);
+                  setLineReply(null);
+                  notify(\`เชื่อมบัญชี LINE ของ\${me.name}แล้ว\`);
+                }}
+              >
+                เชื่อมบัญชี LINE
+              </Button>
+            )}
+          </div>
+          {lineReply && <Note tone={lineReply.ok ? "ok" : "bad"}>{lineReply.text}</Note>}
+          <Flow steps={LINE_FLOW} />
+        </div>
+      </Card>
+
+      <Card
+        title={
+          <span className="flex items-center gap-2">
+            <Mail size={15} className="text-sky-500" />
+            ส่งใบเสร็จทางอีเมล
+          </span>
+        }
+      >
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" icon={<Mail size={15} />} onClick={mailFromMe}>
+              จำลองอีเมลจากพนักงาน (2 ไฟล์แนบ)
+            </Button>
+            <Button variant="secondary" icon={<UserSearch size={15} />} onClick={mailFromStranger}>
+              จำลองอีเมลจากผู้ส่งที่ไม่รู้จัก
+            </Button>
+          </div>
+          <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
+            อีเมลของ{me.name}ในทะเบียนพนักงาน: <span className="font-medium text-slate-700 dark:text-slate-200">{me.personal.email}</span>
+          </p>
+          <Flow steps={MAIL_FLOW} />
+        </div>
+      </Card>
+    </div>
+  );
+}
+`,
+
   "ex/reader.ts": `/**
  * What reading a receipt gives back, and the shape of whatever does the reading.
  *
@@ -7270,6 +7827,868 @@ export type ReaderAnswer =
   | { ok: false; reason: ReaderFailure; message: string; retryAfter?: number };
 
 export type ReceiptReader = (file: File) => Promise<ReaderAnswer>;
+`,
+
+  "ex/receipt-view.tsx": `import { useState } from "react";
+import { FileText, ReceiptText, RotateCw, TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
+import { REVIEW_LABEL, bahtOf } from "./data";
+import type { Receipt, Reading } from "./data";
+
+/**
+ * The receipt itself, beside whatever is being checked against it.
+ *
+ * A file the person brought is shown as it is — the photo, or the PDF in the
+ * browser's own viewer — because the whole point of checking a reading is
+ * looking at the paper. Seeded and sample receipts have no file, so they are
+ * drawn from their reading, faded where the reader could not make them out.
+ */
+
+export const fileSizeText = (bytes: number) =>
+  bytes < 1024 ? \`\${bytes} B\` : bytes < 1024 * 1024 ? \`\${(bytes / 1024).toFixed(0)} KB\` : \`\${(bytes / (1024 * 1024)).toFixed(1)} MB\`;
+
+const isPdf = (r: Receipt) => r.file.type === "application/pdf";
+
+/** A paper receipt drawn from its reading. */
+export function DrawnReceipt({ reading, faded = false }: { reading?: Reading; faded?: boolean }) {
+  const blank = (v: string, w: string) =>
+    v ? <span>{v}</span> : <span className={"inline-block h-3 rounded bg-slate-300/70 align-middle " + w} aria-label="อ่านไม่ออก" />;
+  return (
+    <div
+      className={
+        "mx-auto w-[300px] rounded-sm bg-[#fffdf7] px-6 py-5 font-mono text-[12px] leading-relaxed text-slate-700 shadow-md ring-1 ring-slate-200 " +
+        (faded ? "opacity-60 blur-[0.4px] contrast-75" : "")
+      }
+    >
+      <div className="text-center">
+        <div className="text-[13px] font-bold text-slate-900">{blank(reading?.merchant ?? "", "w-40")}</div>
+        <div className="mt-1 text-[11px] text-slate-500">ใบเสร็จรับเงิน</div>
+      </div>
+      <div className="mt-3 flex justify-between text-[11px]">
+        <span>เลขที่ {blank(reading?.receiptNo ?? "", "w-16")}</span>
+        <span>วันที่ {blank(reading?.date ?? "", "w-20")}</span>
+      </div>
+      <div className="my-2 border-t border-dashed border-slate-300" />
+      {(reading?.items ?? []).map((it, i) => (
+        <div key={i} className="flex justify-between gap-3">
+          <span className="min-w-0 truncate">
+            {it.name}
+            {it.qty > 1 ? \` ×\${it.qty}\` : ""}
+          </span>
+          <span className="tabular-nums">{bahtOf(it.amountSatang)}</span>
+        </div>
+      ))}
+      <div className="my-2 border-t border-dashed border-slate-300" />
+      <div className="flex justify-between font-bold text-slate-900">
+        <span>รวมทั้งสิ้น</span>
+        <span className="tabular-nums">{bahtOf(reading?.totalSatang ?? 0)}</span>
+      </div>
+      {(reading?.extra ?? []).map((f, i) => (
+        <div key={i} className="mt-1 flex justify-between gap-3 text-[11px] text-slate-500">
+          <span>{f.label}</span>
+          <span className="truncate">{f.value}</span>
+        </div>
+      ))}
+      <div className="mt-3 text-center text-[10px] text-slate-400">*** ขอบคุณที่ใช้บริการ ***</div>
+    </div>
+  );
+}
+
+/** The receipt with zoom and rotate, and what the reading asks the person to check. */
+export function ReceiptView({ receipt, highlight = [] }: { receipt: Receipt; highlight?: string[] }) {
+  const [zoom, setZoom] = useState(100);
+  const [turn, setTurn] = useState(0);
+  const pdf = isPdf(receipt) && receipt.file.url !== null;
+  const tool = "grid size-8 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-slate-800";
+
+  return (
+    <div className="flex h-full min-h-[420px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/60">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
+        <div className="min-w-0 text-[12.5px]">
+          <div className="truncate font-medium text-slate-800 dark:text-slate-100">{receipt.file.name}</div>
+          <div className="text-[11.5px] text-slate-500 dark:text-slate-400">
+            {receipt.channel} · {fileSizeText(receipt.file.size)} · {receipt.file.url ? "ไฟล์จริง" : "ภาพจำลองจากผลอ่าน"}
+          </div>
+        </div>
+        {!pdf && (
+          <div className="flex shrink-0 items-center gap-1">
+            <button className={tool} title="ซูมออก" onClick={() => setZoom((z) => Math.max(50, z - 25))} disabled={zoom <= 50}>
+              <ZoomOut size={15} />
+            </button>
+            <span className="w-10 text-center text-[11.5px] tabular-nums text-slate-500">{zoom}%</span>
+            <button className={tool} title="ซูมเข้า" onClick={() => setZoom((z) => Math.min(250, z + 25))} disabled={zoom >= 250}>
+              <ZoomIn size={15} />
+            </button>
+            <button className={tool} title="หมุน 90 องศา" onClick={() => setTurn((t) => (t + 90) % 360)}>
+              <RotateCw size={15} />
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="relative min-h-0 flex-1 overflow-auto p-4">
+        {pdf ? (
+          <object data={receipt.file.url ?? undefined} type="application/pdf" className="h-full min-h-[480px] w-full rounded-lg bg-white">
+            <a href={receipt.file.url ?? undefined} target="_blank" rel="noreferrer" className="text-sm text-violet-600 underline">
+              เปิดไฟล์ PDF
+            </a>
+          </object>
+        ) : (
+          <div
+            className="origin-top transition-transform duration-200"
+            style={{ transform: \`scale(\${zoom / 100}) rotate(\${turn}deg)\` }}
+          >
+            {receipt.file.url ? (
+              <img src={receipt.file.url} alt={\`ใบเสร็จ \${receipt.file.name}\`} className="mx-auto max-w-full rounded-lg shadow-md" />
+            ) : (
+              <DrawnReceipt reading={receipt.reading} faded={(receipt.reading?.needsReview ?? []).includes("merchant")} />
+            )}
+          </div>
+        )}
+      </div>
+
+      {highlight.length > 0 && (
+        <div className="flex items-center gap-2 border-t border-amber-200 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+          <TriangleAlert size={14} className="shrink-0" />
+          ผลอ่านมี {highlight.length} จุดที่ควรตรวจทาน: {highlight.map((h) => REVIEW_LABEL[h] ?? h).join(", ")}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A small picture of the receipt for lists. */
+export function ReceiptThumb({ receipt }: { receipt: Receipt }) {
+  const box = "grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800";
+  if (receipt.file.url && receipt.file.type.startsWith("image/")) {
+    return (
+      <span className={box}>
+        <img src={receipt.file.url} alt="" className="size-full object-cover" />
+      </span>
+    );
+  }
+  return (
+    <span className={box + " text-slate-400"}>
+      {receipt.file.type === "application/pdf" ? <FileText size={20} /> : <ReceiptText size={20} />}
+    </span>
+  );
+}
+`,
+
+  "ex/screen.tsx": `import { useRef, useState } from "react";
+import type { ReactNode } from "react";
+import {
+  ArrowRight, Braces, Clock, FilePen, FilePlus2, FileUp, Inbox, Loader2, MessageCircle, PenLine, ReceiptText, RefreshCw,
+  ScanText, Send, Sparkles, TriangleAlert, Wallet,
+} from "lucide-react";
+import { Badge, Button, Card, FIELD, Note, PageHead, Reveal, Segmented, StatStrip } from "../ui";
+import { DataTable, DetailModal, useData } from "../kit";
+import type { Column } from "../kit";
+import { EMPLOYEES, employeeOf } from "../pa/data";
+import { TODAY } from "../company";
+import {
+  LINE_LINKED, REVIEW_LABEL, SAMPLES, bahtOf, claimsOf, claimsOnReceipt, draftFromReceipt, draftOnReceipt, fileProblem,
+  fingerprintOf, receiptOf, receiptsOf, receiveSample, receiveUpload, sentClaimOnFingerprint, setReading,
+} from "./data";
+import type { Claim, ClaimDraft, Reading, Receipt, SampleId } from "./data";
+import type { ReaderFailure, ReceiptReader } from "./reader";
+import { ClaimForm, STATUS_TONE } from "./claim-form";
+import { ReceiptThumb, ReceiptView, fileSizeText } from "./receipt-view";
+import { IntakeSection } from "./intake";
+
+/**
+ * เบิกค่าใช้จ่าย — the employee's side of expense claims.
+ *
+ * Receipts come in three ways (the person's own file, LINE, e-mail), are read by
+ * AI where the product can reach the reading service, are checked against the
+ * paper, and leave as a claim for accounting. Whose receipts and claims these
+ * are is the "ทำรายการในนามของ" picker: the people come from the employee
+ * register, the same people every other module knows.
+ */
+
+const TABS = ["ใบเบิกค่าใช้จ่าย", "กล่องรับใบเสร็จ", "อ่านใบเสร็จด้วย AI", "ช่องทาง LINE และอีเมล"];
+
+type FormState = { key: number; draft: ClaimDraft; claim?: Claim };
+
+const claimToDraft = (c: Claim): ClaimDraft => ({
+  no: c.no,
+  employeeId: c.employeeId,
+  date: c.date,
+  merchant: c.merchant,
+  category: c.category,
+  purpose: c.purpose,
+  receiptNo: c.receiptNo,
+  items: c.items.map((i) => ({ ...i })),
+});
+
+const RECEIPT_TONE: Record<Receipt["status"], "warn" | "info" | "ok"> = { รอมอบหมาย: "warn", รอสร้างใบเบิก: "info", ใช้แล้ว: "ok" };
+
+export default function ExScreen({
+  section,
+  onOpenSection,
+  readReceipt,
+}: {
+  section?: string;
+  onOpenSection?: (index: number) => void;
+  /** Handed in by the product, which reads receipts on its server. Absent in a project's preview. */
+  readReceipt?: ReceiptReader;
+}) {
+  const tab = section && TABS.includes(section) ? section : undefined;
+  useData();
+  const [actingId, setActingId] = useState(1);
+  const [form, setForm] = useState<FormState | null>(null);
+  const [viewing, setViewing] = useState<Receipt | null>(null);
+  const me = employeeOf(actingId);
+
+  const openClaim = (c: Claim) => setForm({ key: Date.now(), draft: claimToDraft(c), claim: c });
+  const claimFromReceipt = (r: Receipt) => {
+    const draft = draftOnReceipt(r.no);
+    if (draft) openClaim(draft);
+    else setForm({ key: Date.now(), draft: draftFromReceipt(r, r.ownerId ?? actingId) });
+  };
+
+  const picker = (
+    <label className="flex items-center gap-2 text-[12.5px] text-slate-500 dark:text-slate-400">
+      ทำรายการในนามของ
+      <select className={FIELD + " py-1.5"} value={actingId} onChange={(e) => setActingId(Number(e.target.value))}>
+        {EMPLOYEES.filter((e) => e.status !== "ลาออก").map((e) => (
+          <option key={e.id} value={e.id}>
+            {e.name} · {e.department}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  const panels = (
+    <>
+      {form && (
+        <ClaimForm
+          key={form.key}
+          open
+          draft={form.draft}
+          claim={form.claim}
+          readOnly={form.claim !== undefined && form.claim.status !== "ร่าง"}
+          onClose={() => setForm(null)}
+        />
+      )}
+      <DetailModal open={viewing !== null} title={viewing ? \`ใบเสร็จ \${viewing.no}\` : ""} onClose={() => setViewing(null)}>
+        {viewing && <ReceiptView receipt={viewing} highlight={viewing.reading?.needsReview ?? []} />}
+      </DetailModal>
+    </>
+  );
+
+  const doors = (
+    <div hidden data-fitt-index>
+      <button data-fitt-screen="ภาพรวมการเบิกค่าใช้จ่าย" />
+      <button data-fitt-screen="ใบเบิกค่าใช้จ่าย" />
+      <button data-fitt-screen="ตรวจและส่งใบเบิก" data-fitt-modal onClick={() => { const r = receiptsOf(actingId).find((x) => x.status === "รอสร้างใบเบิก"); if (r) claimFromReceipt(r); }} />
+      <button data-fitt-screen="ดูใบเสร็จ" data-fitt-modal onClick={() => setViewing(receiptsOf(actingId)[0] ?? null)} />
+    </div>
+  );
+
+  if (!tab) {
+    return (
+      <>
+        <Overview me={actingId} picker={picker} onOpenSection={onOpenSection} onOpenClaim={openClaim} onClaimFromReceipt={claimFromReceipt} />
+        {panels}
+        {doors}
+      </>
+    );
+  }
+
+  const mine = claimsOf(actingId);
+  return (
+    <div>
+      <PageHead
+        title="เบิกค่าใช้จ่าย"
+        meta={\`\${tab} · \${me.name} · ใบเบิก \${mine.length} ใบ · ข้อมูล ณ \${TODAY}\`}
+        right={<div className="flex flex-wrap items-center gap-2">{picker}</div>}
+      />
+      {tab === "ใบเบิกค่าใช้จ่าย" && <ClaimsSection actingId={actingId} onOpen={openClaim} onNew={() => onOpenSection?.(1)} />}
+      {tab === "กล่องรับใบเสร็จ" && (
+        <InboxSection actingId={actingId} onView={setViewing} onClaim={claimFromReceipt} onOpenClaim={openClaim} onUpload={() => onOpenSection?.(2)} />
+      )}
+      {tab === "อ่านใบเสร็จด้วย AI" && (
+        <ReadSection actingId={actingId} readReceipt={readReceipt} onClaim={(draft) => setForm({ key: Date.now(), draft })} />
+      )}
+      {tab === "ช่องทาง LINE และอีเมล" && <IntakeSection actingId={actingId} />}
+      {panels}
+      {doors}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- overview */
+
+function Overview({
+  me,
+  picker,
+  onOpenSection,
+  onOpenClaim,
+  onClaimFromReceipt,
+}: {
+  me: number;
+  picker: ReactNode;
+  onOpenSection?: (index: number) => void;
+  onOpenClaim: (c: Claim) => void;
+  onClaimFromReceipt: (r: Receipt) => void;
+}) {
+  const person = employeeOf(me);
+  const mine = claimsOf(me);
+  const sum = (cs: Claim[]) => bahtOf(cs.reduce((n, c) => n + c.totalSatang, 0));
+  const by = (s: Claim["status"]) => mine.filter((c) => c.status === s);
+  const waitingReceipts = receiptsOf(me).filter((r) => r.status === "รอสร้างใบเบิก");
+  const linked = LINE_LINKED.includes(me);
+
+  return (
+    <div>
+      <PageHead
+        title="ภาพรวมการเบิกค่าใช้จ่าย"
+        meta={\`\${person.name} · \${person.department} · ข้อมูล ณ \${TODAY}\`}
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            {picker}
+            {onOpenSection && (
+              <Button variant="primary" icon={<ScanText size={15} />} onClick={() => onOpenSection(2)}>
+                อ่านใบเสร็จด้วย AI
+              </Button>
+            )}
+          </div>
+        }
+      />
+      <Reveal>
+        <StatStrip
+          title={\`ใบเบิกของ\${person.name}\`}
+          icon={<Wallet size={15} />}
+          cells={[
+            { icon: <FilePen size={15} />, label: "ฉบับร่าง", value: by("ร่าง").length, sub: \`\${sum(by("ร่าง"))} บาท\`, tone: "warn" },
+            { icon: <Clock size={15} />, label: "รอฝ่ายบัญชีอนุมัติ", value: by("รออนุมัติ").length, sub: \`\${sum(by("รออนุมัติ"))} บาท\`, tone: "info" },
+            { icon: <Sparkles size={15} />, label: "อนุมัติแล้ว", value: by("อนุมัติแล้ว").length, sub: \`\${sum(by("อนุมัติแล้ว"))} บาท\`, tone: "ok" },
+            { icon: <Inbox size={15} />, label: "ใบเสร็จยังไม่ได้เบิก", value: waitingReceipts.length, sub: "รอสร้างใบเบิก" },
+          ]}
+        />
+      </Reveal>
+
+      <div className="mt-3 grid gap-3 xl:grid-cols-3">
+        <Card
+          className="xl:col-span-2"
+          title="ใบเบิกล่าสุด"
+          action={
+            onOpenSection && (
+              <Button variant="ghost" icon={<ArrowRight size={14} />} onClick={() => onOpenSection(0)}>
+                ดูทั้งหมด
+              </Button>
+            )
+          }
+        >
+          {mine.length === 0 ? (
+            <p className="py-6 text-center text-[13px] text-slate-400">ยังไม่มีใบเบิก — เริ่มจากอ่านใบเสร็จด้วย AI</p>
+          ) : (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+              {mine.slice(0, 5).map((c) => (
+                <li key={c.no}>
+                  <button onClick={() => onOpenClaim(c)} className="flex w-full items-center gap-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <ReceiptText size={16} className="shrink-0 text-slate-400" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[13.5px] font-medium text-slate-800 dark:text-slate-100">
+                        {c.no} · {c.merchant || "ยังไม่ระบุร้านค้า"}
+                      </div>
+                      <div className="truncate text-[12px] text-slate-500 dark:text-slate-400">
+                        {c.category || "ยังไม่เลือกหมวด"} · {c.purpose || "ยังไม่ระบุวัตถุประสงค์"}
+                      </div>
+                    </div>
+                    <span className="text-[13px] font-semibold tabular-nums text-slate-900 dark:text-slate-50">{bahtOf(c.totalSatang)}</span>
+                    <Badge tone={STATUS_TONE[c.status]} dot>
+                      {c.status}
+                    </Badge>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <div className="space-y-3">
+          <Card title="ใบเสร็จที่ยังไม่ได้เบิก">
+            {waitingReceipts.length === 0 ? (
+              <p className="py-4 text-center text-[13px] text-slate-400">ไม่มีใบเสร็จค้าง</p>
+            ) : (
+              <ul className="space-y-2">
+                {waitingReceipts.slice(0, 4).map((r) => (
+                  <li key={r.no} className="flex items-center gap-3">
+                    <ReceiptThumb receipt={r} />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[13px] text-slate-800 dark:text-slate-100">{r.reading?.merchant || r.file.name}</div>
+                      <div className="text-[11.5px] text-slate-500">
+                        {r.channel} · {r.reading ? \`\${bahtOf(r.reading.totalSatang)} บาท\` : "ยังไม่ได้อ่าน"}
+                      </div>
+                    </div>
+                    <Button variant="secondary" onClick={() => onClaimFromReceipt(r)}>
+                      เบิก
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <Card
+            title={
+              <span className="flex items-center gap-2">
+                <MessageCircle size={15} className="text-emerald-500" />
+                LINE ของ{person.nickname || person.name}
+              </span>
+            }
+          >
+            <p className="text-[13px] text-slate-600 dark:text-slate-300">
+              {linked ? "เชื่อมแล้ว ส่งรูปใบเสร็จเข้า LINE ของบริษัทได้เลย" : "ยังไม่ได้เชื่อมบัญชี LINE จึงส่งใบเสร็จทาง LINE ไม่ได้"}
+            </p>
+            {onOpenSection && (
+              <Button variant="ghost" icon={<ArrowRight size={14} />} onClick={() => onOpenSection(3)} className="mt-2">
+                ช่องทาง LINE และอีเมล
+              </Button>
+            )}
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- claims */
+
+const STATUS_FILTER = ["ทั้งหมด", "ร่าง", "รออนุมัติ", "อนุมัติแล้ว"];
+const WHO_FILTER = ["ของฉัน", "ทุกคน"];
+
+function ClaimsSection({ actingId, onOpen, onNew }: { actingId: number; onOpen: (c: Claim) => void; onNew: () => void }) {
+  const [status, setStatus] = useState("ทั้งหมด");
+  const [who, setWho] = useState("ของฉัน");
+  const pool = claimsOf(who === "ของฉัน" ? actingId : undefined);
+  const rows = pool.filter((c) => status === "ทั้งหมด" || c.status === status);
+  const counts = Object.fromEntries(STATUS_FILTER.map((s) => [s, s === "ทั้งหมด" ? pool.length : pool.filter((c) => c.status === s).length]));
+
+  const columns: Column<Claim>[] = [
+    { key: "no", header: "เลขที่", width: "13%", sort: (a, b) => a.no.localeCompare(b.no), cell: (c) => <span className="font-medium tabular-nums">{c.no}</span> },
+    {
+      key: "who",
+      header: "ผู้ขอเบิก",
+      width: "17%",
+      cell: (c) => (
+        <div>
+          <div className="text-[13px]">{employeeOf(c.employeeId).name}</div>
+          <div className="text-[11.5px] text-slate-500">{employeeOf(c.employeeId).department}</div>
+        </div>
+      ),
+    },
+    { key: "date", header: "วันที่ตามใบเสร็จ", width: "12%", sort: (a, b) => a.date.localeCompare(b.date), cell: (c) => <span className="tabular-nums">{c.date || "—"}</span> },
+    {
+      key: "what",
+      header: "ร้านค้า / วัตถุประสงค์",
+      cell: (c) => (
+        <div className="min-w-0">
+          <div className="truncate text-[13px]">{c.merchant || "—"}</div>
+          <div className="truncate text-[11.5px] text-slate-500">{c.purpose || "ยังไม่ระบุ"}</div>
+        </div>
+      ),
+    },
+    { key: "cat", header: "หมวด", width: "15%", cell: (c) => <span className="text-[12.5px]">{c.category || "—"}</span> },
+    { key: "total", header: "ยอดรวม (บาท)", align: "right", width: "12%", sort: (a, b) => a.totalSatang - b.totalSatang, cell: (c) => <span className="font-medium tabular-nums">{bahtOf(c.totalSatang)}</span> },
+    { key: "status", header: "สถานะ", width: "11%", cell: (c) => <Badge tone={STATUS_TONE[c.status]} dot>{c.status}</Badge> },
+  ];
+
+  return (
+    <DataTable
+      rows={rows}
+      columns={columns}
+      getId={(c) => c.no}
+      onOpen={onOpen}
+      empty="ไม่มีใบเบิกตามเงื่อนไข"
+      toolbar={
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented options={WHO_FILTER} value={who} onChange={setWho} />
+          <Segmented options={STATUS_FILTER} value={status} onChange={setStatus} counts={counts} />
+          <Button variant="primary" icon={<FilePlus2 size={15} />} onClick={onNew}>
+            สร้างใบเบิกจากใบเสร็จ
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
+/* ---------------------------------------------------------------- inbox */
+
+const CHANNEL_FILTER = ["ทั้งหมด", "อัปโหลด", "LINE", "อีเมล"];
+
+function InboxSection({
+  actingId,
+  onView,
+  onClaim,
+  onOpenClaim,
+  onUpload,
+}: {
+  actingId: number;
+  onView: (r: Receipt) => void;
+  onClaim: (r: Receipt) => void;
+  onOpenClaim: (c: Claim) => void;
+  onUpload: () => void;
+}) {
+  const [channel, setChannel] = useState("ทั้งหมด");
+  const all = receiptsOf(actingId);
+  const rows = all.filter((r) => channel === "ทั้งหมด" || r.channel === channel);
+  const counts = Object.fromEntries(CHANNEL_FILTER.map((c) => [c, c === "ทั้งหมด" ? all.length : all.filter((r) => r.channel === c).length]));
+
+  return (
+    <Card
+      title={\`กล่องรับใบเสร็จของ\${employeeOf(actingId).name}\`}
+      subtitle="ใบเสร็จจากไฟล์ในเครื่อง LINE และอีเมล รวมอยู่ที่เดียว"
+      action={
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented options={CHANNEL_FILTER} value={channel} onChange={setChannel} counts={counts} />
+          <Button variant="primary" icon={<FileUp size={15} />} onClick={onUpload}>
+            อัปโหลดใบเสร็จ
+          </Button>
+        </div>
+      }
+    >
+      {rows.length === 0 ? (
+        <p className="py-8 text-center text-[13px] text-slate-400">ยังไม่มีใบเสร็จในช่องทางนี้</p>
+      ) : (
+        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          {rows.map((r) => {
+            const used = claimsOnReceipt(r.no).find((c) => c.status !== "ร่าง");
+            const draft = draftOnReceipt(r.no);
+            return (
+              <li key={r.no} className="flex flex-wrap items-center gap-3 py-3">
+                <button onClick={() => onView(r)} title="ดูใบเสร็จ">
+                  <ReceiptThumb receipt={r} />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-[13.5px] font-medium text-slate-800 dark:text-slate-100">{r.reading?.merchant || r.file.name}</span>
+                    <Badge tone="idle">{r.channel}</Badge>
+                    <Badge tone={RECEIPT_TONE[r.status]} dot>
+                      {r.status}
+                    </Badge>
+                  </div>
+                  <div className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
+                    {r.no} · รับเมื่อ {r.receivedAt}
+                    {r.reading ? \` · ยอดตามใบเสร็จ \${bahtOf(r.reading.totalSatang)} บาท\` : " · ยังไม่ได้อ่าน"}
+                    {r.assignedBy ? \` · มอบหมายโดย \${r.assignedBy}\` : ""}
+                  </div>
+                  {(r.reading?.needsReview.length ?? 0) > 0 && (
+                    <div className="mt-1 flex items-center gap-1 text-[11.5px] text-amber-700 dark:text-amber-300">
+                      <TriangleAlert size={12} />
+                      ตรวจทาน: {r.reading!.needsReview.map((f) => REVIEW_LABEL[f] ?? f).join(", ")}
+                    </div>
+                  )}
+                </div>
+                {used ? (
+                  <Button variant="ghost" icon={<ReceiptText size={14} />} onClick={() => onOpenClaim(used)}>
+                    ดูใบเบิก {used.no}
+                  </Button>
+                ) : (
+                  <Button variant={draft ? "secondary" : "primary"} icon={<PenLine size={14} />} onClick={() => onClaim(r)}>
+                    {draft ? \`เปิดฉบับร่าง \${draft.no}\` : "สร้างใบเบิก"}
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/* ---------------------------------------------------------------- reading */
+
+type Picked =
+  | { kind: "file"; file: File; url: string; fingerprint: string; preview: Receipt }
+  | { kind: "sample"; id: SampleId; preview: Receipt };
+
+type Failure = { reason: ReaderFailure | "NOT_CONNECTED"; message: string; retryAfter?: number };
+
+const NOT_CONNECTED =
+  "โปรเจกต์นี้ยังไม่ได้เชื่อม AI อ่านใบเสร็จ ระบบจริงอ่านผ่านบริการ AI Document ฝั่งเซิร์ฟเวอร์ ระหว่างนี้ลองไฟล์ตัวอย่าง หรือกรอกรายละเอียดเองได้";
+
+const waitText = (seconds?: number) =>
+  seconds === undefined ? "" : seconds >= 3600 ? \` (ลองใหม่ได้ในอีกประมาณ \${Math.ceil(seconds / 3600)} ชั่วโมง)\` : \` (ลองใหม่ได้ในอีกประมาณ \${Math.max(1, Math.ceil(seconds / 60))} นาที)\`;
+
+const RETRYABLE: Failure["reason"][] = ["TIMEOUT", "FAILED", "RATE"];
+
+function ReadSection({ actingId, readReceipt, onClaim }: { actingId: number; readReceipt?: ReceiptReader; onClaim: (d: ClaimDraft) => void }) {
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<Reading | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  const reset = () => {
+    setResult(null);
+    setFailure(null);
+    setProblem(null);
+  };
+
+  const pickFile = async (file: File | undefined) => {
+    if (!file) return;
+    reset();
+    const why = fileProblem(file.type, file.size);
+    if (why) {
+      setProblem(why);
+      setPicked(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const fingerprint = await fingerprintOf(await file.arrayBuffer());
+    const preview: Receipt = {
+      no: "ใหม่",
+      file: { name: file.name, type: file.type, size: file.size, url },
+      fingerprint,
+      channel: "อัปโหลด",
+      ownerId: actingId,
+      status: "รอสร้างใบเบิก",
+      receivedAt: TODAY,
+    };
+    setPicked({ kind: "file", file, url, fingerprint, preview });
+  };
+
+  const pickSample = (id: SampleId) => {
+    reset();
+    const s = SAMPLES[id];
+    setPicked({
+      kind: "sample",
+      id,
+      preview: { no: "ตัวอย่าง", file: { ...s.file }, fingerprint: s.fingerprint, channel: "อัปโหลด", ownerId: actingId, status: "รอสร้างใบเบิก", receivedAt: TODAY, reading: s.reading },
+    });
+  };
+
+  const read = async () => {
+    if (!picked) return;
+    setFailure(null);
+    if (picked.kind === "sample") {
+      setResult(SAMPLES[picked.id].reading);
+      return;
+    }
+    if (!readReceipt) {
+      setFailure({ reason: "NOT_CONNECTED", message: NOT_CONNECTED });
+      return;
+    }
+    setBusy(true);
+    try {
+      const answer = await readReceipt(picked.file);
+      if (answer.ok) setResult(answer.reading);
+      else setFailure({ reason: answer.reason, message: answer.message, retryAfter: answer.retryAfter });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Keep the receipt, with its reading if there is one, and open the claim on it. */
+  const makeClaim = (withReading: boolean) => {
+    if (!picked) return;
+    const receipt =
+      picked.kind === "sample"
+        ? receiveSample(actingId, picked.id, "อัปโหลด")
+        : receiveUpload(actingId, { name: picked.file.name, type: picked.file.type, size: picked.file.size, url: picked.url }, picked.fingerprint);
+    if (picked.kind === "file" && withReading && result) setReading(receipt.no, result);
+    onClaim(draftFromReceipt(receiptOf(receipt.no), actingId));
+    setPicked(null);
+    reset();
+  };
+
+  const twin = picked ? sentClaimOnFingerprint(picked.preview.fingerprint) : undefined;
+
+  return (
+    <div className="grid gap-3 xl:grid-cols-2">
+      <Card title="เลือกใบเสร็จ" subtitle="ไฟล์ PDF, JPG หรือ PNG ไม่เกิน 10 MB หรือลองใบเสร็จตัวอย่าง">
+        <div className="space-y-3">
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              void pickFile(e.dataTransfer.files[0]);
+            }}
+            onClick={() => input.current?.click()}
+            className={
+              "flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed px-4 py-7 text-center transition " +
+              (dragging
+                ? "border-violet-400 bg-violet-50 dark:bg-violet-500/10"
+                : "border-slate-200 hover:border-violet-300 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/40")
+            }
+          >
+            <FileUp size={22} className="text-violet-500" />
+            <div className="text-[13.5px] font-medium text-slate-700 dark:text-slate-200">คลิกเลือกไฟล์จากเครื่อง หรือลากไฟล์มาวางที่นี่</div>
+            <div className="text-[12px] text-slate-500">PDF, JPG, JPEG, PNG · ไม่เกิน 10 MB</div>
+            <input
+              ref={input}
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+              className="hidden"
+              onChange={(e) => {
+                void pickFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-slate-500">
+            หรือใบเสร็จตัวอย่าง:
+            {(Object.keys(SAMPLES) as SampleId[]).map((id) => (
+              <Button key={id} variant="secondary" onClick={() => pickSample(id)}>
+                {SAMPLES[id].title}
+              </Button>
+            ))}
+          </div>
+          {problem && <Note tone="bad">{problem}</Note>}
+          {picked && (
+            <>
+              <div className="h-[460px]">
+                <ReceiptView key={picked.preview.file.name + picked.preview.fingerprint} receipt={picked.preview} />
+              </div>
+              <div className="text-[12px] text-slate-500 dark:text-slate-400">
+                {picked.preview.file.name} · {fileSizeText(picked.preview.file.size)} · {picked.kind === "file" ? "ไฟล์จากในเครื่อง" : "ใบเสร็จตัวอย่าง"}
+              </div>
+              {twin && (
+                <Note tone="warn">
+                  ใบเสร็จนี้เคยเบิกแล้วในใบเบิก <strong>{twin.no}</strong> ({twin.status}) — ส่งเบิกซ้ำไม่ได้
+                </Note>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button variant="primary" icon={busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} onClick={() => void read()} disabled={busy}>
+                  {busy ? "กำลังอ่าน… อาจใช้เวลาถึง 2 นาที" : picked.kind === "sample" ? "อ่านใบเสร็จตัวอย่าง" : "อ่านด้วย AI"}
+                </Button>
+                {picked.kind === "file" && (
+                  <Button variant="secondary" icon={<PenLine size={15} />} onClick={() => makeClaim(false)} disabled={busy}>
+                    กรอกเอง
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </Card>
+
+      <Card title="ผลการอ่าน" subtitle={readReceipt ? "อ่านด้วยบริการ AI Document ผ่านเซิร์ฟเวอร์ กุญแจไม่ออกมาที่เบราว์เซอร์" : "ในโปรเจกต์นี้ใช้ผลอ่านตัวอย่างและการกรอกเอง"}>
+        {failure && (
+          <div className="space-y-2">
+            <Note tone={failure.reason === "SIGN_IN" || failure.reason === "NOT_CONNECTED" ? "info" : "bad"}>
+              {failure.message}
+              {waitText(failure.retryAfter)}
+            </Note>
+            <div className="flex flex-wrap gap-2">
+              {RETRYABLE.includes(failure.reason) && (
+                <Button variant="secondary" icon={<RefreshCw size={15} />} onClick={() => void read()} disabled={busy}>
+                  ลองอีกครั้ง
+                </Button>
+              )}
+              {picked?.kind === "file" && (
+                <Button variant="secondary" icon={<PenLine size={15} />} onClick={() => makeClaim(false)}>
+                  กรอกเอง
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+        {!failure && !result && (
+          <p className="py-10 text-center text-[13px] text-slate-400">เลือกใบเสร็จแล้วกดอ่าน ผลจะแสดงที่นี่</p>
+        )}
+        {result && <ReadingResult reading={result} onClaim={() => makeClaim(true)} />}
+      </Card>
+    </div>
+  );
+}
+
+function ReadingResult({ reading, onClaim }: { reading: Reading; onClaim: () => void }) {
+  const [raw, setRaw] = useState(false);
+  const cell = (label: string, value: string, flag?: string) => (
+    <div className="rounded-xl bg-slate-50 px-3 py-2 dark:bg-slate-800/50">
+      <div className="text-[11.5px] text-slate-500 dark:text-slate-400">{label}</div>
+      <div className="flex items-center gap-1.5 text-[13.5px] font-medium text-slate-900 dark:text-slate-50">
+        {value || <span className="text-slate-400">อ่านไม่ได้</span>}
+        {flag && reading.needsReview.includes(flag) && <TriangleAlert size={13} className="text-amber-500" />}
+      </div>
+    </div>
+  );
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {reading.origin === "AI" ? <Badge tone="accent" icon={<Sparkles size={12} />}>อ่านด้วย AI</Badge> : <Badge tone="idle">ผลอ่านตัวอย่าง</Badge>}
+        {reading.requestId && <span className="text-[11.5px] text-slate-500">รหัสคำขอ {reading.requestId}</span>}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {cell("ร้านค้า", reading.merchant, "merchant")}
+        {cell("เลขที่ใบเสร็จ", reading.receiptNo)}
+        {cell("วันที่", reading.date, "date")}
+        {cell("ยอดชำระสุทธิ (บาท)", bahtOf(reading.totalSatang), "total")}
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+        <table className="w-full text-[13px]">
+          <thead className="bg-slate-50 text-left text-[11.5px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+            <tr>
+              <th className="px-3 py-2">รายการ</th>
+              <th className="px-2 py-2 text-right">จำนวน</th>
+              <th className="px-2 py-2 text-right">ราคาต่อหน่วย</th>
+              <th className="px-3 py-2 text-right">รวม</th>
+            </tr>
+          </thead>
+          <tbody>
+            {reading.items.map((it, i) => (
+              <tr key={i} className="border-t border-slate-100 dark:border-slate-800">
+                <td className="px-3 py-1.5">{it.name || "—"}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{it.qty}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{bahtOf(it.unitSatang)}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{bahtOf(it.amountSatang)}</td>
+              </tr>
+            ))}
+            {reading.items.length === 0 && (
+              <tr>
+                <td colSpan={4} className="px-3 py-3 text-center text-slate-400">
+                  ไม่พบรายการในใบเสร็จ
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {reading.extra.length > 0 && (
+        <div className="rounded-xl border border-slate-200 px-3 py-2 dark:border-slate-800">
+          <div className="mb-1 text-[12px] font-semibold text-slate-700 dark:text-slate-200">ข้อมูลเพิ่มเติมบนใบเสร็จ</div>
+          {reading.extra.map((f, i) => (
+            <div key={i} className="flex justify-between gap-3 text-[12.5px]">
+              <span className="text-slate-500">
+                {f.section ? \`\${f.section} · \` : ""}
+                {f.label}
+              </span>
+              <span className="text-slate-800 dark:text-slate-100">{f.value}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {reading.needsReview.length > 0 && (
+        <Note tone="warn">ควรตรวจทาน: {reading.needsReview.map((f) => REVIEW_LABEL[f] ?? f).join(", ")} — ระบบจะไฮไลต์ช่องเหล่านี้ในฟอร์มใบเบิก</Note>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" icon={<Send size={15} />} onClick={onClaim}>
+          สร้างใบเบิกจากผลอ่าน
+        </Button>
+        {reading.raw !== undefined && (
+          <Button variant="ghost" icon={<Braces size={15} />} onClick={() => setRaw((x) => !x)}>
+            {raw ? "ซ่อนข้อมูลดิบ" : "ดูข้อมูลดิบ"}
+          </Button>
+        )}
+      </div>
+      {raw && reading.raw !== undefined && (
+        <pre className="max-h-72 overflow-auto rounded-xl bg-slate-900 p-3 text-[11.5px] leading-relaxed text-slate-100">{JSON.stringify(reading.raw, null, 2)}</pre>
+      )}
+    </div>
+  );
+}
 `,
 
   "fi/data.ts": `import { VENDORS, INVOICES as PURCHASE_INVOICES, TODAY, vendor } from "../mm/data";

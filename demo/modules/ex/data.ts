@@ -325,18 +325,28 @@ export function claimErrors(d: ClaimDraft): string[] {
   return errors;
 }
 
-/** Another claim, already sent or approved, paid from the same receipt bytes — or undefined. */
-export function duplicateOf(claimNo: string): Claim | undefined {
-  const claim = claimOf(claimNo);
-  const fingerprint = RECEIPTS.find((r) => r.no === claim.receiptNo)?.fingerprint;
-  if (!fingerprint) return undefined;
+/** A claim already sent or approved on a receipt with these bytes (other than `exceptNo`) — or undefined. */
+export function sentClaimOnFingerprint(fingerprint: string, exceptNo?: string): Claim | undefined {
   return CLAIMS.find(
     (c) =>
-      c.no !== claimNo &&
+      c.no !== exceptNo &&
       (c.status === "รออนุมัติ" || c.status === "อนุมัติแล้ว") &&
       RECEIPTS.find((r) => r.no === c.receiptNo)?.fingerprint === fingerprint
   );
 }
+
+/** Another claim, already sent or approved, paid from the same receipt bytes — or undefined. */
+export function duplicateOf(claimNo: string): Claim | undefined {
+  const claim = claimOf(claimNo);
+  const fingerprint = RECEIPTS.find((r) => r.no === claim.receiptNo)?.fingerprint;
+  return fingerprint ? sentClaimOnFingerprint(fingerprint, claimNo) : undefined;
+}
+
+/** The draft already open on a receipt, if the person started one. */
+export const draftOnReceipt = (receiptNo: string) => CLAIMS.find((c) => c.receiptNo === receiptNo && c.status === "ร่าง");
+
+/** What each flag in `needsReview` is called on screen. */
+export const REVIEW_LABEL: Record<string, string> = { merchant: "ร้านค้า", date: "วันที่", total: "ยอดรวม", รายการ: "รายการ" };
 
 /** A draft filled from a receipt's reading. Category and purpose are the person's to say. */
 export function draftFromReceipt(r: Receipt, employeeId: number): ClaimDraft {

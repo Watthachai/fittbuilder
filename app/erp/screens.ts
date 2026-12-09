@@ -24,7 +24,7 @@ import TpmScreen from "@/demo/modules/tpm/screen";
 export type ScreenProps = {
   section?: string;
   onOpenSection?: (index: number) => void;
-  /** Reads a receipt on the product's server (the expense module); a project's preview has none. */
+  /** Reads a receipt through the product's own route (the expense module); a project's preview uses the module's reader. */
   readReceipt?: ReceiptReader;
 };
 

@@ -9,9 +9,9 @@ import type { ExtraField, Reading, ReadingItem } from "@/demo/modules/ex/reader"
  * Everything that turns one into the other lives here.
  */
 
-/** Readings one person may ask for in a Bangkok day. */
-export const USER_DAILY_CAP = 20;
-/** Readings everyone together may ask for in a Bangkok day — the service's quota is shared. */
+/** Readings one caller (one address) may ask for in a day. */
+export const CALLER_DAILY_CAP = 20;
+/** Readings everyone together may ask for in a day — the service's quota is shared. */
 export const ALL_DAILY_CAP = 300;
 
 const satang = (baht: number) => Math.round(baht * 100);
@@ -92,22 +92,6 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
-
-/** Midnight in Bangkok (UTC+7, no daylight saving) at or before `now`, as an instant. */
-export function bangkokDayStart(now: Date): Date {
-  const local = now.getTime() + BANGKOK_OFFSET_MS;
-  const day = local - (((local % 86_400_000) + 86_400_000) % 86_400_000);
-  return new Date(day - BANGKOK_OFFSET_MS);
-}
-
-/** Whether one more reading is allowed today, and if not whose cap stopped it. */
-export function capVerdict(user: number, all: number): "ok" | "user" | "all" {
-  if (user >= USER_DAILY_CAP) return "user";
-  if (all >= ALL_DAILY_CAP) return "all";
-  return "ok";
-}
-
 /* ------------------------------------------------------------------ the route */
 
 /** A file as the route received it. */
@@ -116,17 +100,16 @@ export type UploadedFile = { bytes: Uint8Array; name: string; type: string };
 /** What the document service said, after any waiting on a background job. */
 export type ProviderAnswer = { status: number; body: unknown; retryAfter?: number } | { error: "timeout" | "unreachable" };
 
+/** Whether today's quota allows one more reading; if not, whose quota ran out and for how long. */
+export type Quota = { ok: true } | { ok: false; who: "caller" | "all"; retryAfter: number };
+
 /** Everything the route needs from the outside world, handed in so the rules are tested alone. */
 export interface ReadingDeps {
-  /** The signed-in FITT Builder user, or null. */
-  userId(): Promise<string | null>;
-  /** The service's key — a server secret, never sent to a browser. */
+  /** The service's key — a server secret, never sent to a browser and never in git. */
   key: string | undefined;
-  /** Readings logged since `since`: this person's, and everyone's. */
-  countSince(userId: string, since: Date): Promise<{ user: number; all: number }>;
+  /** Spends one reading of today's quota, the caller's and everyone's. */
+  quota(): Promise<Quota>;
   analyze(file: UploadedFile, key: string, idempotencyKey: string): Promise<ProviderAnswer>;
-  log(row: { userId: string; status: number; ms: number; bytes: number; mime: string }): Promise<void>;
-  now(): Date;
 }
 
 export const ACCEPTED_TYPES = ["application/pdf", "image/jpeg", "image/png"];
@@ -142,29 +125,28 @@ const say = (status: number, code: string, message: string, extra: Record<string
 const providerMessage = (body: unknown): string => text(record(record(body).error).message);
 
 /**
- * One reading, start to finish: who is asking, whether the server can read at
- * all, whether the file is one it reads, whether today's caps allow it — and
- * only then the service, with the file's own hash as the idempotency key so a
- * retry of the same file is the same request.
+ * One reading, start to finish. No sign-in: a studio project's preview runs on
+ * another site and carries no cookies, and the marketplace is open to visitors.
+ * What protects the service's quota is the daily quota per caller and overall,
+ * spent only once the file is one the service can read. The file's own hash is
+ * the idempotency key, so a retry of the same file is the same request.
  */
 export async function handleReading(file: UploadedFile | null, deps: ReadingDeps): Promise<RouteAnswer> {
-  if (!file) return say(400, "NO_FILE", "ไม่ได้แนบไฟล์ใบเสร็จ");
-  const userId = await deps.userId();
-  if (!userId) return say(401, "SIGN_IN", "เข้าสู่ระบบ FITT Builder ก่อน จึงจะอ่านใบเสร็จด้วย AI จริงได้");
   if (!deps.key) return say(503, "NO_KEY", "ระบบยังไม่ได้ตั้งค่า AI อ่านใบเสร็จ");
+  if (!file) return say(400, "NO_FILE", "ไม่ได้แนบไฟล์ใบเสร็จ");
   if (!ACCEPTED_TYPES.includes(file.type)) return say(400, "TYPE", "อ่านได้เฉพาะไฟล์ PDF, JPG และ PNG");
   if (file.bytes.length > MAX_FILE_BYTES) return say(413, "SIZE", "ไฟล์ใหญ่เกิน 10 MB");
 
-  const started = deps.now();
-  const counts = await deps.countSince(userId, bangkokDayStart(started));
-  const verdict = capVerdict(counts.user, counts.all);
-  if (verdict === "user") return say(429, "DAILY_CAP", `วันนี้อ่านใบเสร็จด้วย AI ครบ ${USER_DAILY_CAP} ใบแล้ว พรุ่งนี้อ่านต่อได้`);
-  if (verdict === "all") return say(429, "DAILY_CAP", "วันนี้มีการอ่านใบเสร็จด้วย AI ครบโควตาของระบบแล้ว พรุ่งนี้อ่านต่อได้");
+  const quota = await deps.quota();
+  if (!quota.ok) {
+    const message =
+      quota.who === "caller"
+        ? `วันนี้อ่านใบเสร็จด้วย AI ครบ ${CALLER_DAILY_CAP} ใบแล้ว`
+        : "วันนี้มีการอ่านใบเสร็จด้วย AI ครบโควตาของระบบแล้ว";
+    return say(429, "DAILY_CAP", message, { retryAfter: quota.retryAfter });
+  }
 
   const answer = await deps.analyze(file, deps.key, await sha256Hex(file.bytes));
-  const status = "error" in answer ? (answer.error === "timeout" ? 504 : 502) : answer.status;
-  await deps.log({ userId, status, ms: deps.now().getTime() - started.getTime(), bytes: file.bytes.length, mime: file.type });
-
   if ("error" in answer) {
     return answer.error === "timeout"
       ? say(504, "TIMEOUT", "AI อ่านใบเสร็จไม่เสร็จภายใน 2 นาที ลองอีกครั้ง")
@@ -174,6 +156,7 @@ export async function handleReading(file: UploadedFile | null, deps: ReadingDeps
     const reading = toReading(answer.body);
     return { status: 200, body: { reading, raw: answer.body, requestId: reading.requestId ?? null } };
   }
+  if (answer.status === 401 || answer.status === 403) return say(503, "NO_KEY", "บริการอ่านเอกสารไม่รับกุญแจของระบบ");
   if (answer.status === 429) {
     return say(429, "PROVIDER_BUDGET", providerMessage(answer.body) || "โควตาของบริการอ่านเอกสารวันนี้หมดแล้ว", {
       ...(answer.retryAfter !== undefined ? { retryAfter: answer.retryAfter } : {}),

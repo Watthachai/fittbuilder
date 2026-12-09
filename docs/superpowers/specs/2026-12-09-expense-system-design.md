@@ -205,3 +205,20 @@ CRN builds that part for real.
 - Migration 0073 applied to production with the owner's OK; push with the owner's OK.
 - Version 0.134.0 (feature), changelog entry. The marketplace guide section is unchanged (how the
   marketplace is used does not change).
+
+## Change, 2026-12-09 (later, with the owner)
+
+The owner wants AI reading to work the same in a project taken into the studio,
+and first asked for the key hard-coded in the module. Two findings changed that:
+the AI document service answers browsers only on fitt-builder.fittbsa.com (CORS),
+so a project's preview (*.webcontainer-api.io) must go through our server anyway;
+and the repository is public on GitHub, so a hard-coded key would be published.
+The owner chose: **the server attaches the key, no sign-in needed.**
+
+- `/api/erp/receipt-reading` takes no sign-in, answers any origin (CORS), and
+  attaches `DOCSERVICE_API_KEY` (Cloud Build trigger `_DOCSERVICE_API_KEY`).
+- Quota: 20 readings per address and 300 overall per 24 hours, on the existing
+  rate limiter. No table, so migration 0073 is dropped.
+- The module owns its reader (`demo/modules/ex/reader.ts`): an absolute address
+  the studio retargets on mount (`lib/asset-retarget.ts`); the product passes a
+  same-origin reader. Taken projects read for real; the "not connected" path is gone.

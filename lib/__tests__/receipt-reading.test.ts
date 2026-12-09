@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bangkokDayStart, capVerdict, sha256Hex, toReading } from "@/lib/receipt-reading";
+import { sha256Hex, toReading } from "@/lib/receipt-reading";
 
 /**
  * What the AI document service hands back, turned into the reading a claim is
@@ -81,19 +81,6 @@ describe("what else the service reads off the paper", () => {
   });
 });
 
-describe("the daily caps", () => {
-  it("starts the Bangkok day at 17:00 UTC the day before", () => {
-    expect(bangkokDayStart(new Date("2026-12-09T02:00:00Z")).toISOString()).toBe("2026-12-08T17:00:00.000Z");
-    expect(bangkokDayStart(new Date("2026-12-09T18:30:00Z")).toISOString()).toBe("2026-12-09T17:00:00.000Z");
-  });
-
-  it("stops a person at 20 readings and everyone together at 300", () => {
-    expect(capVerdict(19, 299)).toBe("ok");
-    expect(capVerdict(20, 10)).toBe("user");
-    expect(capVerdict(0, 300)).toBe("all");
-  });
-});
-
 describe("the idempotency key", () => {
   it("is the SHA-256 of the file's bytes, the same every time", async () => {
     expect(await sha256Hex(new TextEncoder().encode("abc"))).toBe(
@@ -117,67 +104,63 @@ const completed = {
   data: { merchant_name: "ร้านบี", receipt_number: "B-1", receipt_date: "2026-09-21", total_paid: 35, items: [{ name: "กาแฟ", quantity: 1, unit_price: 35, line_total: 35 }] },
 };
 
-/** The route's rules over fake people, counts and service. Records what it was asked to do. */
+/** The route's rules over a fake quota and service. Records what it was asked to do. */
 function harness(over: Partial<ReadingDeps> = {}) {
   const calls: { file: UploadedFile; key: string; idem: string }[] = [];
-  const logs: Parameters<ReadingDeps["log"]>[0][] = [];
+  let quotaAsked = 0;
   const deps: ReadingDeps = {
-    userId: async () => "u1",
     key: "server-key",
-    countSince: async () => ({ user: 0, all: 0 }),
+    quota: async () => {
+      quotaAsked++;
+      return { ok: true };
+    },
     analyze: async (file, key, idem): Promise<ProviderAnswer> => {
       calls.push({ file, key, idem });
       return { status: 200, body: completed };
     },
-    log: async (row) => {
-      logs.push(row);
-    },
-    now: () => new Date("2026-12-09T03:00:00Z"),
     ...over,
   };
-  return { deps, calls, logs };
+  return { deps, calls, quota: () => quotaAsked };
 }
 
 describe("reading a receipt on the server", () => {
-  it("refuses a signed-out caller before anything else", async () => {
-    const { deps, calls } = harness({ userId: async () => null });
-    const res = await handleReading(png, deps);
-    expect(res.status).toBe(401);
-    expect(res.body.code).toBe("SIGN_IN");
-    expect(calls).toHaveLength(0);
+  it("needs no sign-in: the preview of a studio project carries no cookies", async () => {
+    const { deps } = harness();
+    expect((await handleReading(png, deps)).status).toBe(200);
   });
 
-  it("says the key is not set", async () => {
-    const { deps, calls } = harness({ key: undefined });
+  it("says the server has no key, before spending anyone's quota", async () => {
+    const { deps, calls, quota } = harness({ key: undefined });
     const res = await handleReading(png, deps);
     expect(res.status).toBe(503);
     expect(res.body.code).toBe("NO_KEY");
     expect(calls).toHaveLength(0);
+    expect(quota()).toBe(0);
   });
 
-  it("refuses a missing file, a type it cannot read and a file over 10 MB", async () => {
-    const { deps, calls } = harness();
+  it("refuses a missing file, a type it cannot read and a file over 10 MB, without spending quota", async () => {
+    const { deps, calls, quota } = harness();
     expect((await handleReading(null, deps)).status).toBe(400);
     expect((await handleReading({ ...png, type: "text/plain" }, deps)).status).toBe(400);
     expect((await handleReading({ ...png, bytes: new Uint8Array(10 * 1024 * 1024 + 1) }, deps)).status).toBe(413);
+    expect(quota()).toBe(0);
     expect((await handleReading({ ...png, bytes: new Uint8Array(10 * 1024 * 1024) }, deps)).status).toBe(200);
     expect(calls).toHaveLength(1);
   });
 
-  it("stops at the person's daily cap and at everyone's, counting from Bangkok midnight", async () => {
-    let since: Date | undefined;
-    const person = harness({ countSince: async (_u, s) => ((since = s), { user: 20, all: 20 }) });
-    const res = await handleReading(png, person.deps);
+  it("stops when the caller's or everyone's daily quota is used up, with the wait", async () => {
+    const caller = harness({ quota: async () => ({ ok: false, who: "caller", retryAfter: 5000 }) });
+    const res = await handleReading(png, caller.deps);
     expect(res.status).toBe(429);
-    expect(res.body.code).toBe("DAILY_CAP");
-    expect(since?.toISOString()).toBe("2026-12-08T17:00:00.000Z");
-    const everyone = harness({ countSince: async () => ({ user: 0, all: 300 }) });
-    expect((await handleReading(png, everyone.deps)).status).toBe(429);
-    expect(person.calls.length + everyone.calls.length).toBe(0);
+    expect(res.body).toMatchObject({ code: "DAILY_CAP", retryAfter: 5000 });
+    expect(res.body.message).toMatch(/20/);
+    const everyone = harness({ quota: async () => ({ ok: false, who: "all", retryAfter: 60 }) });
+    expect((await handleReading(png, everyone.deps)).body.message).toMatch(/โควตาของระบบ/);
+    expect(caller.calls.length + everyone.calls.length).toBe(0);
   });
 
-  it("sends the file's hash as the idempotency key, logs the call and returns the reading", async () => {
-    const { deps, calls, logs } = harness();
+  it("sends the server's key and the file's hash, and returns the reading", async () => {
+    const { deps, calls } = harness();
     const res = await handleReading(png, deps);
     expect(res.status).toBe(200);
     expect(calls[0].key).toBe("server-key");
@@ -185,7 +168,6 @@ describe("reading a receipt on the server", () => {
     expect(res.body.reading).toMatchObject({ origin: "AI", merchant: "ร้านบี", totalSatang: 3500 });
     expect(res.body.raw).toEqual(completed);
     expect(res.body.requestId).toBe("req_7");
-    expect(logs).toEqual([expect.objectContaining({ userId: "u1", status: 200, bytes: 3, mime: "image/png" })]);
   });
 
   it("passes the service's own daily budget on as 429 with its wait", async () => {
@@ -197,12 +179,18 @@ describe("reading a receipt on the server", () => {
     expect(res.body).toMatchObject({ code: "PROVIDER_BUDGET", retryAfter: 3600 });
   });
 
+  it("says the key was refused when the service answers 401", async () => {
+    const { deps } = harness({ analyze: async () => ({ status: 401, body: { error: { code: "UNAUTHORIZED", message: "bad key" } } }) });
+    const res = await handleReading(png, deps);
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe("NO_KEY");
+  });
+
   it("answers 504 when the job never finishes and 502 with the service's words when it fails", async () => {
     const slow = harness({ analyze: async () => ({ error: "timeout" }) });
     const slowRes = await handleReading(png, slow.deps);
     expect(slowRes.status).toBe(504);
     expect(slowRes.body.code).toBe("TIMEOUT");
-    expect(slow.logs[0].status).toBe(504);
     const broken = harness({ analyze: async () => ({ status: 500, body: { error: { code: "X", message: "อ่านไม่ได้" } } }) });
     const brokenRes = await handleReading(png, broken.deps);
     expect(brokenRes.status).toBe(502);

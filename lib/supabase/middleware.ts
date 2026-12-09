@@ -41,8 +41,8 @@ const PUBLIC_PREFIXES = [
   // The API relay, for the same reason. /api/relay/try (the editors' ลองเรียก)
   // sits under this prefix and checks the signed-in user itself.
   "/api/relay",
-  // Reading a receipt answers a signed-out /erp visitor with a sentence, not a
-  // login page; the route checks the session itself.
+  // Receipt reading for the expense module: called from /erp and from a studio
+  // project's preview, which carries no cookies. Quota-guarded in the route.
   "/api/erp/receipt-reading",
   // Backend-to-backend integrations (FITT Voice). They carry a service
   // credential, not a session; each route checks it before anything else.

@@ -69,3 +69,14 @@ describe("the API relay's address", () => {
   });
 });
 
+
+/** The expense module's receipt reader is baked with the production address and moves the same way. */
+describe("the receipt reading address", () => {
+  const LOCAL = "http://localhost:3000";
+  it("moves to the origin serving the studio, and leaves other paths of that site alone", () => {
+    const src = 'export const AI_READING_URL = "https://fitt-builder.fittbsa.com/api/erp/receipt-reading";\nconst home = "https://fitt-builder.fittbsa.com/erp";';
+    const out = retargetAssetProxyText(src, LOCAL);
+    expect(out).toContain(`"${LOCAL}/api/erp/receipt-reading"`);
+    expect(out).toContain('"https://fitt-builder.fittbsa.com/erp"');
+  });
+});

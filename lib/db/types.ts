@@ -180,28 +180,6 @@ export interface Database {
         Update: Record<string, never>;
         Relationships: [];
       };
-      fittbuilder_receipt_readings: {
-        Row: {
-          id: string;
-          user_id: string;
-          created_at: string;
-          status: number;
-          ms: number;
-          bytes: number;
-          mime: string;
-        };
-        Insert: {
-          id?: string;
-          user_id: string;
-          created_at?: string;
-          status: number;
-          ms: number;
-          bytes: number;
-          mime: string;
-        };
-        Update: Record<string, never>;
-        Relationships: [];
-      };
       fittbuilder_project_quotes: {
         Row: {
           project_id: string;

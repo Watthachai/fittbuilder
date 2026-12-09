@@ -43,6 +43,7 @@ import {
   setReading,
 } from "./data";
 import type { Claim, ClaimDraft, Reading, Receipt, SampleId } from "./data";
+import { aiReader } from "./reader";
 import type { ReaderFailure, ReceiptReader } from "./reader";
 import { ClaimForm, STATUS_TONE } from "./claim-form";
 import { ReceiptThumb, ReceiptView, fileSizeText } from "./receipt-view";
@@ -82,7 +83,7 @@ export default function ExScreen({
 }: {
   section?: string;
   onOpenSection?: (index: number) => void;
-  /** Handed in by the product, which reads receipts on its server. Absent in a project's preview. */
+  /** Handed in by the product (same-origin address). A project's preview uses the module's own reader. */
   readReceipt?: ReceiptReader;
 }) {
   const tab = section && TABS.includes(section) ? section : undefined;
@@ -168,7 +169,7 @@ export default function ExScreen({
       {tab === "กล่องรับใบเสร็จ" && (
         <InboxSection actingId={actingId} onView={setViewing} onClaim={claimFromReceipt} onOpenClaim={openClaim} onUpload={() => onOpenSection?.(2)} />
       )}
-      {tab === "อ่านใบเสร็จด้วย AI" && <ReadSection actingId={actingId} readReceipt={readReceipt} onClaim={(draft) => setForm({ key: Date.now(), draft })} />}
+      {tab === "อ่านใบเสร็จด้วย AI" && <ReadSection actingId={actingId} readReceipt={readReceipt ?? aiReader} onClaim={(draft) => setForm({ key: Date.now(), draft })} />}
       {tab === "ช่องทาง LINE และอีเมล" && <IntakeSection actingId={actingId} />}
       {panels}
       {doors}
@@ -501,9 +502,7 @@ function InboxSection({
 
 type Picked = { kind: "file"; file: File; url: string; fingerprint: string; preview: Receipt } | { kind: "sample"; id: SampleId; preview: Receipt };
 
-type Failure = { reason: ReaderFailure | "NOT_CONNECTED"; message: string; retryAfter?: number };
-
-const NOT_CONNECTED = "โปรเจกต์นี้ยังไม่ได้เชื่อม AI อ่านใบเสร็จ ระบบจริงอ่านผ่านบริการ AI Document ฝั่งเซิร์ฟเวอร์ ระหว่างนี้ลองไฟล์ตัวอย่าง หรือกรอกรายละเอียดเองได้";
+type Failure = { reason: ReaderFailure; message: string; retryAfter?: number };
 
 const waitText = (seconds?: number) =>
   seconds === undefined
@@ -514,7 +513,7 @@ const waitText = (seconds?: number) =>
 
 const RETRYABLE: Failure["reason"][] = ["TIMEOUT", "FAILED", "RATE"];
 
-function ReadSection({ actingId, readReceipt, onClaim }: { actingId: number; readReceipt?: ReceiptReader; onClaim: (d: ClaimDraft) => void }) {
+function ReadSection({ actingId, readReceipt, onClaim }: { actingId: number; readReceipt: ReceiptReader; onClaim: (d: ClaimDraft) => void }) {
   const [picked, setPicked] = useState<Picked | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -576,10 +575,6 @@ function ReadSection({ actingId, readReceipt, onClaim }: { actingId: number; rea
     setFailure(null);
     if (picked.kind === "sample") {
       setResult(SAMPLES[picked.id].reading);
-      return;
-    }
-    if (!readReceipt) {
-      setFailure({ reason: "NOT_CONNECTED", message: NOT_CONNECTED });
       return;
     }
     setBusy(true);
@@ -688,11 +683,11 @@ function ReadSection({ actingId, readReceipt, onClaim }: { actingId: number; rea
         </div>
       </Card>
 
-      <Card title="ผลการอ่าน" subtitle={readReceipt ? "อ่านด้วยบริการ AI Document ผ่านเซิร์ฟเวอร์ กุญแจไม่ออกมาที่เบราว์เซอร์" : "ในโปรเจกต์นี้ใช้ผลอ่านตัวอย่างและการกรอกเอง"}>
+      <Card title="ผลการอ่าน" subtitle="อ่านด้วยบริการ AI Document ผ่าน FITT Builder วันละไม่เกิน 20 ใบต่อเครื่อง">
         <div className="px-4 py-3">
           {failure && (
             <div className="space-y-2">
-              <Note tone={failure.reason === "SIGN_IN" || failure.reason === "NOT_CONNECTED" ? "info" : "bad"}>
+              <Note tone={"bad"}>
                 {failure.message}
                 {waitText(failure.retryAfter)}
               </Note>

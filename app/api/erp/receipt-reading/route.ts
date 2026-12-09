@@ -1,31 +1,45 @@
-import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
-import { MAX_FILE_BYTES, handleReading } from "@/lib/receipt-reading";
-import type { UploadedFile } from "@/lib/receipt-reading";
+import { ALL_DAILY_CAP, CALLER_DAILY_CAP, MAX_FILE_BYTES, handleReading } from "@/lib/receipt-reading";
+import type { Quota, UploadedFile } from "@/lib/receipt-reading";
 import { analyzeWithService } from "@/lib/receipt-reading-send";
 
 /**
- * Read a receipt with the AI document service for the expense system in /erp.
+ * Read a receipt with the AI document service — for the expense system in the
+ * marketplace (/erp) and in every project taken from it.
  *
- * Under a public prefix so a signed-out visitor gets a sentence ("เข้าสู่ระบบก่อน")
- * rather than a login page; the sign-in check is in `handleReading`. The key is
- * `DOCSERVICE_API_KEY`, a server secret: it is read here and sent only to the
- * service. The admin client is used for the readings log alone — the caller is
- * checked first, and the log holds no file and no reading.
+ * A project's preview runs on *.webcontainer-api.io, which the service will not
+ * answer from a browser, so the module sends the file here and this route
+ * attaches `DOCSERVICE_API_KEY`, a server secret set in the Cloud Build trigger.
+ * The key is sent only to the service; it is never in git and never reaches a
+ * browser. Open to any origin and needs no sign-in (the preview carries no
+ * cookies); a daily quota per address and overall guards the service's budget.
  */
 export const runtime = "nodejs";
 
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "content-type",
+  "Access-Control-Max-Age": "600",
+  "Cross-Origin-Resource-Policy": "cross-origin",
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 /** Room for the multipart wrapping around a file at the limit. */
 const MAX_REQUEST_BYTES = MAX_FILE_BYTES + 64 * 1024;
 
+const answer = (body: Record<string, unknown>, status: number) => Response.json(body, { status, headers: CORS });
+
+export function OPTIONS() {
+  return new Response(null, { status: 204, headers: CORS });
+}
+
 export async function POST(request: Request) {
-  const limit = await rateLimit(`receipt-read:${clientIp(request)}`, 10);
-  if (!limit.ok) {
-    return Response.json({ code: "RATE", message: "ส่งอ่านถี่เกินไป รอสักครู่แล้วลองใหม่", retryAfter: limit.retryAfter }, { status: 429 });
-  }
+  const ip = clientIp(request);
+  const burst = await rateLimit(`receipt-read:${ip}`, 10);
+  if (!burst.ok) return answer({ code: "RATE", message: "ส่งอ่านถี่เกินไป รอสักครู่แล้วลองใหม่", retryAfter: burst.retryAfter }, 429);
   if (Number(request.headers.get("content-length") ?? 0) > MAX_REQUEST_BYTES) {
-    return Response.json({ code: "SIZE", message: "ไฟล์ใหญ่เกิน 10 MB" }, { status: 413 });
+    return answer({ code: "SIZE", message: "ไฟล์ใหญ่เกิน 10 MB" }, 413);
   }
 
   const form = await request.formData().catch(() => null);
@@ -33,29 +47,16 @@ export async function POST(request: Request) {
   const file: UploadedFile | null =
     entry instanceof File ? { bytes: new Uint8Array(await entry.arrayBuffer()), name: entry.name, type: entry.type } : null;
 
-  const supabase = await createClient();
-  const admin = createAdminClient();
-  const readings = () => admin.from("fittbuilder_receipt_readings");
-
-  const answer = await handleReading(file, {
-    userId: async () => (await supabase.auth.getUser()).data.user?.id ?? null,
+  const result = await handleReading(file, {
     key: process.env.DOCSERVICE_API_KEY,
-    countSince: async (userId, since) => {
-      const from = since.toISOString();
-      const [mine, everyone] = await Promise.all([
-        readings().select("id", { count: "exact", head: true }).eq("user_id", userId).gte("created_at", from),
-        readings().select("id", { count: "exact", head: true }).gte("created_at", from),
-      ]);
-      if (mine.error) throw mine.error;
-      if (everyone.error) throw everyone.error;
-      return { user: mine.count ?? 0, all: everyone.count ?? 0 };
+    quota: async (): Promise<Quota> => {
+      const caller = await rateLimit(`receipt-read-day:${ip}`, CALLER_DAILY_CAP, DAY_MS);
+      if (!caller.ok) return { ok: false, who: "caller", retryAfter: caller.retryAfter };
+      const everyone = await rateLimit("receipt-read-day:all", ALL_DAILY_CAP, DAY_MS);
+      if (!everyone.ok) return { ok: false, who: "all", retryAfter: everyone.retryAfter };
+      return { ok: true };
     },
     analyze: (f, key, idempotencyKey) => analyzeWithService(f, key, idempotencyKey),
-    log: async (row) => {
-      const { error } = await readings().insert({ user_id: row.userId, status: row.status, ms: row.ms, bytes: row.bytes, mime: row.mime });
-      if (error) console.error("[receipt-reading] log failed:", error.message);
-    },
-    now: () => new Date(),
   });
-  return Response.json(answer.body, { status: answer.status });
+  return answer(result.body, result.status);
 }

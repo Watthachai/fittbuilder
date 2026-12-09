@@ -20,11 +20,12 @@ import type { ProjectFiles } from "@/lib/types";
 
 /**
  * An absolute origin immediately followed by one of our relay paths: the media
- * relay (/api/asset?url=) or the API relay (/api/relay?p=…, written into
- * src/api/client.ts — lib/skills/api-client.ts). Only the origin moves; the
- * relay path and everything after it stay as they were.
+ * relay (/api/asset?url=), the API relay (/api/relay?p=…, written into
+ * src/api/client.ts — lib/skills/api-client.ts), or the expense module's
+ * receipt reader (/api/erp/receipt-reading, demo/modules/ex/reader.ts). Only
+ * the origin moves; the path and everything after it stay as they were.
  */
-const RELAY = /https?:\/\/[^\s"'`()\\]*?(\/api\/(?:asset\?url=|relay\?p=))/g;
+const RELAY = /https?:\/\/[^\s"'`()\\]*?(\/api\/(?:asset\?url=|relay\?p=|erp\/receipt-reading))/g;
 
 export function retargetAssetProxy(files: ProjectFiles, origin: string): ProjectFiles {
   let changed = false;

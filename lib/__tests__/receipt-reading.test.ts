@@ -47,6 +47,40 @@ describe("a reading from the document service", () => {
   });
 });
 
+describe("what else the service reads off the paper", () => {
+  it("keeps the title, time, subtotal, tax and payment method as extra fields, after the service's own", () => {
+    // As the real service answered on 2026-12-09 for a PDF receipt.
+    const r = toReading({
+      data: {
+        document_title: "ใบเสร็จรับเงิน",
+        receipt_time: "10:14",
+        subtotal: 84.11,
+        tax_amount: 5.89,
+        payment_method: "เงินสด",
+        receipt_time_unused: null,
+        merchant_name: "ร้านทดสอบใบเสร็จ",
+        receipt_date: "2026-09-20",
+        total_paid: 90,
+        items: [{ name: "แฟ้มเอกสาร", quantity: 2, unit_price: 45, line_total: 90 }],
+        additional_fields: [{ section: "ท้ายใบเสร็จ", label: "แคชเชียร์", value: "001" }],
+      },
+    });
+    expect(r.extra).toEqual([
+      { section: "ท้ายใบเสร็จ", label: "แคชเชียร์", value: "001" },
+      { section: "", label: "ชื่อเอกสาร", value: "ใบเสร็จรับเงิน" },
+      { section: "", label: "เวลา", value: "10:14" },
+      { section: "", label: "ยอดก่อนภาษี", value: "84.11" },
+      { section: "", label: "ภาษี", value: "5.89" },
+      { section: "", label: "ชำระโดย", value: "เงินสด" },
+    ]);
+  });
+
+  it("leaves out what the service did not read", () => {
+    const r = toReading({ data: { receipt_time: null, subtotal: 90, merchant_name: "x", receipt_date: "2026-09-20", total_paid: 90, items: [] } });
+    expect(r.extra).toEqual([{ section: "", label: "ยอดก่อนภาษี", value: "90.00" }]);
+  });
+});
+
 describe("the daily caps", () => {
   it("starts the Bangkok day at 17:00 UTC the day before", () => {
     expect(bangkokDayStart(new Date("2026-12-09T02:00:00Z")).toISOString()).toBe("2026-12-08T17:00:00.000Z");

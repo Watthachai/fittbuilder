@@ -37,13 +37,37 @@ function extraOf(raw: unknown): ExtraField {
   return { section: text(f.section), label: text(f.label), value: text(f.value) };
 }
 
+/**
+ * Fields the service reads off the paper besides the ones a claim is built from,
+ * shown as extra details. Seen in the service's real answers (2026-12-09).
+ */
+const READ_FIELDS: { key: string; label: string; money?: boolean }[] = [
+  { key: "document_title", label: "ชื่อเอกสาร" },
+  { key: "receipt_time", label: "เวลา" },
+  { key: "subtotal", label: "ยอดก่อนภาษี", money: true },
+  { key: "tax_amount", label: "ภาษี", money: true },
+  { key: "payment_method", label: "ชำระโดย" },
+];
+
+function readFields(data: Record<string, unknown>): ExtraField[] {
+  return READ_FIELDS.flatMap(({ key, label, money }) => {
+    const v = data[key];
+    if (money) {
+      const n = num(v);
+      return n === null ? [] : [{ section: "", label, value: n.toFixed(2) }];
+    }
+    const t = text(v);
+    return t ? [{ section: "", label, value: t }] : [];
+  });
+}
+
 /** The service's answer (`{ request_id, data: {...} }`) as the reading a claim is filled from. */
 export function toReading(body: unknown): Reading {
   const top = record(body);
   const data = record(top.data);
   const total = num(data.total_paid);
   const items = Array.isArray(data.items) ? data.items.map(itemOf) : [];
-  const extra = Array.isArray(data.additional_fields) ? data.additional_fields.map(extraOf) : [];
+  const extra = [...(Array.isArray(data.additional_fields) ? data.additional_fields.map(extraOf) : []), ...readFields(data)];
   const reading: Reading = {
     origin: "AI",
     merchant: text(data.merchant_name),

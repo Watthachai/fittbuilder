@@ -120,7 +120,9 @@ describe("the generation prompt when a build starts with the kit", () => {
 
 describe("the generate route", () => {
   it("ships the kit on a first build of a back-office template only", () => {
-    expect(route).toContain("const kit = !iteration && skill?.kit ? KIT_SOURCES : undefined;");
+    // A first build only: a back-office template gets the kit; a module of a customer's
+    // system gets the kit with the system's frame (B-01's) on top. Edits never re-ship it.
+    expect(route).toContain("const kit = iteration ? undefined : startFrame ? { ...KIT_SOURCES, ...startFrame.files } : skill?.kit ? KIT_SOURCES : undefined;");
     expect(route).toMatch(/persona,\s*skill,\s*kit,\s*apis\s*\)/);
   });
 

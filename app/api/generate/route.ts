@@ -27,10 +27,13 @@ import {
   buildIterationSystemPrompt,
   buildIterationUserPrompt,
   buildShellPrompt,
+  renderSystemModule,
 } from "@/lib/prompts";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { PRESET_IDS } from "@/lib/presets";
 import { KIT_SOURCES } from "@/lib/modules/sources";
+import { moduleContext } from "@/lib/systems-server";
+import { moduleFrame, usesKit } from "@/lib/systems";
 import { fixKitImports, kitOf } from "@/lib/kit-imports";
 import { contextFor, namedIn, overBudget } from "@/lib/iteration-context";
 import { pickFiles } from "@/lib/pick-files";
@@ -209,7 +212,17 @@ export async function POST(request: Request) {
    * First builds only: an edit turn finds the kit among the files it is sent,
    * and re-shipping it would overwrite whatever that project has done to it.
    */
-  const kit = !iteration && skill?.kit ? KIT_SOURCES : undefined;
+  /**
+   * A module of a customer's system (linked systems): its first build starts
+   * from the system's look — B-01's frame on top of the kit — and every build
+   * is told which module it is, so the Code Runner can join them into one app.
+   */
+  const moduleCtx = ctxProjectId ? await moduleContext(ctxProjectId, !iteration) : null;
+  const startFrame =
+    !iteration && moduleCtx && !moduleCtx.isBase && moduleCtx.baseFiles && usesKit(moduleCtx.baseFiles)
+      ? moduleFrame(moduleCtx.baseFiles)
+      : null;
+  const kit = iteration ? undefined : startFrame ? { ...KIT_SOURCES, ...startFrame.files } : skill?.kit ? KIT_SOURCES : undefined;
   /** The kit's files are this turn's to write, not the model's. */
   const shipped = (path: string) => (kit !== undefined && path in kit) || path === API_CLIENT_PATH;
   /** The kit this project has: shipped this turn, or already in the project on an edit. */
@@ -238,7 +251,16 @@ export async function POST(request: Request) {
       );
   // Workspace Org DNA shapes the build (flow/structure/roles) when present.
   const orgCtx = ctxProjectId ? await getProjectOrgDnaContext(ctxProjectId) : "";
-  const system = orgCtx ? `${baseSystem}\n\n${orgCtx}` : baseSystem;
+  const moduleBlock = moduleCtx
+    ? renderSystemModule({
+        code: moduleCtx.code,
+        name: moduleCtx.name,
+        systemName: moduleCtx.systemName,
+        modules: moduleCtx.modules,
+        fontLinks: startFrame?.fontLinks ?? [],
+      })
+    : "";
+  const system = [baseSystem, orgCtx, moduleBlock].filter(Boolean).join("\n\n");
   const attachmentNote = body.attachments?.length
     ? "\n\n(ผู้ใช้แนบรูป/ไฟล์อ้างอิงมาด้วย เช่น ภาพหน้าจอ prototype — ดูประกอบแล้วทำตามที่ผู้ใช้ขอ" +
       " โดยให้เข้ากับโครงสร้างและสไตล์ของโปรเจกต์ปัจจุบัน)"
@@ -460,7 +482,7 @@ export async function POST(request: Request) {
         // something that is already there and the live preview never breaks on
         // a missing kit.
         if (kit) {
-          send({ type: "status", message: "เริ่มจากชุดหน้าจอเดียวกับระบบ HR ของสตูดิโอ" });
+          send({ type: "status", message: startFrame && moduleCtx ? `เริ่มจากหน้าตาของ ${moduleCtx.systemName} (จาก B-01)` : "เริ่มจากชุดหน้าจอเดียวกับระบบ HR ของสตูดิโอ" });
           for (const [path, content] of Object.entries(kit)) send({ type: "file", path, content });
         }
         // The project's API client, before any screen that imports it.

@@ -197,3 +197,39 @@ export async function renameSystem(systemId: string, name: string): Promise<void
     .eq("id", systemId);
   if (error) throw error;
 }
+
+/** What the generate route needs to build a module inside its system. */
+export type ModuleContext = {
+  code: string;
+  name: string;
+  systemName: string;
+  modules: { code: string; name: string }[];
+  isBase: boolean;
+  /** B-01's files — loaded only when asked (a module's first build). */
+  baseFiles: Record<string, string> | null;
+};
+
+/** The system context of a project the caller was already allowed to build (null = in no system). */
+export async function moduleContext(projectId: string, withBaseFiles: boolean): Promise<ModuleContext | null> {
+  const admin = createAdminClient();
+  const { data: me, error } = await admin.from("fittbuilder_projects").select("name, system_id, module_seq").eq("id", projectId).maybeSingle();
+  if (error) throw error;
+  if (!me?.system_id || !me.module_seq) return null;
+  const view = await loadSystem(admin, me.system_id);
+  if (!view) return null;
+  const isBase = view.baseProjectId === projectId;
+  let baseFiles: Record<string, string> | null = null;
+  if (withBaseFiles && !isBase) {
+    const { data: base, error: baseError } = await admin.from("fittbuilder_projects").select("files").eq("id", view.baseProjectId).maybeSingle();
+    if (baseError) throw baseError;
+    baseFiles = (base?.files as Record<string, string> | null) ?? null;
+  }
+  return {
+    code: codeOf(me.module_seq),
+    name: me.name,
+    systemName: view.name,
+    modules: view.modules.map((m) => ({ code: m.code, name: m.name })),
+    isBase,
+    baseFiles,
+  };
+}

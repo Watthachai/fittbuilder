@@ -125,3 +125,14 @@ export function canUnlink(system: SystemInfo, projectId: string): string | null 
   if (me?.sent) return `${me.code} ส่งไป Code Runner แล้ว ตารางของโมดูลอยู่ในระบบของลูกค้าแล้ว เอาออกไม่ได้`;
   return null;
 }
+
+/**
+ * What a module's first build starts from: B-01's frame files (index.html left
+ * out — the model writes the module's own page) and the fonts that page must load.
+ */
+export function moduleFrame(baseFiles: ProjectFiles): { files: ProjectFiles; fontLinks: string[] } {
+  const frame = frameOf(baseFiles);
+  const fonts = frame[HTML] ? fontLinks(frame[HTML]) : [];
+  delete frame[HTML];
+  return { files: frame, fontLinks: fonts };
+}

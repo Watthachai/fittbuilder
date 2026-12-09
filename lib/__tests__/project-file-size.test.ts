@@ -5,6 +5,7 @@ import { POST } from "@/app/api/generate/route";
 vi.mock("@/lib/ai-usage", () => ({ currentUserId: async () => null, recordUsage: async () => {} }));
 vi.mock("@/lib/skills/org-resolve", () => ({ resolveSkillForProject: async () => null }));
 vi.mock("@/lib/skills/api-server", () => ({ ownApis: async () => null, saveOwnApis: async () => {} }));
+vi.mock("@/lib/systems-server", () => ({ moduleContext: async () => null }));
 
 /**
  * Every request that carries a project's files capped each file at 200,000

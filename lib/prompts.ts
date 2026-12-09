@@ -58,6 +58,31 @@ ${skill.designHints}`
  * src/api/client.ts, which the generate route writes. The key is never put in
  * front of the model; it only lives in that file.
  */
+/**
+ * The rules for a project that is one module of a customer's system: the Code
+ * Runner later combines every module into one app with a module menu (A-01) and
+ * per-module rights (A-02), so this build keeps the system's frame and look,
+ * builds only its own screens, and keeps its data apart under its own prefix.
+ */
+export function renderSystemModule(m: {
+  code: string;
+  name: string;
+  systemName: string;
+  modules: { code: string; name: string }[];
+  fontLinks: string[];
+}): string {
+  const prefix = `${m.code.toLowerCase().replace("-", "")}_`;
+  const others = m.modules.map((x) => `${x.code} ${x.name}`).join(", ");
+  const fonts = m.fontLinks.length
+    ? `\n- Load exactly these fonts in index.html's <head> (they are the system's):\n${m.fontLinks.map((l) => `  ${l}`).join("\n")}`
+    : "";
+  return `SYSTEM MODULE — this project is module ${m.code} «${m.name}» of the customer system «${m.systemName}»${others ? ` (modules: ${others})` : ""}.
+The Code Runner will combine every module into ONE app with a module menu (A-01) and per-module user rights (A-02). So:
+- Keep the frame, colours, spacing and fonts you are given — they are the system's, set by B-01. Do not restyle the shell or the shared UI pieces.
+- Build only this module's own screens and its navigation inside that frame. Never recreate another module's screens.
+- Keep this module's data apart: prefix its storage keys, mock tables and ids with ${prefix} (for example ${prefix}orders).${fonts}`;
+}
+
 export function renderApiConnections(apis: ApiConnection[]): string {
   if (apis.length === 0) return "";
   const fence = (text: string) => {

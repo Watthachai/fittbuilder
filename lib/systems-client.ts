@@ -37,3 +37,7 @@ export const unlinkModule = (id: string, projectId: string) =>
 
 export const listSystems = (orgId: string) =>
   call<{ systems: { id: string; name: string }[] }>(`/api/systems?orgId=${encodeURIComponent(orgId)}`).then((b) => b.systems);
+
+/** A timestamp as a short Thai date in Bangkok time, e.g. "9 ธ.ค. 69". */
+export const shownDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit", timeZone: "Asia/Bangkok" });

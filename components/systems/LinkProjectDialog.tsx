@@ -5,9 +5,8 @@ import { Link2, Loader2, X } from "lucide-react";
 import Overlay from "@/components/ui/Overlay";
 import GlassSurface from "@/components/ui/GlassSurface";
 import { listProjects } from "@/lib/storage";
-import { thaiDateShort } from "@/lib/quote";
 import type { ProjectSummary } from "@/lib/types";
-import type { SystemView } from "@/lib/systems-client";
+import { shownDate, type SystemView } from "@/lib/systems-client";
 
 /**
  * Pick a project to join the system: the workspace's projects that are in no
@@ -69,7 +68,7 @@ export default function LinkProjectDialog({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-chalk">{p.name}</span>
                   <span className="block text-[0.75rem] text-chalk-dim">
-                    {p.fileCount} ไฟล์ · แก้ไขล่าสุด {thaiDateShort(p.updatedAt)}
+                    {p.fileCount} ไฟล์ · แก้ไขล่าสุด {shownDate(p.updatedAt)}
                   </span>
                 </span>
               </button>

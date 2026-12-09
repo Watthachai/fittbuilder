@@ -30,13 +30,14 @@ export class SystemError extends Error {
 /** One module as the system page shows it. */
 export type SystemModuleView = SystemModule & { phase: string; sentAt: string | null; updatedAt: string };
 
-export type SystemView = Omit<SystemInfo, "modules"> & { orgId: string; modules: SystemModuleView[] };
+/** `nextCode` comes from the database counter: a code that left the system is never given again. */
+export type SystemView = Omit<SystemInfo, "modules"> & { orgId: string; nextCode: string; modules: SystemModuleView[] };
 
 type RunnerLast = { sentAt?: string } | null;
 
 /** A system and its modules in code order, as the caller may see them — null when they may not. */
 export async function loadSystem(db: Db, id: string): Promise<SystemView | null> {
-  const { data: sys, error } = await db.from("fittbuilder_systems").select("id, org_id, name, base_project_id").eq("id", id).maybeSingle();
+  const { data: sys, error } = await db.from("fittbuilder_systems").select("id, org_id, name, base_project_id, last_seq").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!sys) return null;
   const { data: rows, error: rowsError } = await db
@@ -50,6 +51,7 @@ export async function loadSystem(db: Db, id: string): Promise<SystemView | null>
     name: sys.name,
     orgId: sys.org_id,
     baseProjectId: sys.base_project_id,
+    nextCode: codeOf(sys.last_seq + 1),
     modules: (rows ?? []).map((r) => {
       const runner = r.runner_last as RunnerLast;
       const seq = r.module_seq ?? 0;

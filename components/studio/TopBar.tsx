@@ -29,7 +29,6 @@ import { downloadZip } from "@/lib/zip";
 import { downloadFittcoreSpec, type GatewayIngestResult } from "@/lib/fittcore";
 import { useOrgSkillName } from "@/lib/skills/use-org-skill";
 import FittcoreExportModal from "./FittcoreExportModal";
-import { codeOf } from "@/lib/systems";
 import type { SystemView } from "@/lib/systems-client";
 import { useIsAdmin } from "@/lib/useIsAdmin";
 import CaseBell from "@/components/cases/CaseBell";
@@ -193,7 +192,7 @@ export default function TopBar({
           className="hidden min-w-0 max-w-[200px] shrink items-center gap-1.5 rounded-full border border-shine/40 bg-shine/[0.06] px-2.5 py-1 text-xs text-chalk transition hover:border-shine md:inline-flex"
         >
           <Boxes size={13} className="shrink-0 text-shine" />
-          <span className="font-mono text-shine">{codeOf(project.moduleSeq ?? 1)}</span>
+          <span className="shrink-0 whitespace-nowrap font-mono text-shine">{system.modules.find((m) => m.projectId === project.id)?.code}</span>
           <span className="truncate">· {system.name}</span>
         </Link>
       )}

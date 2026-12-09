@@ -8,9 +8,8 @@ import { confirm, promptText } from "@/lib/confirm";
 import { toast } from "@/lib/toast";
 import { phaseLabel, type PhaseId } from "@/lib/phases";
 import { canUnlink, sendMode } from "@/lib/systems";
-import { addNewModule, getSystem, linkExisting, renameSystem, unlinkModule } from "@/lib/systems-client";
+import { addNewModule, getSystem, linkExisting, renameSystem, shownDate, unlinkModule } from "@/lib/systems-client";
 import type { SystemModuleView, SystemView } from "@/lib/systems-client";
-import { thaiDateShort } from "@/lib/quote";
 import LinkProjectDialog from "./LinkProjectDialog";
 
 /**
@@ -31,7 +30,7 @@ function SendState({ system, m }: { system: SystemView; m: SystemModuleView }) {
   if (m.sent) {
     return (
       <span className="inline-flex items-center gap-1.5 text-[0.75rem] text-emerald-300">
-        <Rocket size={12} /> ส่งแล้ว{m.sentAt ? ` · ${thaiDateShort(m.sentAt)}` : ""}
+        <Rocket size={12} /> ส่งแล้ว{m.sentAt ? ` · ${shownDate(m.sentAt)}` : ""}
       </span>
     );
   }
@@ -64,11 +63,11 @@ export default function SystemPage({ id }: { id: string }) {
     void load();
   }, [load]);
 
-  const run = async (work: () => Promise<unknown>, done: string) => {
+  /** Runs one change and says what it did — the message comes from the change, so it can name the code it got. */
+  const run = async (work: () => Promise<string>) => {
     setBusy(true);
     try {
-      await work();
-      toast.success(done);
+      toast.success(await work());
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "ทำรายการไม่สำเร็จ");
@@ -79,30 +78,37 @@ export default function SystemPage({ id }: { id: string }) {
 
   if (system === undefined) {
     return (
-      <div className="flex items-center gap-2 py-16 text-sm text-chalk-dim">
+      <div className="mx-auto flex max-w-4xl items-center gap-2 px-4 py-16 text-sm text-chalk-dim sm:px-6">
         <Loader2 size={16} className="animate-spin" /> กำลังเปิดระบบ…
       </div>
     );
   }
   if (!system) {
-    return <p className="mt-6 rounded-xl border border-night-edge bg-night-panel p-4 text-sm text-chalk-dim">{error ?? "ไม่พบระบบ"}</p>;
+    return (
+      <div className="mx-auto max-w-4xl px-4 pt-6 sm:px-6">
+        <p className="rounded-xl border border-night-edge bg-night-panel p-4 text-sm text-chalk-dim">{error ?? "ไม่พบระบบ"}</p>
+      </div>
+    );
   }
 
-  const nextCode = `B-${String(Math.max(0, ...system.modules.map((m) => m.seq)) + 1).padStart(2, "0")}`;
+  const { nextCode } = system;
 
   const newModule = async () => {
     const name = await promptText({ title: `เพิ่มโมดูลใหม่ (${nextCode})`, label: "ชื่อโมดูล", placeholder: "เช่น การเงิน", confirmLabel: "สร้างโมดูล" });
     if (!name) return;
     await run(async () => {
       const made = await addNewModule(system.id, name);
-      toast.success(`สร้าง ${made.code} แล้ว — เปิด studio ได้จากรายการ`);
-    }, `เพิ่ม ${name} เข้าระบบแล้ว`);
+      return `เพิ่ม ${made.code} ${name} เข้าระบบแล้ว — กด "เปิด" เพื่อเริ่มทำใน studio`;
+    });
   };
 
   const rename = async () => {
     const name = await promptText({ title: "เปลี่ยนชื่อระบบ", label: "ชื่อระบบ", defaultValue: system.name, confirmLabel: "บันทึก" });
     if (!name || name === system.name) return;
-    await run(() => renameSystem(system.id, name), "เปลี่ยนชื่อระบบแล้ว");
+    await run(async () => {
+      await renameSystem(system.id, name);
+      return "เปลี่ยนชื่อระบบแล้ว";
+    });
   };
 
   const unlink = async (m: SystemModuleView) => {
@@ -113,11 +119,14 @@ export default function SystemPage({ id }: { id: string }) {
       danger: true,
     });
     if (!ok) return;
-    await run(() => unlinkModule(system.id, m.projectId), `เอา ${m.code} ออกจากระบบแล้ว`);
+    await run(async () => {
+      await unlinkModule(system.id, m.projectId);
+      return `เอา ${m.code} ออกจากระบบแล้ว`;
+    });
   };
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-4xl px-4 pb-16 pt-6 sm:px-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-widest text-chalk-dim">
@@ -234,10 +243,7 @@ export default function SystemPage({ id }: { id: string }) {
           onClose={() => setLinking(false)}
           onPick={(projectId) => {
             setLinking(false);
-            void run(async () => {
-              const code = await linkExisting(system.id, projectId);
-              toast.success(`เชื่อมเป็น ${code} แล้ว`);
-            }, "เชื่อมโปรเจกต์เข้าระบบแล้ว");
+            void run(async () => `เชื่อมเข้าระบบเป็น ${await linkExisting(system.id, projectId)} แล้ว`);
           }}
         />
       )}

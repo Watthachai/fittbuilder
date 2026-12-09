@@ -64,7 +64,7 @@ const fakeDb = {
 };
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => fakeDb }));
 
-const { createSystem, linkProject, createModuleProject, unlinkProject, SystemError } = await import("@/lib/systems-server");
+const { createSystem, linkProject, createModuleProject, unlinkProject, loadSystem, SystemError } = await import("@/lib/systems-server");
 
 const project = (id: string, over: Row = {}): Row => ({ id, name: id, org_id: "org-1", skill_id: "erp", system_id: null, module_seq: null, phase: "build", runner_last: null, updated_at: "2026-12-09", ...over });
 
@@ -115,6 +115,14 @@ describe("adding modules", () => {
       system_id: id,
       module_seq: 2,
     });
+  });
+
+  it("shows the next code from the counter, not from the modules left", async () => {
+    const id = await createSystem("p1", "x", "u1");
+    await linkProject(id, "p2");
+    await unlinkProject(id, "p2");
+    const view = await loadSystem(fakeDb as never, id);
+    expect(view?.nextCode).toBe("B-03");
   });
 
   it("never gives a code twice, even after a module leaves", async () => {

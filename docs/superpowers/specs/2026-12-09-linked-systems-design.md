@@ -45,8 +45,11 @@ B-01, B-02, … (A-xx are the standard parts, C-xx consulting modules, later).
 - `POST /api/systems` `{ projectId, name }` — the project becomes B-01 of a new system in
   its workspace. Refused if the project has no workspace or is already in a system.
 - `POST /api/systems/{id}/modules` `{ projectId }` — link an existing project of the same
-  workspace as the next code. If both it and B-01 use the shared kit, its frame files are
-  replaced by B-01's as a new version and open studios are told to pull it.
+  workspace as the next code. Its files are not touched by the link. If both it and B-01
+  use the shared kit, its studio offers "ใช้หน้าตาของระบบ": one click puts B-01's frame
+  files in as a new version (undoable), in the studio itself, so an open studio can never
+  save the old files over a change made elsewhere. (Changed while planning, 2026-12-09:
+  the first draft replaced the frame from the server.)
 - `POST /api/systems/{id}/modules/new` `{ name }` — create a new project in the workspace
   as the next code, with B-01's skill and B-01's frame files, ready for its first build.
 - `DELETE /api/systems/{id}/modules/{projectId}` — unlink (not B-01; not a module already
@@ -121,8 +124,7 @@ system: {
 
 1. The Gateway may reject or drop the unknown `system` field — confirm with its owner before
    the first real send; until then the direct-CRN path (local) is the only proven route.
-2. A studio open on project 2 while its frame is replaced must pull the new version, not
-   save the old files over it.
+2. "ใช้หน้าตาของระบบ" must keep the module's own screens and data files; only frame files move.
 3. Unlinking or renaming while a send is in flight.
 4. B-01 built at CRN before it became a system: the first add-module must convert the repo.
 5. Two people adding modules at once must not get the same code (a single update of

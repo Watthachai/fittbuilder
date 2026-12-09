@@ -25,7 +25,7 @@ type ProjInsert = Database["public"]["Tables"]["fittbuilder_projects"]["Insert"]
 /** Mirrors the cap in fittbuilder_history_push (migration 0032). */
 const HISTORY_LIMIT = 10; // US-004
 
-const SELECT = "id, owner_id, name, files, phase, approved_phases, history_count, messages, share_token, share_role, skill_id, org_id, runner_last, created_at, updated_at";
+const SELECT = "id, owner_id, name, files, phase, approved_phases, history_count, messages, share_token, share_role, skill_id, org_id, runner_last, system_id, module_seq, created_at, updated_at";
 
 
 // Reads the session this browser already holds instead of asking the auth
@@ -173,7 +173,7 @@ export async function listProjects(): Promise<ProjectSummary[]> {
     // NOT `files`. Listing pulled the entire source tree of every project the
     // user can see, to render a file count. file_count is maintained by a
     // trigger (migration 0027) precisely so this query stays small.
-    .select("id, owner_id, name, file_count, org_id, created_at, updated_at")
+    .select("id, owner_id, name, file_count, org_id, system_id, module_seq, created_at, updated_at")
     .order("updated_at", { ascending: false });
   if (error) throw error;
   const [{ data: memberships }, { data: owners }, { data: drafts }] = await Promise.all([
@@ -220,6 +220,8 @@ export async function listProjects(): Promise<ProjectSummary[]> {
       name: r.name,
       fileCount: (r as { file_count: number | null }).file_count ?? 0,
       orgId: (r as { org_id: string | null }).org_id ?? null,
+      systemId: (r as { system_id: string | null }).system_id ?? null,
+      moduleSeq: (r as { module_seq: number | null }).module_seq ?? null,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       access: owner ? "owner" : "member",

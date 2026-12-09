@@ -249,6 +249,10 @@ export interface ProjectRecord {
   orgId?: string | null;
   /** Last successful send to the FITT Code Runner (null = never sent). */
   runnerLast?: RunnerSend | null;
+  /** The system this project is a module of (null = none). */
+  systemId?: string | null;
+  /** Its module number in that system: 1 = B-01. */
+  moduleSeq?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -335,6 +339,9 @@ export interface ProjectSummary {
   fileCount: number;
   /** Workspace this project belongs to (null = unassigned / shared-with-me). */
   orgId: string | null;
+  /** The system this project is a module of, and its number in it (null = none). */
+  systemId?: string | null;
+  moduleSeq?: number | null;
   createdAt: string;
   updatedAt: string;
   access: "owner" | "member";

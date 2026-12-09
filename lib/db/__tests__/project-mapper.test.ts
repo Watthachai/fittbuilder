@@ -12,6 +12,8 @@ const rec: ProjectRecord = {
   messages: [{ id: "m1", role: "user", content: "hi", createdAt: "2026-01-01T00:00:00.000Z" }],
   orgId: null,
   runnerLast: null,
+  systemId: null,
+  moduleSeq: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-02T00:00:00.000Z",
 };
@@ -28,6 +30,8 @@ test("rowToProject reverses projectToRow", () => {
     share_role: null,
     org_id: null,
     runner_last: null,
+    system_id: null,
+    module_seq: null,
     history_count: rec.historyCount,
   });
   expect(back).toEqual(rec);

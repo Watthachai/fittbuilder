@@ -8626,7 +8626,26 @@ function ReadSection({ actingId, readReceipt, onClaim }: { actingId: number; rea
       <Card title="เลือกใบเสร็จ" subtitle="ไฟล์ PDF, JPG หรือ PNG ไม่เกิน 10 MB หรือลองใบเสร็จตัวอย่าง">
         <div className="px-4 py-3">
           <div className="space-y-3">
+            {/* Outside the drop box: a click on the input must not bubble back into the box and click it again. */}
+            <input
+              ref={input}
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+              className="hidden"
+              onChange={(e) => {
+                void pickFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
             <div
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  input.current?.click();
+                }
+              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragging(true);
@@ -8648,16 +8667,6 @@ function ReadSection({ actingId, readReceipt, onClaim }: { actingId: number; rea
               <FileUp size={22} className="text-violet-500" />
               <div className="text-[13.5px] font-medium text-slate-700 dark:text-slate-200">คลิกเลือกไฟล์จากเครื่อง หรือลากไฟล์มาวางที่นี่</div>
               <div className="text-[12px] text-slate-500">PDF, JPG, JPEG, PNG · ไม่เกิน 10 MB</div>
-              <input
-                ref={input}
-                type="file"
-                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                className="hidden"
-                onChange={(e) => {
-                  void pickFile(e.target.files?.[0]);
-                  e.target.value = "";
-                }}
-              />
             </div>
             <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-slate-500">
               หรือใบเสร็จตัวอย่าง:

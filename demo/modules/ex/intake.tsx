@@ -25,7 +25,9 @@ function Flow({ steps }: { steps: Step[] }) {
       {steps.map((s, i) => (
         <li key={s.title}>
           <div className="flex gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-3 dark:border-slate-800 dark:bg-slate-900">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300">{s.icon}</span>
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300">
+              {s.icon}
+            </span>
             <div className="min-w-0">
               <div className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-50">{s.title}</div>
               <div className="text-[12.5px] leading-relaxed text-slate-500 dark:text-slate-400">{s.detail}</div>
@@ -139,34 +141,36 @@ export function IntakeSection({ actingId }: { actingId: number }) {
           )
         }
       >
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <select className={FIELD} value={sample} onChange={(e) => setSample(e.target.value as SampleId)}>
-              {(Object.keys(SAMPLES) as SampleId[]).map((id) => (
-                <option key={id} value={id}>
-                  {SAMPLES[id].title}
-                </option>
-              ))}
-            </select>
-            <Button variant="primary" icon={<Send size={15} />} onClick={sendLine}>
-              จำลองส่งผ่าน LINE
-            </Button>
-            {!linked && (
-              <Button
-                variant="secondary"
-                icon={<Link2 size={15} />}
-                onClick={() => {
-                  linkLine(actingId);
-                  setLineReply(null);
-                  notify(`เชื่อมบัญชี LINE ของ${me.name}แล้ว`);
-                }}
-              >
-                เชื่อมบัญชี LINE
+        <div className="px-4 py-3">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <select className={FIELD} value={sample} onChange={(e) => setSample(e.target.value as SampleId)}>
+                {(Object.keys(SAMPLES) as SampleId[]).map((id) => (
+                  <option key={id} value={id}>
+                    {SAMPLES[id].title}
+                  </option>
+                ))}
+              </select>
+              <Button variant="primary" icon={<Send size={15} />} onClick={sendLine}>
+                จำลองส่งผ่าน LINE
               </Button>
-            )}
+              {!linked && (
+                <Button
+                  variant="secondary"
+                  icon={<Link2 size={15} />}
+                  onClick={() => {
+                    linkLine(actingId);
+                    setLineReply(null);
+                    notify(`เชื่อมบัญชี LINE ของ${me.name}แล้ว`);
+                  }}
+                >
+                  เชื่อมบัญชี LINE
+                </Button>
+              )}
+            </div>
+            {lineReply && <Note tone={lineReply.ok ? "ok" : "bad"}>{lineReply.text}</Note>}
+            <Flow steps={LINE_FLOW} />
           </div>
-          {lineReply && <Note tone={lineReply.ok ? "ok" : "bad"}>{lineReply.text}</Note>}
-          <Flow steps={LINE_FLOW} />
         </div>
       </Card>
 
@@ -178,19 +182,21 @@ export function IntakeSection({ actingId }: { actingId: number }) {
           </span>
         }
       >
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" icon={<Mail size={15} />} onClick={mailFromMe}>
-              จำลองอีเมลจากพนักงาน (2 ไฟล์แนบ)
-            </Button>
-            <Button variant="secondary" icon={<UserSearch size={15} />} onClick={mailFromStranger}>
-              จำลองอีเมลจากผู้ส่งที่ไม่รู้จัก
-            </Button>
+        <div className="px-4 py-3">
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" icon={<Mail size={15} />} onClick={mailFromMe}>
+                จำลองอีเมลจากพนักงาน (2 ไฟล์แนบ)
+              </Button>
+              <Button variant="secondary" icon={<UserSearch size={15} />} onClick={mailFromStranger}>
+                จำลองอีเมลจากผู้ส่งที่ไม่รู้จัก
+              </Button>
+            </div>
+            <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
+              อีเมลของ{me.name}ในทะเบียนพนักงาน: <span className="font-medium text-slate-700 dark:text-slate-200">{me.personal.email}</span>
+            </p>
+            <Flow steps={MAIL_FLOW} />
           </div>
-          <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
-            อีเมลของ{me.name}ในทะเบียนพนักงาน: <span className="font-medium text-slate-700 dark:text-slate-200">{me.personal.email}</span>
-          </p>
-          <Flow steps={MAIL_FLOW} />
         </div>
       </Card>
     </div>

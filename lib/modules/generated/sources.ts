@@ -7046,11 +7046,12 @@ export function ClaimForm({
             <div>
               <div className="mb-2 text-[13px] font-semibold text-slate-800 dark:text-slate-100">ประวัติการทำรายการ</div>
               <Timeline
-                groups={[
-                  {
-                    heading: claim?.no ?? "",
-                    items: trail.map((a) => ({
-                      time: a.at,
+                groups={[...new Set(trail.map((a) => a.at.slice(0, 10)))].map((day) => ({
+                  heading: day,
+                  items: trail
+                    .filter((a) => a.at.startsWith(day))
+                    .map((a) => ({
+                      time: a.at.slice(11) || "—",
                       avatar: a.action === "อนุมัติ" ? <CircleCheck size={16} className="text-emerald-500" /> : undefined,
                       body: (
                         <span>
@@ -7059,8 +7060,7 @@ export function ClaimForm({
                       ),
                       detail: a.note,
                     })),
-                  },
-                ]}
+                }))}
               />
             </div>
           )}
@@ -7610,7 +7610,9 @@ function Flow({ steps }: { steps: Step[] }) {
       {steps.map((s, i) => (
         <li key={s.title}>
           <div className="flex gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-3 dark:border-slate-800 dark:bg-slate-900">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300">{s.icon}</span>
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300">
+              {s.icon}
+            </span>
             <div className="min-w-0">
               <div className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-50">{s.title}</div>
               <div className="text-[12.5px] leading-relaxed text-slate-500 dark:text-slate-400">{s.detail}</div>
@@ -7724,34 +7726,36 @@ export function IntakeSection({ actingId }: { actingId: number }) {
           )
         }
       >
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <select className={FIELD} value={sample} onChange={(e) => setSample(e.target.value as SampleId)}>
-              {(Object.keys(SAMPLES) as SampleId[]).map((id) => (
-                <option key={id} value={id}>
-                  {SAMPLES[id].title}
-                </option>
-              ))}
-            </select>
-            <Button variant="primary" icon={<Send size={15} />} onClick={sendLine}>
-              จำลองส่งผ่าน LINE
-            </Button>
-            {!linked && (
-              <Button
-                variant="secondary"
-                icon={<Link2 size={15} />}
-                onClick={() => {
-                  linkLine(actingId);
-                  setLineReply(null);
-                  notify(\`เชื่อมบัญชี LINE ของ\${me.name}แล้ว\`);
-                }}
-              >
-                เชื่อมบัญชี LINE
+        <div className="px-4 py-3">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <select className={FIELD} value={sample} onChange={(e) => setSample(e.target.value as SampleId)}>
+                {(Object.keys(SAMPLES) as SampleId[]).map((id) => (
+                  <option key={id} value={id}>
+                    {SAMPLES[id].title}
+                  </option>
+                ))}
+              </select>
+              <Button variant="primary" icon={<Send size={15} />} onClick={sendLine}>
+                จำลองส่งผ่าน LINE
               </Button>
-            )}
+              {!linked && (
+                <Button
+                  variant="secondary"
+                  icon={<Link2 size={15} />}
+                  onClick={() => {
+                    linkLine(actingId);
+                    setLineReply(null);
+                    notify(\`เชื่อมบัญชี LINE ของ\${me.name}แล้ว\`);
+                  }}
+                >
+                  เชื่อมบัญชี LINE
+                </Button>
+              )}
+            </div>
+            {lineReply && <Note tone={lineReply.ok ? "ok" : "bad"}>{lineReply.text}</Note>}
+            <Flow steps={LINE_FLOW} />
           </div>
-          {lineReply && <Note tone={lineReply.ok ? "ok" : "bad"}>{lineReply.text}</Note>}
-          <Flow steps={LINE_FLOW} />
         </div>
       </Card>
 
@@ -7763,19 +7767,21 @@ export function IntakeSection({ actingId }: { actingId: number }) {
           </span>
         }
       >
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" icon={<Mail size={15} />} onClick={mailFromMe}>
-              จำลองอีเมลจากพนักงาน (2 ไฟล์แนบ)
-            </Button>
-            <Button variant="secondary" icon={<UserSearch size={15} />} onClick={mailFromStranger}>
-              จำลองอีเมลจากผู้ส่งที่ไม่รู้จัก
-            </Button>
+        <div className="px-4 py-3">
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" icon={<Mail size={15} />} onClick={mailFromMe}>
+                จำลองอีเมลจากพนักงาน (2 ไฟล์แนบ)
+              </Button>
+              <Button variant="secondary" icon={<UserSearch size={15} />} onClick={mailFromStranger}>
+                จำลองอีเมลจากผู้ส่งที่ไม่รู้จัก
+              </Button>
+            </div>
+            <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
+              อีเมลของ{me.name}ในทะเบียนพนักงาน: <span className="font-medium text-slate-700 dark:text-slate-200">{me.personal.email}</span>
+            </p>
+            <Flow steps={MAIL_FLOW} />
           </div>
-          <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
-            อีเมลของ{me.name}ในทะเบียนพนักงาน: <span className="font-medium text-slate-700 dark:text-slate-200">{me.personal.email}</span>
-          </p>
-          <Flow steps={MAIL_FLOW} />
         </div>
       </Card>
     </div>
@@ -7977,8 +7983,23 @@ export function ReceiptThumb({ receipt }: { receipt: Receipt }) {
   "ex/screen.tsx": `import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  ArrowRight, Braces, Clock, FilePen, FilePlus2, FileUp, Inbox, Loader2, MessageCircle, PenLine, ReceiptText, RefreshCw,
-  ScanText, Send, Sparkles, TriangleAlert, Wallet,
+  ArrowRight,
+  Braces,
+  Clock,
+  FilePen,
+  FilePlus2,
+  FileUp,
+  Inbox,
+  Loader2,
+  MessageCircle,
+  PenLine,
+  ReceiptText,
+  RefreshCw,
+  ScanText,
+  Send,
+  Sparkles,
+  TriangleAlert,
+  Wallet,
 } from "lucide-react";
 import { Badge, Button, Card, FIELD, Note, PageHead, Reveal, Segmented, StatStrip } from "../ui";
 import { DataTable, DetailModal, useData } from "../kit";
@@ -7986,8 +8007,22 @@ import type { Column } from "../kit";
 import { EMPLOYEES, employeeOf } from "../pa/data";
 import { TODAY } from "../company";
 import {
-  LINE_LINKED, REVIEW_LABEL, SAMPLES, bahtOf, claimsOf, claimsOnReceipt, draftFromReceipt, draftOnReceipt, fileProblem,
-  fingerprintOf, receiptOf, receiptsOf, receiveSample, receiveUpload, sentClaimOnFingerprint, setReading,
+  LINE_LINKED,
+  REVIEW_LABEL,
+  SAMPLES,
+  bahtOf,
+  claimsOf,
+  claimsOnReceipt,
+  draftFromReceipt,
+  draftOnReceipt,
+  fileProblem,
+  fingerprintOf,
+  receiptOf,
+  receiptsOf,
+  receiveSample,
+  receiveUpload,
+  sentClaimOnFingerprint,
+  setReading,
 } from "./data";
 import type { Claim, ClaimDraft, Reading, Receipt, SampleId } from "./data";
 import type { ReaderFailure, ReceiptReader } from "./reader";
@@ -8081,7 +8116,14 @@ export default function ExScreen({
     <div hidden data-fitt-index>
       <button data-fitt-screen="ภาพรวมการเบิกค่าใช้จ่าย" />
       <button data-fitt-screen="ใบเบิกค่าใช้จ่าย" />
-      <button data-fitt-screen="ตรวจและส่งใบเบิก" data-fitt-modal onClick={() => { const r = receiptsOf(actingId).find((x) => x.status === "รอสร้างใบเบิก"); if (r) claimFromReceipt(r); }} />
+      <button
+        data-fitt-screen="ตรวจและส่งใบเบิก"
+        data-fitt-modal
+        onClick={() => {
+          const r = receiptsOf(actingId).find((x) => x.status === "รอสร้างใบเบิก");
+          if (r) claimFromReceipt(r);
+        }}
+      />
       <button data-fitt-screen="ดูใบเสร็จ" data-fitt-modal onClick={() => setViewing(receiptsOf(actingId)[0] ?? null)} />
     </div>
   );
@@ -8108,9 +8150,7 @@ export default function ExScreen({
       {tab === "กล่องรับใบเสร็จ" && (
         <InboxSection actingId={actingId} onView={setViewing} onClaim={claimFromReceipt} onOpenClaim={openClaim} onUpload={() => onOpenSection?.(2)} />
       )}
-      {tab === "อ่านใบเสร็จด้วย AI" && (
-        <ReadSection actingId={actingId} readReceipt={readReceipt} onClaim={(draft) => setForm({ key: Date.now(), draft })} />
-      )}
+      {tab === "อ่านใบเสร็จด้วย AI" && <ReadSection actingId={actingId} readReceipt={readReceipt} onClaim={(draft) => setForm({ key: Date.now(), draft })} />}
       {tab === "ช่องทาง LINE และอีเมล" && <IntakeSection actingId={actingId} />}
       {panels}
       {doors}
@@ -8181,55 +8221,62 @@ function Overview({
             )
           }
         >
-          {mine.length === 0 ? (
-            <p className="py-6 text-center text-[13px] text-slate-400">ยังไม่มีใบเบิก — เริ่มจากอ่านใบเสร็จด้วย AI</p>
-          ) : (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-              {mine.slice(0, 5).map((c) => (
-                <li key={c.no}>
-                  <button onClick={() => onOpenClaim(c)} className="flex w-full items-center gap-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <ReceiptText size={16} className="shrink-0 text-slate-400" />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[13.5px] font-medium text-slate-800 dark:text-slate-100">
-                        {c.no} · {c.merchant || "ยังไม่ระบุร้านค้า"}
-                      </div>
-                      <div className="truncate text-[12px] text-slate-500 dark:text-slate-400">
-                        {c.category || "ยังไม่เลือกหมวด"} · {c.purpose || "ยังไม่ระบุวัตถุประสงค์"}
-                      </div>
-                    </div>
-                    <span className="text-[13px] font-semibold tabular-nums text-slate-900 dark:text-slate-50">{bahtOf(c.totalSatang)}</span>
-                    <Badge tone={STATUS_TONE[c.status]} dot>
-                      {c.status}
-                    </Badge>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <div className="space-y-3">
-          <Card title="ใบเสร็จที่ยังไม่ได้เบิก">
-            {waitingReceipts.length === 0 ? (
-              <p className="py-4 text-center text-[13px] text-slate-400">ไม่มีใบเสร็จค้าง</p>
+          <div className="px-4 py-3">
+            {mine.length === 0 ? (
+              <p className="py-6 text-center text-[13px] text-slate-400">ยังไม่มีใบเบิก — เริ่มจากอ่านใบเสร็จด้วย AI</p>
             ) : (
-              <ul className="space-y-2">
-                {waitingReceipts.slice(0, 4).map((r) => (
-                  <li key={r.no} className="flex items-center gap-3">
-                    <ReceiptThumb receipt={r} />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[13px] text-slate-800 dark:text-slate-100">{r.reading?.merchant || r.file.name}</div>
-                      <div className="text-[11.5px] text-slate-500">
-                        {r.channel} · {r.reading ? \`\${bahtOf(r.reading.totalSatang)} บาท\` : "ยังไม่ได้อ่าน"}
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {mine.slice(0, 5).map((c) => (
+                  <li key={c.no}>
+                    <button
+                      onClick={() => onOpenClaim(c)}
+                      className="flex w-full items-center gap-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                    >
+                      <ReceiptText size={16} className="shrink-0 text-slate-400" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13.5px] font-medium text-slate-800 dark:text-slate-100">
+                          {c.no} · {c.merchant || "ยังไม่ระบุร้านค้า"}
+                        </div>
+                        <div className="truncate text-[12px] text-slate-500 dark:text-slate-400">
+                          {c.category || "ยังไม่เลือกหมวด"} · {c.purpose || "ยังไม่ระบุวัตถุประสงค์"}
+                        </div>
                       </div>
-                    </div>
-                    <Button variant="secondary" onClick={() => onClaimFromReceipt(r)}>
-                      เบิก
-                    </Button>
+                      <span className="text-[13px] font-semibold tabular-nums text-slate-900 dark:text-slate-50">{bahtOf(c.totalSatang)}</span>
+                      <Badge tone={STATUS_TONE[c.status]} dot>
+                        {c.status}
+                      </Badge>
+                    </button>
                   </li>
                 ))}
               </ul>
             )}
+          </div>
+        </Card>
+
+        <div className="space-y-3">
+          <Card title="ใบเสร็จที่ยังไม่ได้เบิก">
+            <div className="px-4 py-3">
+              {waitingReceipts.length === 0 ? (
+                <p className="py-4 text-center text-[13px] text-slate-400">ไม่มีใบเสร็จค้าง</p>
+              ) : (
+                <ul className="space-y-2">
+                  {waitingReceipts.slice(0, 4).map((r) => (
+                    <li key={r.no} className="flex items-center gap-3">
+                      <ReceiptThumb receipt={r} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13px] text-slate-800 dark:text-slate-100">{r.reading?.merchant || r.file.name}</div>
+                        <div className="text-[11.5px] text-slate-500">
+                          {r.channel} · {r.reading ? \`\${bahtOf(r.reading.totalSatang)} บาท\` : "ยังไม่ได้อ่าน"}
+                        </div>
+                      </div>
+                      <Button variant="secondary" onClick={() => onClaimFromReceipt(r)}>
+                        เบิก
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </Card>
           <Card
             title={
@@ -8239,14 +8286,16 @@ function Overview({
               </span>
             }
           >
-            <p className="text-[13px] text-slate-600 dark:text-slate-300">
-              {linked ? "เชื่อมแล้ว ส่งรูปใบเสร็จเข้า LINE ของบริษัทได้เลย" : "ยังไม่ได้เชื่อมบัญชี LINE จึงส่งใบเสร็จทาง LINE ไม่ได้"}
-            </p>
-            {onOpenSection && (
-              <Button variant="ghost" icon={<ArrowRight size={14} />} onClick={() => onOpenSection(3)} className="mt-2">
-                ช่องทาง LINE และอีเมล
-              </Button>
-            )}
+            <div className="px-4 py-3">
+              <p className="text-[13px] text-slate-600 dark:text-slate-300">
+                {linked ? "เชื่อมแล้ว ส่งรูปใบเสร็จเข้า LINE ของบริษัทได้เลย" : "ยังไม่ได้เชื่อมบัญชี LINE จึงส่งใบเสร็จทาง LINE ไม่ได้"}
+              </p>
+              {onOpenSection && (
+                <Button variant="ghost" icon={<ArrowRight size={14} />} onClick={() => onOpenSection(3)} className="mt-2">
+                  ช่องทาง LINE และอีเมล
+                </Button>
+              )}
+            </div>
           </Card>
         </div>
       </div>
@@ -8267,7 +8316,13 @@ function ClaimsSection({ actingId, onOpen, onNew }: { actingId: number; onOpen: 
   const counts = Object.fromEntries(STATUS_FILTER.map((s) => [s, s === "ทั้งหมด" ? pool.length : pool.filter((c) => c.status === s).length]));
 
   const columns: Column<Claim>[] = [
-    { key: "no", header: "เลขที่", width: "13%", sort: (a, b) => a.no.localeCompare(b.no), cell: (c) => <span className="font-medium tabular-nums">{c.no}</span> },
+    {
+      key: "no",
+      header: "เลขที่",
+      width: "13%",
+      sort: (a, b) => a.no.localeCompare(b.no),
+      cell: (c) => <span className="font-medium tabular-nums">{c.no}</span>,
+    },
     {
       key: "who",
       header: "ผู้ขอเบิก",
@@ -8279,7 +8334,13 @@ function ClaimsSection({ actingId, onOpen, onNew }: { actingId: number; onOpen: 
         </div>
       ),
     },
-    { key: "date", header: "วันที่ตามใบเสร็จ", width: "12%", sort: (a, b) => a.date.localeCompare(b.date), cell: (c) => <span className="tabular-nums">{c.date || "—"}</span> },
+    {
+      key: "date",
+      header: "วันที่ตามใบเสร็จ",
+      width: "12%",
+      sort: (a, b) => a.date.localeCompare(b.date),
+      cell: (c) => <span className="tabular-nums">{c.date || "—"}</span>,
+    },
     {
       key: "what",
       header: "ร้านค้า / วัตถุประสงค์",
@@ -8291,8 +8352,24 @@ function ClaimsSection({ actingId, onOpen, onNew }: { actingId: number; onOpen: 
       ),
     },
     { key: "cat", header: "หมวด", width: "15%", cell: (c) => <span className="text-[12.5px]">{c.category || "—"}</span> },
-    { key: "total", header: "ยอดรวม (บาท)", align: "right", width: "12%", sort: (a, b) => a.totalSatang - b.totalSatang, cell: (c) => <span className="font-medium tabular-nums">{bahtOf(c.totalSatang)}</span> },
-    { key: "status", header: "สถานะ", width: "11%", cell: (c) => <Badge tone={STATUS_TONE[c.status]} dot>{c.status}</Badge> },
+    {
+      key: "total",
+      header: "ยอดรวม (บาท)",
+      align: "right",
+      width: "12%",
+      sort: (a, b) => a.totalSatang - b.totalSatang,
+      cell: (c) => <span className="font-medium tabular-nums">{bahtOf(c.totalSatang)}</span>,
+    },
+    {
+      key: "status",
+      header: "สถานะ",
+      width: "11%",
+      cell: (c) => (
+        <Badge tone={STATUS_TONE[c.status]} dot>
+          {c.status}
+        </Badge>
+      ),
+    },
   ];
 
   return (
@@ -8350,69 +8427,72 @@ function InboxSection({
         </div>
       }
     >
-      {rows.length === 0 ? (
-        <p className="py-8 text-center text-[13px] text-slate-400">ยังไม่มีใบเสร็จในช่องทางนี้</p>
-      ) : (
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-          {rows.map((r) => {
-            const used = claimsOnReceipt(r.no).find((c) => c.status !== "ร่าง");
-            const draft = draftOnReceipt(r.no);
-            return (
-              <li key={r.no} className="flex flex-wrap items-center gap-3 py-3">
-                <button onClick={() => onView(r)} title="ดูใบเสร็จ">
-                  <ReceiptThumb receipt={r} />
-                </button>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate text-[13.5px] font-medium text-slate-800 dark:text-slate-100">{r.reading?.merchant || r.file.name}</span>
-                    <Badge tone="idle">{r.channel}</Badge>
-                    <Badge tone={RECEIPT_TONE[r.status]} dot>
-                      {r.status}
-                    </Badge>
-                  </div>
-                  <div className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
-                    {r.no} · รับเมื่อ {r.receivedAt}
-                    {r.reading ? \` · ยอดตามใบเสร็จ \${bahtOf(r.reading.totalSatang)} บาท\` : " · ยังไม่ได้อ่าน"}
-                    {r.assignedBy ? \` · มอบหมายโดย \${r.assignedBy}\` : ""}
-                  </div>
-                  {(r.reading?.needsReview.length ?? 0) > 0 && (
-                    <div className="mt-1 flex items-center gap-1 text-[11.5px] text-amber-700 dark:text-amber-300">
-                      <TriangleAlert size={12} />
-                      ตรวจทาน: {r.reading!.needsReview.map((f) => REVIEW_LABEL[f] ?? f).join(", ")}
+      <div className="px-4 py-3">
+        {rows.length === 0 ? (
+          <p className="py-8 text-center text-[13px] text-slate-400">ยังไม่มีใบเสร็จในช่องทางนี้</p>
+        ) : (
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {rows.map((r) => {
+              const used = claimsOnReceipt(r.no).find((c) => c.status !== "ร่าง");
+              const draft = draftOnReceipt(r.no);
+              return (
+                <li key={r.no} className="flex flex-wrap items-center gap-3 py-3">
+                  <button onClick={() => onView(r)} title="ดูใบเสร็จ">
+                    <ReceiptThumb receipt={r} />
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-[13.5px] font-medium text-slate-800 dark:text-slate-100">{r.reading?.merchant || r.file.name}</span>
+                      <Badge tone="idle">{r.channel}</Badge>
+                      <Badge tone={RECEIPT_TONE[r.status]} dot>
+                        {r.status}
+                      </Badge>
                     </div>
+                    <div className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
+                      {r.no} · รับเมื่อ {r.receivedAt}
+                      {r.reading ? \` · ยอดตามใบเสร็จ \${bahtOf(r.reading.totalSatang)} บาท\` : " · ยังไม่ได้อ่าน"}
+                      {r.assignedBy ? \` · มอบหมายโดย \${r.assignedBy}\` : ""}
+                    </div>
+                    {(r.reading?.needsReview.length ?? 0) > 0 && (
+                      <div className="mt-1 flex items-center gap-1 text-[11.5px] text-amber-700 dark:text-amber-300">
+                        <TriangleAlert size={12} />
+                        ตรวจทาน: {r.reading!.needsReview.map((f) => REVIEW_LABEL[f] ?? f).join(", ")}
+                      </div>
+                    )}
+                  </div>
+                  {used ? (
+                    <Button variant="ghost" icon={<ReceiptText size={14} />} onClick={() => onOpenClaim(used)}>
+                      ดูใบเบิก {used.no}
+                    </Button>
+                  ) : (
+                    <Button variant={draft ? "secondary" : "primary"} icon={<PenLine size={14} />} onClick={() => onClaim(r)}>
+                      {draft ? \`เปิดฉบับร่าง \${draft.no}\` : "สร้างใบเบิก"}
+                    </Button>
                   )}
-                </div>
-                {used ? (
-                  <Button variant="ghost" icon={<ReceiptText size={14} />} onClick={() => onOpenClaim(used)}>
-                    ดูใบเบิก {used.no}
-                  </Button>
-                ) : (
-                  <Button variant={draft ? "secondary" : "primary"} icon={<PenLine size={14} />} onClick={() => onClaim(r)}>
-                    {draft ? \`เปิดฉบับร่าง \${draft.no}\` : "สร้างใบเบิก"}
-                  </Button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </Card>
   );
 }
 
 /* ---------------------------------------------------------------- reading */
 
-type Picked =
-  | { kind: "file"; file: File; url: string; fingerprint: string; preview: Receipt }
-  | { kind: "sample"; id: SampleId; preview: Receipt };
+type Picked = { kind: "file"; file: File; url: string; fingerprint: string; preview: Receipt } | { kind: "sample"; id: SampleId; preview: Receipt };
 
 type Failure = { reason: ReaderFailure | "NOT_CONNECTED"; message: string; retryAfter?: number };
 
-const NOT_CONNECTED =
-  "โปรเจกต์นี้ยังไม่ได้เชื่อม AI อ่านใบเสร็จ ระบบจริงอ่านผ่านบริการ AI Document ฝั่งเซิร์ฟเวอร์ ระหว่างนี้ลองไฟล์ตัวอย่าง หรือกรอกรายละเอียดเองได้";
+const NOT_CONNECTED = "โปรเจกต์นี้ยังไม่ได้เชื่อม AI อ่านใบเสร็จ ระบบจริงอ่านผ่านบริการ AI Document ฝั่งเซิร์ฟเวอร์ ระหว่างนี้ลองไฟล์ตัวอย่าง หรือกรอกรายละเอียดเองได้";
 
 const waitText = (seconds?: number) =>
-  seconds === undefined ? "" : seconds >= 3600 ? \` (ลองใหม่ได้ในอีกประมาณ \${Math.ceil(seconds / 3600)} ชั่วโมง)\` : \` (ลองใหม่ได้ในอีกประมาณ \${Math.max(1, Math.ceil(seconds / 60))} นาที)\`;
+  seconds === undefined
+    ? ""
+    : seconds >= 3600
+      ? \` (ลองใหม่ได้ในอีกประมาณ \${Math.ceil(seconds / 3600)} ชั่วโมง)\`
+      : \` (ลองใหม่ได้ในอีกประมาณ \${Math.max(1, Math.ceil(seconds / 60))} นาที)\`;
 
 const RETRYABLE: Failure["reason"][] = ["TIMEOUT", "FAILED", "RATE"];
 
@@ -8460,7 +8540,16 @@ function ReadSection({ actingId, readReceipt, onClaim }: { actingId: number; rea
     setPicked({
       kind: "sample",
       id,
-      preview: { no: "ตัวอย่าง", file: { ...s.file }, fingerprint: s.fingerprint, channel: "อัปโหลด", ownerId: actingId, status: "รอสร้างใบเบิก", receivedAt: TODAY, reading: s.reading },
+      preview: {
+        no: "ตัวอย่าง",
+        file: { ...s.file },
+        fingerprint: s.fingerprint,
+        channel: "อัปโหลด",
+        ownerId: actingId,
+        status: "รอสร้างใบเบิก",
+        receivedAt: TODAY,
+        reading: s.reading,
+      },
     });
   };
 
@@ -8503,102 +8592,109 @@ function ReadSection({ actingId, readReceipt, onClaim }: { actingId: number; rea
   return (
     <div className="grid gap-3 xl:grid-cols-2">
       <Card title="เลือกใบเสร็จ" subtitle="ไฟล์ PDF, JPG หรือ PNG ไม่เกิน 10 MB หรือลองใบเสร็จตัวอย่าง">
-        <div className="space-y-3">
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragging(false);
-              void pickFile(e.dataTransfer.files[0]);
-            }}
-            onClick={() => input.current?.click()}
-            className={
-              "flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed px-4 py-7 text-center transition " +
-              (dragging
-                ? "border-violet-400 bg-violet-50 dark:bg-violet-500/10"
-                : "border-slate-200 hover:border-violet-300 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/40")
-            }
-          >
-            <FileUp size={22} className="text-violet-500" />
-            <div className="text-[13.5px] font-medium text-slate-700 dark:text-slate-200">คลิกเลือกไฟล์จากเครื่อง หรือลากไฟล์มาวางที่นี่</div>
-            <div className="text-[12px] text-slate-500">PDF, JPG, JPEG, PNG · ไม่เกิน 10 MB</div>
-            <input
-              ref={input}
-              type="file"
-              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-              className="hidden"
-              onChange={(e) => {
-                void pickFile(e.target.files?.[0]);
-                e.target.value = "";
+        <div className="px-4 py-3">
+          <div className="space-y-3">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
               }}
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-slate-500">
-            หรือใบเสร็จตัวอย่าง:
-            {(Object.keys(SAMPLES) as SampleId[]).map((id) => (
-              <Button key={id} variant="secondary" onClick={() => pickSample(id)}>
-                {SAMPLES[id].title}
-              </Button>
-            ))}
-          </div>
-          {problem && <Note tone="bad">{problem}</Note>}
-          {picked && (
-            <>
-              <div className="h-[460px]">
-                <ReceiptView key={picked.preview.file.name + picked.preview.fingerprint} receipt={picked.preview} />
-              </div>
-              <div className="text-[12px] text-slate-500 dark:text-slate-400">
-                {picked.preview.file.name} · {fileSizeText(picked.preview.file.size)} · {picked.kind === "file" ? "ไฟล์จากในเครื่อง" : "ใบเสร็จตัวอย่าง"}
-              </div>
-              {twin && (
-                <Note tone="warn">
-                  ใบเสร็จนี้เคยเบิกแล้วในใบเบิก <strong>{twin.no}</strong> ({twin.status}) — ส่งเบิกซ้ำไม่ได้
-                </Note>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <Button variant="primary" icon={busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />} onClick={() => void read()} disabled={busy}>
-                  {busy ? "กำลังอ่าน… อาจใช้เวลาถึง 2 นาที" : picked.kind === "sample" ? "อ่านใบเสร็จตัวอย่าง" : "อ่านด้วย AI"}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                void pickFile(e.dataTransfer.files[0]);
+              }}
+              onClick={() => input.current?.click()}
+              className={
+                "flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed px-4 py-7 text-center transition " +
+                (dragging
+                  ? "border-violet-400 bg-violet-50 dark:bg-violet-500/10"
+                  : "border-slate-200 hover:border-violet-300 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/40")
+              }
+            >
+              <FileUp size={22} className="text-violet-500" />
+              <div className="text-[13.5px] font-medium text-slate-700 dark:text-slate-200">คลิกเลือกไฟล์จากเครื่อง หรือลากไฟล์มาวางที่นี่</div>
+              <div className="text-[12px] text-slate-500">PDF, JPG, JPEG, PNG · ไม่เกิน 10 MB</div>
+              <input
+                ref={input}
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                className="hidden"
+                onChange={(e) => {
+                  void pickFile(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-slate-500">
+              หรือใบเสร็จตัวอย่าง:
+              {(Object.keys(SAMPLES) as SampleId[]).map((id) => (
+                <Button key={id} variant="secondary" onClick={() => pickSample(id)}>
+                  {SAMPLES[id].title}
                 </Button>
-                {picked.kind === "file" && (
-                  <Button variant="secondary" icon={<PenLine size={15} />} onClick={() => makeClaim(false)} disabled={busy}>
-                    กรอกเอง
-                  </Button>
+              ))}
+            </div>
+            {problem && <Note tone="bad">{problem}</Note>}
+            {picked && (
+              <>
+                <div className="h-[460px]">
+                  <ReceiptView key={picked.preview.file.name + picked.preview.fingerprint} receipt={picked.preview} />
+                </div>
+                <div className="text-[12px] text-slate-500 dark:text-slate-400">
+                  {picked.preview.file.name} · {fileSizeText(picked.preview.file.size)} · {picked.kind === "file" ? "ไฟล์จากในเครื่อง" : "ใบเสร็จตัวอย่าง"}
+                </div>
+                {twin && (
+                  <Note tone="warn">
+                    ใบเสร็จนี้เคยเบิกแล้วในใบเบิก <strong>{twin.no}</strong> ({twin.status}) — ส่งเบิกซ้ำไม่ได้
+                  </Note>
                 )}
-              </div>
-            </>
-          )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="primary"
+                    icon={busy ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+                    onClick={() => void read()}
+                    disabled={busy}
+                  >
+                    {busy ? "กำลังอ่าน… อาจใช้เวลาถึง 2 นาที" : picked.kind === "sample" ? "อ่านใบเสร็จตัวอย่าง" : "อ่านด้วย AI"}
+                  </Button>
+                  {picked.kind === "file" && (
+                    <Button variant="secondary" icon={<PenLine size={15} />} onClick={() => makeClaim(false)} disabled={busy}>
+                      กรอกเอง
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </Card>
 
       <Card title="ผลการอ่าน" subtitle={readReceipt ? "อ่านด้วยบริการ AI Document ผ่านเซิร์ฟเวอร์ กุญแจไม่ออกมาที่เบราว์เซอร์" : "ในโปรเจกต์นี้ใช้ผลอ่านตัวอย่างและการกรอกเอง"}>
-        {failure && (
-          <div className="space-y-2">
-            <Note tone={failure.reason === "SIGN_IN" || failure.reason === "NOT_CONNECTED" ? "info" : "bad"}>
-              {failure.message}
-              {waitText(failure.retryAfter)}
-            </Note>
-            <div className="flex flex-wrap gap-2">
-              {RETRYABLE.includes(failure.reason) && (
-                <Button variant="secondary" icon={<RefreshCw size={15} />} onClick={() => void read()} disabled={busy}>
-                  ลองอีกครั้ง
-                </Button>
-              )}
-              {picked?.kind === "file" && (
-                <Button variant="secondary" icon={<PenLine size={15} />} onClick={() => makeClaim(false)}>
-                  กรอกเอง
-                </Button>
-              )}
+        <div className="px-4 py-3">
+          {failure && (
+            <div className="space-y-2">
+              <Note tone={failure.reason === "SIGN_IN" || failure.reason === "NOT_CONNECTED" ? "info" : "bad"}>
+                {failure.message}
+                {waitText(failure.retryAfter)}
+              </Note>
+              <div className="flex flex-wrap gap-2">
+                {RETRYABLE.includes(failure.reason) && (
+                  <Button variant="secondary" icon={<RefreshCw size={15} />} onClick={() => void read()} disabled={busy}>
+                    ลองอีกครั้ง
+                  </Button>
+                )}
+                {picked?.kind === "file" && (
+                  <Button variant="secondary" icon={<PenLine size={15} />} onClick={() => makeClaim(false)}>
+                    กรอกเอง
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
-        )}
-        {!failure && !result && (
-          <p className="py-10 text-center text-[13px] text-slate-400">เลือกใบเสร็จแล้วกดอ่าน ผลจะแสดงที่นี่</p>
-        )}
-        {result && <ReadingResult reading={result} onClaim={() => makeClaim(true)} />}
+          )}
+          {!failure && !result && <p className="py-10 text-center text-[13px] text-slate-400">เลือกใบเสร็จแล้วกดอ่าน ผลจะแสดงที่นี่</p>}
+          {result && <ReadingResult reading={result} onClaim={() => makeClaim(true)} />}
+        </div>
       </Card>
     </div>
   );
@@ -8618,7 +8714,13 @@ function ReadingResult({ reading, onClaim }: { reading: Reading; onClaim: () => 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        {reading.origin === "AI" ? <Badge tone="accent" icon={<Sparkles size={12} />}>อ่านด้วย AI</Badge> : <Badge tone="idle">ผลอ่านตัวอย่าง</Badge>}
+        {reading.origin === "AI" ? (
+          <Badge tone="accent" icon={<Sparkles size={12} />}>
+            อ่านด้วย AI
+          </Badge>
+        ) : (
+          <Badge tone="idle">ผลอ่านตัวอย่าง</Badge>
+        )}
         {reading.requestId && <span className="text-[11.5px] text-slate-500">รหัสคำขอ {reading.requestId}</span>}
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -8684,7 +8786,9 @@ function ReadingResult({ reading, onClaim }: { reading: Reading; onClaim: () => 
         )}
       </div>
       {raw && reading.raw !== undefined && (
-        <pre className="max-h-72 overflow-auto rounded-xl bg-slate-900 p-3 text-[11.5px] leading-relaxed text-slate-100">{JSON.stringify(reading.raw, null, 2)}</pre>
+        <pre className="max-h-72 overflow-auto rounded-xl bg-slate-900 p-3 text-[11.5px] leading-relaxed text-slate-100">
+          {JSON.stringify(reading.raw, null, 2)}
+        </pre>
       )}
     </div>
   );
@@ -8841,7 +8945,14 @@ export default function ExaScreen({ section, onOpenSection }: { section?: string
   const doors = (
     <div hidden data-fitt-index>
       <button data-fitt-screen="ภาพรวมการอนุมัติค่าใช้จ่าย" />
-      <button data-fitt-screen="ตรวจใบเบิกคู่ใบเสร็จ" data-fitt-modal onClick={() => { const c = queue()[0]; if (c) review(c); }} />
+      <button
+        data-fitt-screen="ตรวจใบเบิกคู่ใบเสร็จ"
+        data-fitt-modal
+        onClick={() => {
+          const c = queue()[0];
+          if (c) review(c);
+        }}
+      />
       <button data-fitt-screen="ยืนยันอนุมัติ" data-fitt-modal onClick={() => setConfirming(queue()[0] ?? null)} />
       <button data-fitt-screen="มอบหมายใบเสร็จ" data-fitt-modal onClick={() => setAssigning(unassigned()[0] ?? null)} />
     </div>
@@ -8892,11 +9003,7 @@ function exportApproved() {
     (c.totalSatang / 100).toFixed(2),
     c.approvedAt ?? "",
   ]);
-  downloadCsv(
-    \`ค่าใช้จ่ายที่อนุมัติ-\${TODAY}.csv\`,
-    ["เลขที่", "ผู้ขอเบิก", "แผนก", "วันที่ตามใบเสร็จ", "ร้านค้า", "หมวด", "วัตถุประสงค์", "ยอดเงิน (บาท)", "อนุมัติเมื่อ"],
-    rows
-  );
+  downloadCsv(\`ค่าใช้จ่ายที่อนุมัติ-\${TODAY}.csv\`, ["เลขที่", "ผู้ขอเบิก", "แผนก", "วันที่ตามใบเสร็จ", "ร้านค้า", "หมวด", "วัตถุประสงค์", "ยอดเงิน (บาท)", "อนุมัติเมื่อ"], rows);
   notify(\`ส่งออกใบเบิกที่อนุมัติแล้ว \${rows.length} ใบ\`);
 }
 
@@ -8936,7 +9043,13 @@ function Overview({
           icon={<Wallet size={15} />}
           cells={[
             { icon: <Clock size={15} />, label: "รออนุมัติ", value: q.length, sub: \`\${bahtOf(q.reduce((n, c) => n + c.totalSatang, 0))} บาท\`, tone: "info" },
-            { icon: <Hourglass size={15} />, label: "รอนานที่สุด", value: oldest ? \`\${waitingDays(oldest)} วัน\` : "—", sub: oldest ? oldest.no : "ไม่มีใบค้าง", tone: oldest && waitingDays(oldest) > 3 ? "warn" : undefined },
+            {
+              icon: <Hourglass size={15} />,
+              label: "รอนานที่สุด",
+              value: oldest ? \`\${waitingDays(oldest)} วัน\` : "—",
+              sub: oldest ? oldest.no : "ไม่มีใบค้าง",
+              tone: oldest && waitingDays(oldest) > 3 ? "warn" : undefined,
+            },
             { icon: <Mail size={15} />, label: "ใบเสร็จรอมอบหมาย", value: parked.length, sub: "จากอีเมลที่ไม่รู้จักผู้ส่ง", tone: parked.length ? "warn" : undefined },
             {
               icon: <CircleCheck size={15} />,
@@ -8961,59 +9074,68 @@ function Overview({
             )
           }
         >
-          {q.length === 0 ? (
-            <p className="py-6 text-center text-[13px] text-slate-400">ไม่มีใบเบิกรออนุมัติ</p>
-          ) : (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-              {q.slice(0, 5).map((c) => (
-                <li key={c.no}>
-                  <button onClick={() => onReview(c)} className="flex w-full items-center gap-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[13.5px] font-medium text-slate-800 dark:text-slate-100">
-                        {c.no} · {employeeOf(c.employeeId).name}
-                      </div>
-                      <div className="truncate text-[12px] text-slate-500">
-                        {c.category} · {c.merchant} · รอ {waitingDays(c)} วัน
-                      </div>
-                    </div>
-                    <span className="text-[13px] font-semibold tabular-nums">{bahtOf(c.totalSatang)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-        <div className="space-y-3">
-          <Card title="อนุมัติแล้วตามหมวด">
-            {byCategory.length === 0 ? (
-              <p className="py-4 text-center text-[13px] text-slate-400">ยังไม่มีใบที่อนุมัติ</p>
+          <div className="px-4 py-3">
+            {q.length === 0 ? (
+              <p className="py-6 text-center text-[13px] text-slate-400">ไม่มีใบเบิกรออนุมัติ</p>
             ) : (
-              <Donut
-                segments={byCategory.map((s) => ({ label: s.key, value: s.totalSatang / 100, swatch: swatchFor(s.key, CATEGORIES) }))}
-                center={<span className="text-[12px] text-slate-500">บาท</span>}
-                format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
-              />
-            )}
-          </Card>
-          <Card title="ใบเสร็จรอมอบหมาย">
-            {parked.length === 0 ? (
-              <p className="py-4 text-center text-[13px] text-slate-400">ไม่มีใบเสร็จรอมอบหมาย</p>
-            ) : (
-              <ul className="space-y-2">
-                {parked.slice(0, 3).map((r) => (
-                  <li key={r.no} className="flex items-center gap-3">
-                    <ReceiptThumb receipt={r} />
-                    <div className="min-w-0 flex-1 text-[12.5px]">
-                      <div className="truncate text-slate-800 dark:text-slate-100">{r.senderEmail}</div>
-                      <div className="text-slate-500">{r.reading ? \`\${bahtOf(r.reading.totalSatang)} บาท\` : r.file.name}</div>
-                    </div>
-                    <Button variant="secondary" onClick={() => onAssign(r)}>
-                      มอบหมาย
-                    </Button>
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {q.slice(0, 5).map((c) => (
+                  <li key={c.no}>
+                    <button
+                      onClick={() => onReview(c)}
+                      className="flex w-full items-center gap-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13.5px] font-medium text-slate-800 dark:text-slate-100">
+                          {c.no} · {employeeOf(c.employeeId).name}
+                        </div>
+                        <div className="truncate text-[12px] text-slate-500">
+                          {c.category} · {c.merchant} · รอ {waitingDays(c)} วัน
+                        </div>
+                      </div>
+                      <span className="text-[13px] font-semibold tabular-nums">{bahtOf(c.totalSatang)}</span>
+                    </button>
                   </li>
                 ))}
               </ul>
             )}
+          </div>
+        </Card>
+        <div className="space-y-3">
+          <Card title="อนุมัติแล้วตามหมวด">
+            <div className="px-4 py-3">
+              {byCategory.length === 0 ? (
+                <p className="py-4 text-center text-[13px] text-slate-400">ยังไม่มีใบที่อนุมัติ</p>
+              ) : (
+                <Donut
+                  segments={byCategory.map((s) => ({ label: s.key, value: s.totalSatang / 100, swatch: swatchFor(s.key, CATEGORIES) }))}
+                  center={<span className="text-[12px] text-slate-500">บาท</span>}
+                  format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+                />
+              )}
+            </div>
+          </Card>
+          <Card title="ใบเสร็จรอมอบหมาย">
+            <div className="px-4 py-3">
+              {parked.length === 0 ? (
+                <p className="py-4 text-center text-[13px] text-slate-400">ไม่มีใบเสร็จรอมอบหมาย</p>
+              ) : (
+                <ul className="space-y-2">
+                  {parked.slice(0, 3).map((r) => (
+                    <li key={r.no} className="flex items-center gap-3">
+                      <ReceiptThumb receipt={r} />
+                      <div className="min-w-0 flex-1 text-[12.5px]">
+                        <div className="truncate text-slate-800 dark:text-slate-100">{r.senderEmail}</div>
+                        <div className="text-slate-500">{r.reading ? \`\${bahtOf(r.reading.totalSatang)} บาท\` : r.file.name}</div>
+                      </div>
+                      <Button variant="secondary" onClick={() => onAssign(r)}>
+                        มอบหมาย
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </Card>
         </div>
       </div>
@@ -9038,7 +9160,13 @@ function QueueSection({ onReview }: { onReview: (c: Claim) => void }) {
         </div>
       ),
     },
-    { key: "sent", header: "ส่งเมื่อ", width: "14%", sort: (a, b) => (a.submittedAt ?? "").localeCompare(b.submittedAt ?? ""), cell: (c) => <span className="tabular-nums">{c.submittedAt}</span> },
+    {
+      key: "sent",
+      header: "ส่งเมื่อ",
+      width: "14%",
+      sort: (a, b) => (a.submittedAt ?? "").localeCompare(b.submittedAt ?? ""),
+      cell: (c) => <span className="tabular-nums">{c.submittedAt}</span>,
+    },
     {
       key: "what",
       header: "ร้านค้า / วัตถุประสงค์",
@@ -9051,7 +9179,14 @@ function QueueSection({ onReview }: { onReview: (c: Claim) => void }) {
     },
     { key: "cat", header: "หมวด", width: "14%", cell: (c) => <span className="text-[12.5px]">{c.category}</span> },
     { key: "items", header: "รายการ", align: "right", width: "7%", cell: (c) => <span className="tabular-nums">{c.items.length}</span> },
-    { key: "total", header: "ยอดรวม (บาท)", align: "right", width: "12%", sort: (a, b) => a.totalSatang - b.totalSatang, cell: (c) => <span className="font-medium tabular-nums">{bahtOf(c.totalSatang)}</span> },
+    {
+      key: "total",
+      header: "ยอดรวม (บาท)",
+      align: "right",
+      width: "12%",
+      sort: (a, b) => a.totalSatang - b.totalSatang,
+      cell: (c) => <span className="font-medium tabular-nums">{bahtOf(c.totalSatang)}</span>,
+    },
     {
       key: "wait",
       header: "รอมาแล้ว",
@@ -9082,32 +9217,34 @@ function UnassignedSection({ onAssign }: { onAssign: (r: Receipt) => void }) {
   const rows = unassigned();
   return (
     <Card title="ใบเสร็จจากอีเมลที่ระบบไม่รู้จักผู้ส่ง" subtitle="ระบุพนักงานเจ้าของ แล้วใบเสร็จจะไปอยู่ในกล่องรับใบเสร็จของคนนั้นทันที">
-      {rows.length === 0 ? (
-        <p className="py-8 text-center text-[13px] text-slate-400">ไม่มีใบเสร็จรอมอบหมาย</p>
-      ) : (
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-          {rows.map((r) => (
-            <li key={r.no} className="flex flex-wrap items-center gap-3 py-3">
-              <ReceiptThumb receipt={r} />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[13.5px] font-medium text-slate-800 dark:text-slate-100">{r.senderEmail}</span>
-                  <Badge tone="warn" dot>
-                    รอมอบหมาย
-                  </Badge>
+      <div className="px-4 py-3">
+        {rows.length === 0 ? (
+          <p className="py-8 text-center text-[13px] text-slate-400">ไม่มีใบเสร็จรอมอบหมาย</p>
+        ) : (
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {rows.map((r) => (
+              <li key={r.no} className="flex flex-wrap items-center gap-3 py-3">
+                <ReceiptThumb receipt={r} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13.5px] font-medium text-slate-800 dark:text-slate-100">{r.senderEmail}</span>
+                    <Badge tone="warn" dot>
+                      รอมอบหมาย
+                    </Badge>
+                  </div>
+                  <div className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
+                    {r.no} · {r.file.name} · รับเมื่อ {r.receivedAt}
+                    {r.reading ? \` · \${r.reading.merchant || "อ่านชื่อร้านไม่ได้"} · \${bahtOf(r.reading.totalSatang)} บาท\` : ""}
+                  </div>
                 </div>
-                <div className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
-                  {r.no} · {r.file.name} · รับเมื่อ {r.receivedAt}
-                  {r.reading ? \` · \${r.reading.merchant || "อ่านชื่อร้านไม่ได้"} · \${bahtOf(r.reading.totalSatang)} บาท\` : ""}
-                </div>
-              </div>
-              <Button variant="primary" icon={<UserCheck size={14} />} onClick={() => onAssign(r)}>
-                มอบหมายให้พนักงาน
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+                <Button variant="primary" icon={<UserCheck size={14} />} onClick={() => onAssign(r)}>
+                  มอบหมายให้พนักงาน
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </Card>
   );
 }
@@ -9141,7 +9278,9 @@ function AssignForm({ receipt, approverName, onClose }: { receipt: Receipt; appr
               ))}
             </select>
           </label>
-          <Note tone="info">ใบเสร็จจะไปอยู่ในกล่องรับใบเสร็จของ{employeeOf(to).name} พร้อมบันทึกว่า{approverName}เป็นผู้มอบหมาย</Note>
+          <Note tone="info">
+            ใบเสร็จจะไปอยู่ในกล่องรับใบเสร็จของ{employeeOf(to).name} พร้อมบันทึกว่า{approverName}เป็นผู้มอบหมาย
+          </Note>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={onClose}>
               ยกเลิก
@@ -9162,7 +9301,7 @@ function AuditSection() {
   const [action, setAction] = useState("ทั้งหมด");
   const [q, setQ] = useState("");
   const rows = auditRows({ action: action === "ทั้งหมด" ? undefined : (action as AuditAction) }).filter(
-    (a) => !q.trim() || a.claimNo.toLowerCase().includes(q.trim().toLowerCase()) || a.actor.includes(q.trim())
+    (a) => !q.trim() || a.claimNo.toLowerCase().includes(q.trim().toLowerCase()) || a.actor.includes(q.trim()),
   );
   const columns: Column<AuditEntry>[] = [
     { key: "at", header: "เวลา", width: "16%", cell: (a) => <span className="tabular-nums">{a.at}</span> },
@@ -9200,43 +9339,48 @@ function SummarySection() {
   return (
     <div className="grid gap-3 xl:grid-cols-3">
       <Card title="ตามหมวดค่าใช้จ่าย" subtitle="เฉพาะใบที่อนุมัติแล้ว">
-        <Donut
-          segments={byCategory.map((s) => ({ label: s.key, value: s.totalSatang / 100, swatch: swatchFor(s.key, CATEGORIES) }))}
-          center={<span className="text-[12px] text-slate-500">บาท</span>}
-          format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
-        />
+        <div className="px-4 py-3">
+          <Donut
+            segments={byCategory.map((s) => ({ label: s.key, value: s.totalSatang / 100, swatch: swatchFor(s.key, CATEGORIES) }))}
+            center={<span className="text-[12px] text-slate-500">บาท</span>}
+            format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+          />
+        </div>
       </Card>
       <Card title="ตามแผนกของผู้ขอเบิก" subtitle="แผนกจากทะเบียนพนักงาน">
-        <ul className="space-y-2.5">
-          {byDepartment.map((d) => (
-            <li key={d.key}>
-              <div className="flex justify-between text-[12.5px]">
-                <span className="text-slate-700 dark:text-slate-200">
-                  {d.key} <span className="text-slate-400">· {d.count} ใบ</span>
-                </span>
-                <span className="font-medium tabular-nums">{bahtOf(d.totalSatang)}</span>
-              </div>
-              <div className="mt-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800">
-                <div className="h-1.5 rounded-full bg-violet-500" style={{ width: \`\${(d.totalSatang / max) * 100}%\` }} />
-              </div>
-            </li>
-          ))}
-        </ul>
+        <div className="px-4 py-3">
+          <ul className="space-y-2.5">
+            {byDepartment.map((d) => (
+              <li key={d.key}>
+                <div className="flex justify-between text-[12.5px]">
+                  <span className="text-slate-700 dark:text-slate-200">
+                    {d.key} <span className="text-slate-400">· {d.count} ใบ</span>
+                  </span>
+                  <span className="font-medium tabular-nums">{bahtOf(d.totalSatang)}</span>
+                </div>
+                <div className="mt-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800">
+                  <div className="h-1.5 rounded-full bg-violet-500" style={{ width: \`\${(d.totalSatang / max) * 100}%\` }} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
       </Card>
       <Card title="ตามเดือนบนใบเสร็จ">
-        <ColumnChart
-          data={byMonth.map((m) => ({ label: monthLabel(m.key), value: m.totalSatang / 100, tone: m.key === thisMonth ? "accent" : "idle" }))}
-          format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
-        />
-        <div className="mt-2 flex items-center gap-1.5 text-[12px] text-slate-500">
-          <Inbox size={13} />
-          รวมที่อนุมัติแล้ว {bahtOf(byMonth.reduce((n, m) => n + m.totalSatang, 0))} บาท
+        <div className="px-4 py-3">
+          <ColumnChart
+            data={byMonth.map((m) => ({ label: monthLabel(m.key), value: m.totalSatang / 100, tone: m.key === thisMonth ? "accent" : "idle" }))}
+            format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+          />
+          <div className="mt-2 flex items-center gap-1.5 text-[12px] text-slate-500">
+            <Inbox size={13} />
+            รวมที่อนุมัติแล้ว {bahtOf(byMonth.reduce((n, m) => n + m.totalSatang, 0))} บาท
+          </div>
         </div>
       </Card>
     </div>
   );
 }
-
 `,
 
   "fi/data.ts": `import { VENDORS, INVOICES as PURCHASE_INVOICES, TODAY, vendor } from "../mm/data";

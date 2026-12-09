@@ -320,11 +320,12 @@ export function ClaimForm({
             <div>
               <div className="mb-2 text-[13px] font-semibold text-slate-800 dark:text-slate-100">ประวัติการทำรายการ</div>
               <Timeline
-                groups={[
-                  {
-                    heading: claim?.no ?? "",
-                    items: trail.map((a) => ({
-                      time: a.at,
+                groups={[...new Set(trail.map((a) => a.at.slice(0, 10)))].map((day) => ({
+                  heading: day,
+                  items: trail
+                    .filter((a) => a.at.startsWith(day))
+                    .map((a) => ({
+                      time: a.at.slice(11) || "—",
                       avatar: a.action === "อนุมัติ" ? <CircleCheck size={16} className="text-emerald-500" /> : undefined,
                       body: (
                         <span>
@@ -333,8 +334,7 @@ export function ClaimForm({
                       ),
                       detail: a.note,
                     })),
-                  },
-                ]}
+                }))}
               />
             </div>
           )}

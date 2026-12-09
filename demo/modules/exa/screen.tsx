@@ -93,7 +93,14 @@ export default function ExaScreen({ section, onOpenSection }: { section?: string
   const doors = (
     <div hidden data-fitt-index>
       <button data-fitt-screen="ภาพรวมการอนุมัติค่าใช้จ่าย" />
-      <button data-fitt-screen="ตรวจใบเบิกคู่ใบเสร็จ" data-fitt-modal onClick={() => { const c = queue()[0]; if (c) review(c); }} />
+      <button
+        data-fitt-screen="ตรวจใบเบิกคู่ใบเสร็จ"
+        data-fitt-modal
+        onClick={() => {
+          const c = queue()[0];
+          if (c) review(c);
+        }}
+      />
       <button data-fitt-screen="ยืนยันอนุมัติ" data-fitt-modal onClick={() => setConfirming(queue()[0] ?? null)} />
       <button data-fitt-screen="มอบหมายใบเสร็จ" data-fitt-modal onClick={() => setAssigning(unassigned()[0] ?? null)} />
     </div>
@@ -144,11 +151,7 @@ function exportApproved() {
     (c.totalSatang / 100).toFixed(2),
     c.approvedAt ?? "",
   ]);
-  downloadCsv(
-    `ค่าใช้จ่ายที่อนุมัติ-${TODAY}.csv`,
-    ["เลขที่", "ผู้ขอเบิก", "แผนก", "วันที่ตามใบเสร็จ", "ร้านค้า", "หมวด", "วัตถุประสงค์", "ยอดเงิน (บาท)", "อนุมัติเมื่อ"],
-    rows
-  );
+  downloadCsv(`ค่าใช้จ่ายที่อนุมัติ-${TODAY}.csv`, ["เลขที่", "ผู้ขอเบิก", "แผนก", "วันที่ตามใบเสร็จ", "ร้านค้า", "หมวด", "วัตถุประสงค์", "ยอดเงิน (บาท)", "อนุมัติเมื่อ"], rows);
   notify(`ส่งออกใบเบิกที่อนุมัติแล้ว ${rows.length} ใบ`);
 }
 
@@ -188,7 +191,13 @@ function Overview({
           icon={<Wallet size={15} />}
           cells={[
             { icon: <Clock size={15} />, label: "รออนุมัติ", value: q.length, sub: `${bahtOf(q.reduce((n, c) => n + c.totalSatang, 0))} บาท`, tone: "info" },
-            { icon: <Hourglass size={15} />, label: "รอนานที่สุด", value: oldest ? `${waitingDays(oldest)} วัน` : "—", sub: oldest ? oldest.no : "ไม่มีใบค้าง", tone: oldest && waitingDays(oldest) > 3 ? "warn" : undefined },
+            {
+              icon: <Hourglass size={15} />,
+              label: "รอนานที่สุด",
+              value: oldest ? `${waitingDays(oldest)} วัน` : "—",
+              sub: oldest ? oldest.no : "ไม่มีใบค้าง",
+              tone: oldest && waitingDays(oldest) > 3 ? "warn" : undefined,
+            },
             { icon: <Mail size={15} />, label: "ใบเสร็จรอมอบหมาย", value: parked.length, sub: "จากอีเมลที่ไม่รู้จักผู้ส่ง", tone: parked.length ? "warn" : undefined },
             {
               icon: <CircleCheck size={15} />,
@@ -213,59 +222,68 @@ function Overview({
             )
           }
         >
-          {q.length === 0 ? (
-            <p className="py-6 text-center text-[13px] text-slate-400">ไม่มีใบเบิกรออนุมัติ</p>
-          ) : (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-              {q.slice(0, 5).map((c) => (
-                <li key={c.no}>
-                  <button onClick={() => onReview(c)} className="flex w-full items-center gap-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[13.5px] font-medium text-slate-800 dark:text-slate-100">
-                        {c.no} · {employeeOf(c.employeeId).name}
-                      </div>
-                      <div className="truncate text-[12px] text-slate-500">
-                        {c.category} · {c.merchant} · รอ {waitingDays(c)} วัน
-                      </div>
-                    </div>
-                    <span className="text-[13px] font-semibold tabular-nums">{bahtOf(c.totalSatang)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-        <div className="space-y-3">
-          <Card title="อนุมัติแล้วตามหมวด">
-            {byCategory.length === 0 ? (
-              <p className="py-4 text-center text-[13px] text-slate-400">ยังไม่มีใบที่อนุมัติ</p>
+          <div className="px-4 py-3">
+            {q.length === 0 ? (
+              <p className="py-6 text-center text-[13px] text-slate-400">ไม่มีใบเบิกรออนุมัติ</p>
             ) : (
-              <Donut
-                segments={byCategory.map((s) => ({ label: s.key, value: s.totalSatang / 100, swatch: swatchFor(s.key, CATEGORIES) }))}
-                center={<span className="text-[12px] text-slate-500">บาท</span>}
-                format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
-              />
-            )}
-          </Card>
-          <Card title="ใบเสร็จรอมอบหมาย">
-            {parked.length === 0 ? (
-              <p className="py-4 text-center text-[13px] text-slate-400">ไม่มีใบเสร็จรอมอบหมาย</p>
-            ) : (
-              <ul className="space-y-2">
-                {parked.slice(0, 3).map((r) => (
-                  <li key={r.no} className="flex items-center gap-3">
-                    <ReceiptThumb receipt={r} />
-                    <div className="min-w-0 flex-1 text-[12.5px]">
-                      <div className="truncate text-slate-800 dark:text-slate-100">{r.senderEmail}</div>
-                      <div className="text-slate-500">{r.reading ? `${bahtOf(r.reading.totalSatang)} บาท` : r.file.name}</div>
-                    </div>
-                    <Button variant="secondary" onClick={() => onAssign(r)}>
-                      มอบหมาย
-                    </Button>
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {q.slice(0, 5).map((c) => (
+                  <li key={c.no}>
+                    <button
+                      onClick={() => onReview(c)}
+                      className="flex w-full items-center gap-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13.5px] font-medium text-slate-800 dark:text-slate-100">
+                          {c.no} · {employeeOf(c.employeeId).name}
+                        </div>
+                        <div className="truncate text-[12px] text-slate-500">
+                          {c.category} · {c.merchant} · รอ {waitingDays(c)} วัน
+                        </div>
+                      </div>
+                      <span className="text-[13px] font-semibold tabular-nums">{bahtOf(c.totalSatang)}</span>
+                    </button>
                   </li>
                 ))}
               </ul>
             )}
+          </div>
+        </Card>
+        <div className="space-y-3">
+          <Card title="อนุมัติแล้วตามหมวด">
+            <div className="px-4 py-3">
+              {byCategory.length === 0 ? (
+                <p className="py-4 text-center text-[13px] text-slate-400">ยังไม่มีใบที่อนุมัติ</p>
+              ) : (
+                <Donut
+                  segments={byCategory.map((s) => ({ label: s.key, value: s.totalSatang / 100, swatch: swatchFor(s.key, CATEGORIES) }))}
+                  center={<span className="text-[12px] text-slate-500">บาท</span>}
+                  format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+                />
+              )}
+            </div>
+          </Card>
+          <Card title="ใบเสร็จรอมอบหมาย">
+            <div className="px-4 py-3">
+              {parked.length === 0 ? (
+                <p className="py-4 text-center text-[13px] text-slate-400">ไม่มีใบเสร็จรอมอบหมาย</p>
+              ) : (
+                <ul className="space-y-2">
+                  {parked.slice(0, 3).map((r) => (
+                    <li key={r.no} className="flex items-center gap-3">
+                      <ReceiptThumb receipt={r} />
+                      <div className="min-w-0 flex-1 text-[12.5px]">
+                        <div className="truncate text-slate-800 dark:text-slate-100">{r.senderEmail}</div>
+                        <div className="text-slate-500">{r.reading ? `${bahtOf(r.reading.totalSatang)} บาท` : r.file.name}</div>
+                      </div>
+                      <Button variant="secondary" onClick={() => onAssign(r)}>
+                        มอบหมาย
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </Card>
         </div>
       </div>
@@ -290,7 +308,13 @@ function QueueSection({ onReview }: { onReview: (c: Claim) => void }) {
         </div>
       ),
     },
-    { key: "sent", header: "ส่งเมื่อ", width: "14%", sort: (a, b) => (a.submittedAt ?? "").localeCompare(b.submittedAt ?? ""), cell: (c) => <span className="tabular-nums">{c.submittedAt}</span> },
+    {
+      key: "sent",
+      header: "ส่งเมื่อ",
+      width: "14%",
+      sort: (a, b) => (a.submittedAt ?? "").localeCompare(b.submittedAt ?? ""),
+      cell: (c) => <span className="tabular-nums">{c.submittedAt}</span>,
+    },
     {
       key: "what",
       header: "ร้านค้า / วัตถุประสงค์",
@@ -303,7 +327,14 @@ function QueueSection({ onReview }: { onReview: (c: Claim) => void }) {
     },
     { key: "cat", header: "หมวด", width: "14%", cell: (c) => <span className="text-[12.5px]">{c.category}</span> },
     { key: "items", header: "รายการ", align: "right", width: "7%", cell: (c) => <span className="tabular-nums">{c.items.length}</span> },
-    { key: "total", header: "ยอดรวม (บาท)", align: "right", width: "12%", sort: (a, b) => a.totalSatang - b.totalSatang, cell: (c) => <span className="font-medium tabular-nums">{bahtOf(c.totalSatang)}</span> },
+    {
+      key: "total",
+      header: "ยอดรวม (บาท)",
+      align: "right",
+      width: "12%",
+      sort: (a, b) => a.totalSatang - b.totalSatang,
+      cell: (c) => <span className="font-medium tabular-nums">{bahtOf(c.totalSatang)}</span>,
+    },
     {
       key: "wait",
       header: "รอมาแล้ว",
@@ -334,32 +365,34 @@ function UnassignedSection({ onAssign }: { onAssign: (r: Receipt) => void }) {
   const rows = unassigned();
   return (
     <Card title="ใบเสร็จจากอีเมลที่ระบบไม่รู้จักผู้ส่ง" subtitle="ระบุพนักงานเจ้าของ แล้วใบเสร็จจะไปอยู่ในกล่องรับใบเสร็จของคนนั้นทันที">
-      {rows.length === 0 ? (
-        <p className="py-8 text-center text-[13px] text-slate-400">ไม่มีใบเสร็จรอมอบหมาย</p>
-      ) : (
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-          {rows.map((r) => (
-            <li key={r.no} className="flex flex-wrap items-center gap-3 py-3">
-              <ReceiptThumb receipt={r} />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[13.5px] font-medium text-slate-800 dark:text-slate-100">{r.senderEmail}</span>
-                  <Badge tone="warn" dot>
-                    รอมอบหมาย
-                  </Badge>
+      <div className="px-4 py-3">
+        {rows.length === 0 ? (
+          <p className="py-8 text-center text-[13px] text-slate-400">ไม่มีใบเสร็จรอมอบหมาย</p>
+        ) : (
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {rows.map((r) => (
+              <li key={r.no} className="flex flex-wrap items-center gap-3 py-3">
+                <ReceiptThumb receipt={r} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13.5px] font-medium text-slate-800 dark:text-slate-100">{r.senderEmail}</span>
+                    <Badge tone="warn" dot>
+                      รอมอบหมาย
+                    </Badge>
+                  </div>
+                  <div className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
+                    {r.no} · {r.file.name} · รับเมื่อ {r.receivedAt}
+                    {r.reading ? ` · ${r.reading.merchant || "อ่านชื่อร้านไม่ได้"} · ${bahtOf(r.reading.totalSatang)} บาท` : ""}
+                  </div>
                 </div>
-                <div className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
-                  {r.no} · {r.file.name} · รับเมื่อ {r.receivedAt}
-                  {r.reading ? ` · ${r.reading.merchant || "อ่านชื่อร้านไม่ได้"} · ${bahtOf(r.reading.totalSatang)} บาท` : ""}
-                </div>
-              </div>
-              <Button variant="primary" icon={<UserCheck size={14} />} onClick={() => onAssign(r)}>
-                มอบหมายให้พนักงาน
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+                <Button variant="primary" icon={<UserCheck size={14} />} onClick={() => onAssign(r)}>
+                  มอบหมายให้พนักงาน
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </Card>
   );
 }
@@ -393,7 +426,9 @@ function AssignForm({ receipt, approverName, onClose }: { receipt: Receipt; appr
               ))}
             </select>
           </label>
-          <Note tone="info">ใบเสร็จจะไปอยู่ในกล่องรับใบเสร็จของ{employeeOf(to).name} พร้อมบันทึกว่า{approverName}เป็นผู้มอบหมาย</Note>
+          <Note tone="info">
+            ใบเสร็จจะไปอยู่ในกล่องรับใบเสร็จของ{employeeOf(to).name} พร้อมบันทึกว่า{approverName}เป็นผู้มอบหมาย
+          </Note>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={onClose}>
               ยกเลิก
@@ -414,7 +449,7 @@ function AuditSection() {
   const [action, setAction] = useState("ทั้งหมด");
   const [q, setQ] = useState("");
   const rows = auditRows({ action: action === "ทั้งหมด" ? undefined : (action as AuditAction) }).filter(
-    (a) => !q.trim() || a.claimNo.toLowerCase().includes(q.trim().toLowerCase()) || a.actor.includes(q.trim())
+    (a) => !q.trim() || a.claimNo.toLowerCase().includes(q.trim().toLowerCase()) || a.actor.includes(q.trim()),
   );
   const columns: Column<AuditEntry>[] = [
     { key: "at", header: "เวลา", width: "16%", cell: (a) => <span className="tabular-nums">{a.at}</span> },
@@ -452,40 +487,45 @@ function SummarySection() {
   return (
     <div className="grid gap-3 xl:grid-cols-3">
       <Card title="ตามหมวดค่าใช้จ่าย" subtitle="เฉพาะใบที่อนุมัติแล้ว">
-        <Donut
-          segments={byCategory.map((s) => ({ label: s.key, value: s.totalSatang / 100, swatch: swatchFor(s.key, CATEGORIES) }))}
-          center={<span className="text-[12px] text-slate-500">บาท</span>}
-          format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
-        />
+        <div className="px-4 py-3">
+          <Donut
+            segments={byCategory.map((s) => ({ label: s.key, value: s.totalSatang / 100, swatch: swatchFor(s.key, CATEGORIES) }))}
+            center={<span className="text-[12px] text-slate-500">บาท</span>}
+            format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+          />
+        </div>
       </Card>
       <Card title="ตามแผนกของผู้ขอเบิก" subtitle="แผนกจากทะเบียนพนักงาน">
-        <ul className="space-y-2.5">
-          {byDepartment.map((d) => (
-            <li key={d.key}>
-              <div className="flex justify-between text-[12.5px]">
-                <span className="text-slate-700 dark:text-slate-200">
-                  {d.key} <span className="text-slate-400">· {d.count} ใบ</span>
-                </span>
-                <span className="font-medium tabular-nums">{bahtOf(d.totalSatang)}</span>
-              </div>
-              <div className="mt-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800">
-                <div className="h-1.5 rounded-full bg-violet-500" style={{ width: `${(d.totalSatang / max) * 100}%` }} />
-              </div>
-            </li>
-          ))}
-        </ul>
+        <div className="px-4 py-3">
+          <ul className="space-y-2.5">
+            {byDepartment.map((d) => (
+              <li key={d.key}>
+                <div className="flex justify-between text-[12.5px]">
+                  <span className="text-slate-700 dark:text-slate-200">
+                    {d.key} <span className="text-slate-400">· {d.count} ใบ</span>
+                  </span>
+                  <span className="font-medium tabular-nums">{bahtOf(d.totalSatang)}</span>
+                </div>
+                <div className="mt-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800">
+                  <div className="h-1.5 rounded-full bg-violet-500" style={{ width: `${(d.totalSatang / max) * 100}%` }} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
       </Card>
       <Card title="ตามเดือนบนใบเสร็จ">
-        <ColumnChart
-          data={byMonth.map((m) => ({ label: monthLabel(m.key), value: m.totalSatang / 100, tone: m.key === thisMonth ? "accent" : "idle" }))}
-          format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
-        />
-        <div className="mt-2 flex items-center gap-1.5 text-[12px] text-slate-500">
-          <Inbox size={13} />
-          รวมที่อนุมัติแล้ว {bahtOf(byMonth.reduce((n, m) => n + m.totalSatang, 0))} บาท
+        <div className="px-4 py-3">
+          <ColumnChart
+            data={byMonth.map((m) => ({ label: monthLabel(m.key), value: m.totalSatang / 100, tone: m.key === thisMonth ? "accent" : "idle" }))}
+            format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+          />
+          <div className="mt-2 flex items-center gap-1.5 text-[12px] text-slate-500">
+            <Inbox size={13} />
+            รวมที่อนุมัติแล้ว {bahtOf(byMonth.reduce((n, m) => n + m.totalSatang, 0))} บาท
+          </div>
         </div>
       </Card>
     </div>
   );
 }
-

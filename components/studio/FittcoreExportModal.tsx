@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { sendMode } from "@/lib/systems";
+import { systemOf, type SystemView } from "@/lib/systems-client";
 import { Braces, ChevronDown, FileText, Rocket, Send, Server, X } from "lucide-react";
 import Markdown from "./Markdown";
 import Overlay from "@/components/ui/Overlay";
@@ -54,8 +56,21 @@ export default function FittcoreExportModal({
   const [showSpec, setShowSpec] = useState(false);
   const [showBody, setShowBody] = useState(false);
   const [delivery, setDelivery] = useState<DeliveryChoice>({ target: "local", admin_email: "" });
+  // The customer system this project is a module of (undefined while loading).
+  const [system, setSystem] = useState<SystemView | null | undefined>(undefined);
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void systemOf(project.id)
+      .then((s) => !cancelled && setSystem(s))
+      .catch(() => !cancelled && setSystem(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [open, project.id]);
 
   if (!open) return null;
+  const mode = sendMode(system ?? null, project.id);
 
   const allFiles = project.files ?? {};
   const files = Object.entries(allFiles)
@@ -64,7 +79,7 @@ export default function FittcoreExportModal({
   const totalChars = files.reduce((n, f) => n + f.size, 0);
   const docs = docsFromFiles(project.files);
   const promptCount = project.messages.filter((m) => m.role === "user").length;
-  const bodyPreview = JSON.stringify(fittcoreBodyPreview(project, orgName, activeVersion), null, 2);
+  const bodyPreview = JSON.stringify(fittcoreBodyPreview(project, orgName, activeVersion, system ?? null), null, 2);
 
   const close = () => {
     if (sending) return;
@@ -81,7 +96,7 @@ export default function FittcoreExportModal({
       // asks for it when the image is ready. Save it first, or do not send.
       const saveError = await saveDelivery(project.id, delivery);
       if (saveError) throw new Error(saveError);
-      const payload = await buildFittcorePayload(project, orgName, activeVersion);
+      const payload = await buildFittcorePayload(project, orgName, activeVersion, system ?? null);
       const res = await fetch("/api/fittcore", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -154,6 +169,25 @@ export default function FittcoreExportModal({
             <SuccessPanel result={result} project={project} />
           ) : (
             <>
+              {system && mode.kind !== "standalone" && (
+                <div
+                  className={`mb-3 rounded-lg border px-3 py-2.5 text-[0.8125rem] ${
+                    mode.kind === "blocked" ? "border-rose-400/40 bg-rose-400/10 text-rose-200" : "border-shine/40 bg-shine/[0.06] text-chalk"
+                  }`}
+                >
+                  {mode.kind === "blocked" ? (
+                    <>ยังส่งไม่ได้: {mode.reason} แล้วจึงส่งโมดูลนี้เพิ่มเข้าระบบ {system.name}</>
+                  ) : mode.kind === "system-base" ? (
+                    <>
+                      ส่งเป็น: <strong>โมดูลแรก {mode.code}</strong> ของ {system.name} — Code Runner สร้างระบบพร้อมเมนูเลือกโมดูล (A-01) และผู้ใช้กับสิทธิ์ (A-02)
+                    </>
+                  ) : (
+                    <>
+                      ส่งเป็น: <strong>เพิ่มโมดูล {mode.code}</strong> เข้าระบบ {system.name} · repo เดียวกับ B-01 · โมดูลที่ส่งไปแล้วไม่ถูกแก้
+                    </>
+                  )}
+                </div>
+              )}
               {/* Summary */}
               <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-night-edge bg-night-edge sm:grid-cols-3">
                 <Stat label="โปรเจกต์" value={project.name} />
@@ -254,7 +288,7 @@ export default function FittcoreExportModal({
               </button>
               <button
                 onClick={() => void send()}
-                disabled={sending || files.length === 0}
+                disabled={sending || files.length === 0 || system === undefined || mode.kind === "blocked"}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-shine px-4 py-2 font-display text-sm font-semibold text-night transition hover:bg-shine-soft disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {sending ? (

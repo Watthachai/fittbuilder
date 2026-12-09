@@ -136,3 +136,25 @@ export function moduleFrame(baseFiles: ProjectFiles): { files: ProjectFiles; fon
   delete frame[HTML];
   return { files: frame, fontLinks: fonts };
 }
+
+/** The `system` block to send with a project: none when it is alone; throws when it may not be sent yet. */
+export function blockForSend(system: SystemInfo | null, projectId: string): FittcoreSystemBlock | undefined {
+  const mode = sendMode(system, projectId);
+  if (mode.kind === "standalone") return undefined;
+  if (mode.kind === "blocked") throw new Error(mode.reason);
+  return systemBlock(system!, projectId);
+}
+
+const CODE = /^B-\d{2}$/;
+
+/** Why a `system` block cannot be passed on to the Code Runner, or null when it can. */
+export function systemProblem(block: unknown, projectId: string): string | null {
+  if (!block || typeof block !== "object") return "ข้อมูล system ไม่ถูกต้อง";
+  const b = block as Partial<FittcoreSystemBlock>;
+  if (!b.id || typeof b.name !== "string" || !b.name.trim()) return "ข้อมูล system ไม่ครบ (id, name)";
+  if (!b.module || !CODE.test(b.module.code ?? "")) return "รหัสโมดูลไม่ถูกต้อง";
+  if (!b.base_project_id) return "ขาดโปรเจกต์โมดูลแรก (B-01) ของระบบ";
+  if (!Array.isArray(b.modules) || !b.modules.every((m) => m && CODE.test(m.code) && m.project_id)) return "รายการโมดูลไม่ถูกต้อง";
+  if (!b.modules.some((m) => m.project_id === projectId)) return "โปรเจกต์ที่ส่งไม่อยู่ในรายการโมดูลของระบบ";
+  return null;
+}

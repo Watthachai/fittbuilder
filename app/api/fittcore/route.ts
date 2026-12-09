@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { getAdminUser } from "@/lib/admin-server";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import type { FittcorePayload } from "@/lib/fittcore";
+import { systemProblem } from "@/lib/systems";
 
 export const maxDuration = 25;
 
@@ -48,6 +49,10 @@ function preCheck(p: FittcorePayload): { status: number; error: string } | null 
   }
   if (typeof p.brd === "string" && p.brd.length > MAX_DOC_BYTES) return { status: 400, error: "BRD เกิน 400KB" };
   if (typeof p.prd === "string" && p.prd.length > MAX_DOC_BYTES) return { status: 400, error: "PRD เกิน 400KB" };
+  if (p.system !== undefined) {
+    const why = systemProblem(p.system, p.project_id);
+    if (why) return { status: 400, error: why };
+  }
   return null;
 }
 

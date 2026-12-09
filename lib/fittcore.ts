@@ -6,6 +6,7 @@ import { versionTag } from "./versions";
 import type { VersionKey } from "./version-keys";
 import { retargetAssetProxy } from "./asset-retarget";
 import { exportSiteUrl } from "./export-origin";
+import { blockForSend, type FittcoreSystemBlock, type SystemInfo } from "./systems";
 
 /** Build channel tag stamped on every hand-off while the integration is in alpha. */
 export const FITTCORE_TAG = "alpha-test";
@@ -37,6 +38,12 @@ export interface FittcorePayload {
   zip_base64: string;
   file_count: number;
   zip_bytes: number;
+  /**
+   * When the project is a module of a customer system (linked systems): which
+   * module it is and the whole menu. B-01 is built in the system layout; a later
+   * module is added to B-01's repo. Absent for a project in no system.
+   */
+  system?: FittcoreSystemBlock;
 }
 
 /**
@@ -88,8 +95,11 @@ function promptsOf(project: ProjectRecord): string[] {
 export async function buildFittcorePayload(
   project: ProjectRecord,
   orgName?: string,
-  version: VersionKey = "standard"
+  version: VersionKey = "standard",
+  system: SystemInfo | null = null
 ): Promise<FittcorePayload> {
+  // Throws "ต้องส่ง B-01 ก่อน" before anything is zipped when a later module goes first.
+  const block = blockForSend(system, project.id);
   // Code Runner builds and deploys this far from here — bake the public
   // site's relay origin, never the exporting machine's.
   const files = retargetAssetProxy(project.files ?? {}, await exportSiteUrl());
@@ -113,6 +123,7 @@ export async function buildFittcorePayload(
     zip_base64: zip.base64,
     file_count: zip.count,
     zip_bytes: zip.bytes,
+    ...(block ? { system: block } : {}),
   };
 }
 
@@ -124,8 +135,15 @@ export async function buildFittcorePayload(
 export function fittcoreBodyPreview(
   project: ProjectRecord,
   orgName?: string,
-  version: VersionKey = "standard"
+  version: VersionKey = "standard",
+  system: SystemInfo | null = null
 ): Record<string, unknown> {
+  let block: FittcoreSystemBlock | undefined;
+  try {
+    block = blockForSend(system, project.id);
+  } catch {
+    block = undefined;
+  }
   const files = project.files ?? {};
   const docs = docsFromFiles(project.files);
   const count = Object.keys(files).length;
@@ -144,6 +162,7 @@ export function fittcoreBodyPreview(
     zip_base64: `‹base64 · zip ${count} ไฟล์›`,
     file_count: count,
     zip_bytes: 0,
+    ...(block ? { system: block } : {}),
   };
 }
 

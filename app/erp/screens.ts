@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import type { ReceiptReader } from "@/demo/modules/ex/reader";
 import PaScreen from "@/demo/modules/pa/screen";
 import OmScreen from "@/demo/modules/om/screen";
 import TmScreen from "@/demo/modules/tm/screen";
@@ -9,6 +10,8 @@ import SdScreen from "@/demo/modules/sd/screen";
 import WmScreen from "@/demo/modules/wm/screen";
 import FiScreen from "@/demo/modules/fi/screen";
 import CoScreen from "@/demo/modules/co/screen";
+import ExScreen from "@/demo/modules/ex/screen";
+import ExaScreen from "@/demo/modules/exa/screen";
 import ImsScreen from "@/demo/modules/ims/screen";
 import QmScreen from "@/demo/modules/qm/screen";
 import EmScreen from "@/demo/modules/em/screen";
@@ -18,7 +21,12 @@ import TpmScreen from "@/demo/modules/tpm/screen";
 
 /** The same components the WebContainer build gets as text. */
 /** What a screen may be handed: which capability to show, and a way to move to another. */
-export type ScreenProps = { section?: string; onOpenSection?: (index: number) => void };
+export type ScreenProps = {
+  section?: string;
+  onOpenSection?: (index: number) => void;
+  /** Reads a receipt on the product's server (the expense module); a project's preview has none. */
+  readReceipt?: ReceiptReader;
+};
 
 export const SCREENS: Record<string, ComponentType<ScreenProps>> = {
   pa: PaScreen,
@@ -31,6 +39,8 @@ export const SCREENS: Record<string, ComponentType<ScreenProps>> = {
   wm: WmScreen,
   fi: FiScreen,
   co: CoScreen,
+  ex: ExScreen,
+  exa: ExaScreen,
   ims: ImsScreen,
   qm: QmScreen,
   em: EmScreen,

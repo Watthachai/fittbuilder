@@ -1,4 +1,4 @@
-import { BadgeCheck, Banknote, Boxes, Car, ChartPie, Clock, Factory, Landmark, Layers, Leaf, PanelsTopLeft, ShieldCheck, Ship, Users, Warehouse, Wrench } from "lucide-react";
+import { BadgeCheck, Banknote, Boxes, Car, ChartPie, ClipboardCheck, Clock, Factory, Landmark, Layers, Leaf, PanelsTopLeft, Receipt, ShieldCheck, Ship, Users, Warehouse, Wrench } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 /**
@@ -17,12 +17,14 @@ export const MODULE_ICONS = {
   Boxes,
   Car,
   ChartPie,
+  ClipboardCheck,
   Clock,
   Factory,
   Landmark,
   Layers,
   Leaf,
   PanelsTopLeft,
+  Receipt,
   ShieldCheck,
   Ship,
   Users,

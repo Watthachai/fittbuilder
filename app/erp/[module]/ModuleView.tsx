@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { getModule } from "@/lib/modules/registry";
 import { SCREENS } from "../screens";
 import { mayOpen, readSession } from "../session";
+import { readReceiptOnline } from "../receipt-reader";
 import type { Role } from "../session";
 
 /**
@@ -33,7 +34,13 @@ export default function ModuleView({ id, sectionIndex }: { id: string; sectionIn
   if (!ready) return null;
   if (!role || !mayOpen(role, module.id)) return <NoAccess name={module.name} />;
 
-  return <Screen section={sectionIndex === undefined ? undefined : module.keyFeatures[sectionIndex]} onOpenSection={openSection} />;
+  return (
+    <Screen
+      section={sectionIndex === undefined ? undefined : module.keyFeatures[sectionIndex]}
+      onOpenSection={openSection}
+      readReceipt={readReceiptOnline}
+    />
+  );
 }
 
 function Panel({ title, body, children }: { title: string; body: string; children?: React.ReactNode }) {

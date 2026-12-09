@@ -28,7 +28,7 @@ export const ROLES: Role[] = [
     name: "สมชาย รักดี",
     title: "ผู้ดูแลระบบ",
     email: "admin@demo.co.th",
-    modules: ["pa", "om", "tm", "py", "mm", "pp", "sd", "wm", "fi", "co", "ims", "qm", "em", "ct", "iatf", "tpm"],
+    modules: ["pa", "om", "tm", "py", "mm", "pp", "sd", "wm", "fi", "co", "ex", "exa", "ims", "qm", "em", "ct", "iatf", "tpm"],
   },
   {
     id: "hr",
@@ -36,7 +36,7 @@ export const ROLES: Role[] = [
     title: "ฝ่ายบุคคล",
     email: "hr@demo.co.th",
     // The HR system minus payroll: the same screens, one part withheld.
-    modules: ["pa", "om", "tm"],
+    modules: ["pa", "om", "tm", "ex"],
   },
   {
     id: "payroll",
@@ -44,21 +44,22 @@ export const ROLES: Role[] = [
     title: "ฝ่ายเงินเดือน",
     email: "payroll@demo.co.th",
     // Payroll reads the register and the time data it pays from, and nothing else.
-    modules: ["py", "pa", "tm"],
+    modules: ["py", "pa", "tm", "ex"],
   },
   {
     id: "ops",
     name: "ธีรศักดิ์ พูลทรัพย์",
     title: "ฝ่ายปฏิบัติการ",
     email: "ops@demo.co.th",
-    modules: ["mm", "pp", "sd", "wm", "tpm"],
+    modules: ["mm", "pp", "sd", "wm", "tpm", "ex"],
   },
   {
     id: "acct",
     name: "วิภาดา ศรีสุข",
     title: "ฝ่ายบัญชี",
     email: "acct@demo.co.th",
-    modules: ["fi", "co", "mm", "sd"],
+    // Everyone files expense claims; accounting is also the one that approves them.
+    modules: ["fi", "co", "mm", "sd", "ex", "exa"],
   },
   {
     id: "qa",
@@ -67,7 +68,7 @@ export const ROLES: Role[] = [
     email: "qa@demo.co.th",
     // Quality inspects what purchasing received, production finished and sales
     // shipped, so it opens those to trace a lot — and nothing in HR or accounts.
-    modules: ["ims", "qm", "em", "ct", "iatf", "tpm", "mm", "pp", "sd"],
+    modules: ["ims", "qm", "em", "ct", "iatf", "tpm", "mm", "pp", "sd", "ex"],
   },
 ];
 

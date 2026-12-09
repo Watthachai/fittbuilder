@@ -11,5 +11,5 @@ export default async function ProjectPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <Studio projectId={id} />;
+  return <Studio projectId={id} documentAnalysisEnabled={id === process.env.DOCUMENT_ANALYSIS_PROJECT_ID} />;
 }

@@ -10,6 +10,7 @@ import type { PhaseId } from "@/lib/phases";
 import type { WandTarget } from "@/lib/wand";
 import type { MissingImport } from "@/lib/import-check";
 import BuildFlow from "./BuildFlow";
+import { useDocumentAnalysisBridge } from "./useDocumentAnalysisBridge";
 
 type Viewport = "mobile" | "tablet" | "desktop";
 
@@ -22,6 +23,7 @@ const VIEWPORTS: { id: Viewport; label: string; width: number | null; icon: type
 interface PreviewPanelProps {
   url: string | null;
   previewKey: number;
+  documentAnalysisProjectId?: string;
   phase: GenerationPhase;
   supported: boolean;
   /** The build view needs the workflow phase to show what it was built from. */
@@ -75,6 +77,7 @@ interface PreviewPanelProps {
 export default function PreviewPanel({
   url,
   previewKey,
+  documentAnalysisProjectId,
   phase,
   supported,
   build,
@@ -102,6 +105,7 @@ export default function PreviewPanel({
   onReport,
 }: PreviewPanelProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
+  useDocumentAnalysisBridge(frameRef, url, documentAnalysisProjectId);
   const [viewport, setViewport] = useState<Viewport>("desktop");
   const active = VIEWPORTS.find((v) => v.id === viewport)!;
   const rootRef = useRef<HTMLDivElement>(null);

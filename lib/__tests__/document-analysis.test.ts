@@ -32,7 +32,7 @@ function upload(from = origin, size = 5) {
 describe("authenticated document analysis", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv("PUBLIC_SITE_URL", origin);
+    vi.stubEnv("PUBLIC_SITE_URL", "https://fitt-builder-856436363865.asia-southeast1.run.app");
     vi.stubEnv("DOCUMENT_ANALYSIS_PROJECT_ID", id);
     vi.stubEnv("DOCSERVICE_API_KEY", "synthetic-server-key");
     vi.stubGlobal("fetch", upstream);

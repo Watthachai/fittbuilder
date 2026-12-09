@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
+const studioOrigin = "https://fitt-builder.fittbsa.com";
 const analyzeURL = "https://aidocument.digitalvalue.co.th/api/v1/analyze";
 const fileLimit = 10 * 1024 * 1024;
 const allowedTypes = new Set(["application/pdf", "image/jpeg", "image/png"]);
@@ -18,7 +19,7 @@ function problem(status: number, code: string, message: string, retryAfter?: num
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const origin = publicSiteUrl(request);
+  const origin = process.env.NODE_ENV === "development" ? publicSiteUrl(request) : studioOrigin;
   if (!origin || request.headers.get("origin") !== origin) {
     return problem(403, "ORIGIN_DENIED", "กรุณาส่งใบเสร็จจากหน้า FITT Builder");
   }

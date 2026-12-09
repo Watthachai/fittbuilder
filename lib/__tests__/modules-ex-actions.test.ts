@@ -189,3 +189,52 @@ describe("the seeded demo", () => {
     expect(rounding.reading?.items[0]).toMatchObject({ qty: 3, unitSatang: 3333, amountSatang: 10000 });
   });
 });
+
+/* ------------------------------------------------------------ accounting's side */
+
+import { approvedBy, auditRows, queue, unassigned } from "../../demo/modules/exa/data";
+
+describe("what accounting sees", () => {
+  it("queues only sent claims, oldest first, and drops a claim once it is approved", () => {
+    const q = queue();
+    expect(q.every((c) => c.status === "รออนุมัติ")).toBe(true);
+    expect(q.map((c) => c.submittedAt)).toEqual([...q.map((c) => c.submittedAt)].sort());
+    const r = upload(2, "queue.png", "fp-queue");
+    const c = saveClaim(fullDraft(2, r), "วิภาดา ศรีสุข");
+    submitClaim(c.no, "วิภาดา ศรีสุข");
+    expect(queue().map((x) => x.no)).toContain(c.no);
+    approveClaim(c.no);
+    expect(queue().map((x) => x.no)).not.toContain(c.no);
+  });
+
+  it("lists only receipts still waiting for an owner", () => {
+    expect(unassigned().length).toBeGreaterThan(0);
+    expect(unassigned().every((r) => r.status === "รอมอบหมาย" && r.ownerId === null)).toBe(true);
+  });
+
+  it("sums approved claims only — a claim still waiting does not count", () => {
+    const software = () => approvedBy("category").find((x) => x.key === "ค่าบริการและซอฟต์แวร์")?.totalSatang ?? 0;
+    const before = software();
+    const r = upload(3, "software.png", "fp-software");
+    const c = saveClaim({ ...fullDraft(3, r), category: "ค่าบริการและซอฟต์แวร์" }, "ณัฐพล ทองดี");
+    submitClaim(c.no, "ณัฐพล ทองดี");
+    expect(software()).toBe(before);
+    approveClaim(c.no);
+    expect(software()).toBe(before + 9000);
+  });
+
+  it("groups approved claims by the claimant's department and by the month on the receipt", () => {
+    const warehouse = approvedBy("department").find((x) => x.key === employeeOf(3).department);
+    expect(warehouse?.totalSatang).toBeGreaterThanOrEqual(9000);
+    // The one August claim in the seed: ค่าทางด่วน 850.00 on 2026-08-27.
+    expect(approvedBy("month").find((x) => x.key === "2026-08")).toMatchObject({ totalSatang: 85000, count: 1 });
+  });
+
+  it("filters the audit trail by action and by claim, newest first", () => {
+    const approvals = auditRows({ action: "อนุมัติ" });
+    expect(approvals.length).toBeGreaterThan(0);
+    expect(approvals.every((a) => a.action === "อนุมัติ")).toBe(true);
+    expect(approvals.map((a) => a.at)).toEqual([...approvals.map((a) => a.at)].sort().reverse());
+    expect(auditRows({ claimNo: "EXP-2609-0001" }).map((a) => a.action).sort()).toEqual(["สร้าง", "ส่ง", "อนุมัติ"].sort());
+  });
+});

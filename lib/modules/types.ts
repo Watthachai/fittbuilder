@@ -16,7 +16,7 @@ import type { ModuleIconName } from "./icons";
  * composer only has to answer "is this satisfied", and a type system for types is
  * a cost with no buyer.
  */
-export type ModuleFamily = "hr" | "logistics" | "finance" | "expense" | "quality" | "automotive";
+export type ModuleFamily = "hr" | "logistics" | "finance" | "expense" | "quality" | "automotive" | "trade" | "payroll";
 
 /**
  * Catalogue order of the families, and the order their tabs appear in.
@@ -24,7 +24,7 @@ export type ModuleFamily = "hr" | "logistics" | "finance" | "expense" | "quality
  * It must stay dependency-safe: no family may need an entity a later family owns,
  * because the composer uses this ahead of data flow when breaking ties.
  */
-export const FAMILY_ORDER: ModuleFamily[] = ["hr", "logistics", "finance", "expense", "quality", "automotive"];
+export const FAMILY_ORDER: ModuleFamily[] = ["hr", "logistics", "finance", "expense", "quality", "automotive", "trade", "payroll"];
 
 /**
  * What a family is called when it faces a buyer: a system, of which the modules
@@ -37,6 +37,8 @@ export const SYSTEM_NAMES: Record<ModuleFamily, string> = {
   expense: "เบิกค่าใช้จ่าย",
   quality: "มาตรฐาน ISO",
   automotive: "ยานยนต์ IATF 16949",
+  trade: "งานขาย ซื้อ สต๊อก",
+  payroll: "งาน Payroll",
 };
 
 export interface Module {

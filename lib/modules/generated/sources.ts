@@ -47402,6 +47402,3381 @@ export function Shell({
 }
 `,
 
+  "sl/contacts.tsx": `import { useState } from "react";
+import { Download, Plus, UserPlus } from "lucide-react";
+import { Badge, Button, FIELD, Note, Segmented } from "../ui";
+import { DataTable, Field, FormModal, downloadCsv, money, notify, useData } from "../kit";
+import type { Column } from "../kit";
+import { CONTACTS, CONTACT_KINDS, DOCS, KIND_LABEL, TODAY, contactErrors, contactOf, createContact, docTotals, nextContactCode, outstanding, thaiDate, updateContact } from "./data";
+import type { Contact, ContactKind } from "./data";
+import { Area, Num, Pick, StatusBadge, Txt, has } from "./docs";
+import type { Open } from "./docs";
+
+/**
+ * สมุดรายชื่อ — ลูกค้าและผู้จำหน่ายในที่เดียว เพราะรายเดียวกันอาจเป็นทั้งสองฝั่ง
+ * และเอกสารทุกใบพิมพ์ชื่อ ที่อยู่ เลขผู้เสียภาษี และสาขาจากแฟ้มนี้
+ */
+
+const receivable = (code: string) => DOCS.filter((d) => d.contact === code && d.kind === "IV").reduce((n, d) => n + outstanding(d.no), 0);
+const payable = (code: string) => DOCS.filter((d) => d.contact === code && (d.kind === "RI" || d.kind === "EXP")).reduce((n, d) => n + outstanding(d.no), 0);
+
+const BANKS = ["", "กสิกรไทย", "ไทยพาณิชย์", "กรุงเทพ", "กรุงไทย", "กรุงศรีอยุธยา", "ทหารไทยธนชาต", "ออมสิน", "ยูโอบี", "ซีไอเอ็มบี ไทย"];
+
+export function ContactFormModal({ code, kind, onClose, onSaved }: { code?: string; kind?: ContactKind; onClose: () => void; onSaved: (code: string) => void }) {
+  const was = code ? contactOf(code) : undefined;
+  const startKind = was?.kind ?? kind ?? "ลูกค้า";
+  const [c, setC] = useState<Contact>(
+    was
+      ? { ...was }
+      : { code: nextContactCode(startKind), kind: startKind, entity: "นิติบุคคล", name: "", taxId: "", branch: "สำนักงานใหญ่", address: "", contactName: "", phone: "", email: "", creditDays: 30, bank: "", note: "" },
+  );
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const branchNo = c.branch.startsWith("สาขาที่ ") ? c.branch.slice(8) : "";
+  const set = (patch: Partial<Contact>) => setC((x) => ({ ...x, ...patch }));
+  const [bankName, ...rest] = (c.bank ?? "").split(" ");
+  const save = () => {
+    const next = { ...c, taxId: c.taxId.replace(/[-\\s]/g, "") };
+    const e = contactErrors(next, was?.code);
+    if (c.branch !== "สำนักงานใหญ่" && !/^\\d{5}$/.test(branchNo)) e.branch = "เลขที่สาขา 5 หลัก เช่น 00001";
+    setErrors(e);
+    if (has(e)) return;
+    const saved = was ? updateContact(was.code, next) : createContact(next);
+    notify(\`\${was ? "บันทึก" : "เพิ่ม"}ผู้ติดต่อ \${saved.code} \${saved.name} แล้ว\`);
+    onSaved(saved.code);
+  };
+  return (
+    <FormModal open size="lg" title={was ? \`แก้ไขผู้ติดต่อ \${was.code}\` : "สร้างรายชื่อผู้ติดต่อ"} subtitle="ข้อมูลตามหนังสือรับรอง ใช้พิมพ์ลงเอกสารทุกใบ" onClose={onClose}>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-3">
+          <p className="text-[12.5px] font-semibold text-slate-500">ข้อมูลผู้ติดต่อ</p>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="ประเภทผู้ติดต่อ">
+              <Pick value={c.entity} onChange={(v) => set({ entity: v as Contact["entity"] })} options={[{ value: "นิติบุคคล", label: "นิติบุคคล" }, { value: "บุคคลธรรมดา", label: "บุคคลธรรมดา" }]} />
+            </Field>
+            <Field label="ประเภท">
+              <Pick value={c.kind} onChange={(v) => set({ kind: v as ContactKind, code: was ? c.code : nextContactCode(v as ContactKind) })} options={CONTACT_KINDS.map((k) => ({ value: k, label: k }))} />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="รหัสผู้ติดต่อ" error={errors.code}>
+              <Txt value={c.code} onChange={(v) => set({ code: v })} error={!!errors.code} />
+            </Field>
+            <Field label="เครดิต (วัน)" error={errors.creditDays}>
+              <Num value={c.creditDays} onChange={(v) => set({ creditDays: v })} min={0} step="1" />
+            </Field>
+          </div>
+          <Field label={c.entity === "นิติบุคคล" ? "ชื่อธุรกิจ" : "ชื่อ-นามสกุล"} error={errors.name}>
+            <Txt value={c.name} onChange={(v) => set({ name: v })} placeholder={c.entity === "นิติบุคคล" ? "บริษัท ตัวอย่าง จำกัด" : "นายสมชาย ใจดี"} error={!!errors.name} />
+          </Field>
+          <Field label="เลขประจำตัวผู้เสียภาษี" hint="13 หลัก — ตรวจหลักตรวจสอบให้" error={errors.taxId}>
+            <Txt value={c.taxId} onChange={(v) => set({ taxId: v })} placeholder="0105561234567" error={!!errors.taxId} />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="สำนักงาน/สาขา">
+              <Pick value={c.branch === "สำนักงานใหญ่" ? "สำนักงานใหญ่" : "สาขา"} onChange={(v) => set({ branch: v === "สำนักงานใหญ่" ? "สำนักงานใหญ่" : "สาขาที่ 00001" })} options={[{ value: "สำนักงานใหญ่", label: "สำนักงานใหญ่" }, { value: "สาขา", label: "สาขา" }]} />
+            </Field>
+            {c.branch !== "สำนักงานใหญ่" && (
+              <Field label="เลขที่สาขา" error={errors.branch}>
+                <Txt value={branchNo} onChange={(v) => set({ branch: \`สาขาที่ \${v}\` })} placeholder="00001" error={!!errors.branch} />
+              </Field>
+            )}
+          </div>
+          <Field label="ที่อยู่">
+            <Area value={c.address} onChange={(v) => set({ address: v })} placeholder="เลขที่ ถนน แขวง/ตำบล เขต/อำเภอ จังหวัด รหัสไปรษณีย์" />
+          </Field>
+        </div>
+        <div className="space-y-3">
+          <p className="text-[12.5px] font-semibold text-slate-500">รายละเอียดผู้ติดต่อ</p>
+          <Field label="ชื่อผู้ติดต่อ">
+            <Txt value={c.contactName} onChange={(v) => set({ contactName: v })} />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="เบอร์โทร">
+              <Txt value={c.phone} onChange={(v) => set({ phone: v })} />
+            </Field>
+            <Field label="อีเมล">
+              <Txt type="email" value={c.email} onChange={(v) => set({ email: v })} />
+            </Field>
+          </div>
+          <p className="pt-2 text-[12.5px] font-semibold text-slate-500">ข้อมูลธนาคาร</p>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="ธนาคาร">
+              <Pick value={bankName ?? ""} onChange={(v) => set({ bank: v ? \`\${v} \${rest.join(" ")}\`.trim() : "" })} options={BANKS.map((b) => ({ value: b, label: b || "— ไม่ระบุ —" }))} />
+            </Field>
+            <Field label="เลขที่บัญชี">
+              <Txt value={rest.join(" ")} onChange={(v) => set({ bank: \`\${bankName ?? ""} \${v}\`.trim() })} placeholder="123-4-56789-0" />
+            </Field>
+          </div>
+          <Field label="หมายเหตุ">
+            <Area value={c.note ?? ""} onChange={(v) => set({ note: v })} rows={2} />
+          </Field>
+        </div>
+      </div>
+      <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+        <Button variant="secondary" onClick={onClose}>
+          ปิดหน้าต่าง
+        </Button>
+        <Button onClick={save} icon={<UserPlus size={14} />}>
+          บันทึกแล้วปิด
+        </Button>
+      </div>
+    </FormModal>
+  );
+}
+
+function ContactRecord({ code, open, onEdit }: { code: string; open: Open; onEdit: () => void }) {
+  useData();
+  const c = contactOf(code)!;
+  const docs = DOCS.filter((d) => d.contact === code).sort((a, b) => b.date.localeCompare(a.date));
+  return (
+    <div className="space-y-4 text-[13px]">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-[18px] font-semibold">{c.name}</p>
+          <p className="text-slate-500">
+            {c.code} · {c.kind} · {c.entity} · เครดิต {c.creditDays} วัน
+          </p>
+        </div>
+        <Button variant="secondary" onClick={onEdit}>
+          แก้ไขข้อมูล
+        </Button>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-slate-200 p-3 leading-relaxed dark:border-slate-700">
+          <p>{c.address || "—"}</p>
+          <p className="text-slate-500">
+            เลขประจำตัวผู้เสียภาษี {c.taxId || "—"} · {c.branch}
+          </p>
+          <p className="text-slate-500">
+            {c.contactName || "—"} · {c.phone || "—"} · {c.email || "—"}
+          </p>
+          {c.bank && <p className="text-slate-500">บัญชี {c.bank}</p>}
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
+            <p className="text-[12px] text-slate-500">ยอดค้างรับ</p>
+            <p className="text-[18px] font-semibold tabular-nums">{money(receivable(code))}</p>
+          </div>
+          <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
+            <p className="text-[12px] text-slate-500">ยอดค้างจ่าย</p>
+            <p className="text-[18px] font-semibold tabular-nums">{money(payable(code))}</p>
+          </div>
+        </div>
+      </div>
+      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+        {docs.length === 0 && <p className="p-3 text-slate-500">ยังไม่มีเอกสาร</p>}
+        {docs.map((d) => (
+          <button key={d.no} type="button" onClick={() => open({ kind: "view", no: d.no })} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50">
+            <span className="w-24 tabular-nums text-slate-500">{thaiDate(d.date)}</span>
+            <span className="w-40 font-medium tabular-nums">{d.no}</span>
+            <span className="flex-1 truncate text-slate-500">{KIND_LABEL[d.kind]}</span>
+            <span className="tabular-nums">{money(docTotals(d).total)}</span>
+            <StatusBadge d={d} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function ContactsSection({ open }: { open: Open }) {
+  useData();
+  const [kind, setKind] = useState("แสดงทั้งหมด");
+  const [q, setQ] = useState("");
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [form, setForm] = useState<{ code?: string } | null>(null);
+  const needle = q.trim().toLowerCase();
+  const rows = CONTACTS.filter(
+    (c) =>
+      (kind === "แสดงทั้งหมด" || c.kind === kind) &&
+      (!needle || [c.code, c.name, c.contactName, c.phone, c.email, c.taxId].some((t) => t.toLowerCase().includes(needle))),
+  );
+  const columns: Column<Contact>[] = [
+    { key: "code", header: "รหัส", cell: (c) => <span className="tabular-nums text-slate-500">{c.code}</span>, sort: (a, b) => a.code.localeCompare(b.code) },
+    { key: "name", header: "ชื่อ", cell: (c) => <span className="font-medium">{c.name}</span>, sort: (a, b) => a.name.localeCompare(b.name) },
+    { key: "contact", header: "ชื่อผู้ติดต่อ", cell: (c) => c.contactName || "—" },
+    { key: "phone", header: "เบอร์ติดต่อ", cell: (c) => c.phone || "—" },
+    { key: "email", header: "อีเมล", cell: (c) => c.email || "—" },
+    { key: "kind", header: "ประเภท", cell: (c) => <Badge tone={c.kind === "ผู้จำหน่าย" ? "accent" : c.kind === "ลูกค้า" ? "info" : "ok"}>{c.kind}</Badge> },
+    { key: "bal", header: "ค้างรับ/ค้างจ่าย", align: "right", cell: (c) => <span className="tabular-nums">{money(receivable(c.code) || payable(c.code))}</span>, sort: (a, b) => receivable(a.code) + payable(a.code) - receivable(b.code) - payable(b.code) },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented
+          options={["แสดงทั้งหมด", ...CONTACT_KINDS]}
+          value={kind}
+          onChange={setKind}
+          counts={{ แสดงทั้งหมด: CONTACTS.length, ...Object.fromEntries(CONTACT_KINDS.map((k) => [k, CONTACTS.filter((c) => c.kind === k).length])) }}
+        />
+        <input className={FIELD + " ml-auto max-w-64"} placeholder="ค้นหาชื่อ เลขผู้เสียภาษี เบอร์" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Button
+          variant="secondary"
+          icon={<Download size={14} />}
+          onClick={() =>
+            downloadCsv(
+              \`สมุดรายชื่อ-\${TODAY}.csv\`,
+              ["รหัส", "ประเภท", "ชื่อ", "เลขประจำตัวผู้เสียภาษี", "สาขา", "ที่อยู่", "ผู้ติดต่อ", "โทร", "อีเมล", "เครดิต (วัน)", "บัญชีธนาคาร"],
+              rows.map((c) => [c.code, c.kind, c.name, c.taxId, c.branch, c.address, c.contactName, c.phone, c.email, c.creditDays, c.bank ?? ""]),
+            )
+          }
+        >
+          ส่งออก Excel
+        </Button>
+        <Button icon={<Plus size={14} />} onClick={() => setForm({})}>
+          สร้างผู้ติดต่อ
+        </Button>
+      </div>
+      <DataTable rows={rows} columns={columns} getId={(c) => c.code} onOpen={(c) => setViewing(c.code)} empty="ไม่พบผู้ติดต่อที่ตรงกับเงื่อนไข" />
+      {CONTACTS.length > 0 && <Note tone="info">กดชื่อเพื่อดูเอกสารทั้งหมดของรายนั้น ยอดค้างรับและค้างจ่ายคิดจากเอกสารที่ยังไม่ชำระ</Note>}
+      <FormModal open={viewing !== null} size="lg" title="ผู้ติดต่อ" onClose={() => setViewing(null)}>
+        {viewing && (
+          <ContactRecord
+            code={viewing}
+            open={(a) => {
+              setViewing(null);
+              open(a);
+            }}
+            onEdit={() => {
+              setForm({ code: viewing });
+              setViewing(null);
+            }}
+          />
+        )}
+      </FormModal>
+      {form && (
+        <ContactFormModal
+          code={form.code}
+          onClose={() => setForm(null)}
+          onSaved={(code) => {
+            setForm(null);
+            setViewing(code);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+`,
+
+  "sl/data.ts": `import { commit, money } from "../kit";
+import { COMPANY, TODAY } from "../company";
+
+/**
+ * งานขาย ซื้อ สต๊อก — สมุดเอกสารเล่มเดียวของทั้งระบบ
+ *
+ * ใบเสนอราคา ใบแจ้งหนี้ ใบเสร็จ ใบรับสินค้า ค่าใช้จ่าย ใบสำคัญจ่าย ใบโอนสินค้า
+ * และใบปรับยอดสต๊อก อยู่ใน DOCS ชุดเดียว ยอดค้างรับ ยอดค้างจ่าย และสินค้าคงเหลือ
+ * จึงคำนวณจากเอกสารที่ออกจริง ไม่มีตัวเลขเก็บซ้ำไว้อีกที่ให้คลาดกัน
+ *
+ * ทุกการเปลี่ยนแปลงผ่านฟังก์ชันในไฟล์นี้ใน commit() เท่านั้น
+ */
+
+export { COMPANY, TODAY };
+
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/** "2026-09-22" + 30 → "2026-10-22" */
+export function addDays(date: string, days: number): string {
+  const d = new Date(\`\${date}T00:00:00Z\`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** "2026-09-22" → "22/09/2569" — วันที่แบบที่พิมพ์ลงเอกสาร */
+export function thaiDate(date: string): string {
+  if (!date) return "";
+  const [y, m, d] = date.split("-");
+  return \`\${d}/\${m}/\${Number(y) + 543}\`;
+}
+
+/* ------------------------------------------------------------- contacts */
+
+export type ContactKind = "ลูกค้า" | "ผู้จำหน่าย" | "ลูกค้าและผู้จำหน่าย";
+export const CONTACT_KINDS: ContactKind[] = ["ลูกค้า", "ผู้จำหน่าย", "ลูกค้าและผู้จำหน่าย"];
+
+export type Contact = {
+  code: string;
+  kind: ContactKind;
+  entity: "นิติบุคคล" | "บุคคลธรรมดา";
+  name: string;
+  /** เลขประจำตัวผู้เสียภาษี 13 หลัก — ว่างได้สำหรับบุคคลที่ไม่ขอใบกำกับภาษีเต็มรูป */
+  taxId: string;
+  /** "สำนักงานใหญ่" หรือ "สาขาที่ 00001" */
+  branch: string;
+  address: string;
+  contactName: string;
+  phone: string;
+  email: string;
+  /** เครดิต (วัน) — ตั้งเป็นค่าเริ่มต้นของเอกสารที่ออกให้รายนี้ */
+  creditDays: number;
+  bank?: string;
+  note?: string;
+};
+
+export const CONTACTS: Contact[] = [];
+
+export const isCustomer = (c: Contact) => c.kind !== "ผู้จำหน่าย";
+export const isSupplier = (c: Contact) => c.kind !== "ลูกค้า";
+
+/** ตรวจหลักตรวจสอบของเลขประจำตัวผู้เสียภาษี (หลักที่ 13) */
+export function taxIdProblem(id: string): string | null {
+  if (!/^\\d{13}$/.test(id)) return "เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลข 13 หลัก";
+  const digits = id.split("").map(Number);
+  const sum = digits.slice(0, 12).reduce((n, d, i) => n + d * (13 - i), 0);
+  return (11 - (sum % 11)) % 10 === digits[12] ? null : "เลขประจำตัวผู้เสียภาษีไม่ถูกต้อง (หลักตรวจสอบไม่ตรง)";
+}
+
+/** เติมหลักตรวจสอบให้เลข 12 หลัก — ใช้สร้างข้อมูลตัวอย่างที่ผ่านการตรวจ */
+function withCheckDigit(first12: string): string {
+  const sum = first12.split("").map(Number).reduce((n, d, i) => n + d * (13 - i), 0);
+  return first12 + String((11 - (sum % 11)) % 10);
+}
+
+export const contactOf = (code: string) => CONTACTS.find((c) => c.code === code);
+
+export function contactErrors(c: Contact, editing?: string): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!c.code.trim()) e.code = "ใส่รหัสผู้ติดต่อ";
+  else if (c.code !== editing && contactOf(c.code)) e.code = \`รหัส \${c.code} มีอยู่แล้ว\`;
+  if (!c.name.trim()) e.name = "ใส่ชื่อผู้ติดต่อ";
+  if (c.taxId) {
+    const p = taxIdProblem(c.taxId);
+    if (p) e.taxId = p;
+  } else if (c.entity === "นิติบุคคล") e.taxId = "นิติบุคคลต้องมีเลขประจำตัวผู้เสียภาษี";
+  if (!(c.creditDays >= 0)) e.creditDays = "เครดิตต้องเป็นจำนวนวันตั้งแต่ 0";
+  return e;
+}
+
+export function createContact(c: Contact): Contact {
+  const e = contactErrors(c);
+  if (Object.keys(e).length) throw new Error(Object.values(e)[0]);
+  return commit(() => {
+    const row = { ...c, code: c.code.trim(), name: c.name.trim() };
+    CONTACTS.push(row);
+    return row;
+  });
+}
+
+export function updateContact(code: string, next: Contact): Contact {
+  const e = contactErrors(next, code);
+  if (Object.keys(e).length) throw new Error(Object.values(e)[0]);
+  return commit(() => {
+    const i = CONTACTS.findIndex((c) => c.code === code);
+    if (i < 0) throw new Error(\`ไม่พบผู้ติดต่อ \${code}\`);
+    CONTACTS[i] = { ...next };
+    return CONTACTS[i];
+  });
+}
+
+/** รหัสผู้ติดต่อถัดไป: C-007, V-007 */
+export function nextContactCode(kind: ContactKind): string {
+  const prefix = kind === "ผู้จำหน่าย" ? "V" : "C";
+  const n = CONTACTS.filter((c) => c.code.startsWith(prefix + "-")).map((c) => Number(c.code.slice(2)) || 0);
+  return \`\${prefix}-\${String(Math.max(0, ...n) + 1).padStart(3, "0")}\`;
+}
+
+/* ------------------------------------------------------- products, stock */
+
+export type ProductType = "บริการ" | "ไม่นับสต็อก" | "นับสต็อก";
+export const PRODUCT_TYPES: ProductType[] = ["บริการ", "ไม่นับสต็อก", "นับสต็อก"];
+
+export type Product = {
+  code: string;
+  name: string;
+  type: ProductType;
+  category: string;
+  /** หน่วยหลัก — สต๊อกนับเป็นหน่วยนี้ */
+  unit: string;
+  /** หน่วยอื่นที่ขายได้ เช่น กล่อง = 10 ชิ้น — ตัดสต๊อกเป็นหน่วยหลักตามตัวคูณ */
+  units: { unit: string; factor: number }[];
+  barcode: string;
+  salePrice: number;
+  buyPrice: number;
+  /** จำนวนขั้นต่ำ — เหลือต่ำกว่านี้ขึ้นในสินค้าใกล้หมด (0 = ไม่เตือน) */
+  minQty: number;
+  /** ยอดยกมาแต่ละคลัง พร้อมต้นทุนต่อหน่วย */
+  opening: { warehouse: string; qty: number; cost: number }[];
+  description: string;
+  active?: boolean;
+};
+
+export const PRODUCTS: Product[] = [];
+export const productOf = (code: string) => PRODUCTS.find((p) => p.code === code);
+export const counted = (code: string) => productOf(code)?.type === "นับสต็อก";
+
+/** ตัวคูณจากหน่วยที่ขายเป็นหน่วยหลัก */
+export function unitFactor(code: string, unit: string): number {
+  const p = productOf(code);
+  if (!p || unit === p.unit) return 1;
+  return p.units.find((u) => u.unit === unit)?.factor ?? 1;
+}
+
+export function productErrors(p: Product, editing?: string): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!p.code.trim()) e.code = "ใส่รหัสสินค้า";
+  else if (p.code !== editing && productOf(p.code)) e.code = \`รหัส \${p.code} มีอยู่แล้ว\`;
+  if (!p.name.trim()) e.name = "ใส่ชื่อสินค้า";
+  if (!p.unit.trim()) e.unit = "ใส่หน่วยหลัก";
+  if (p.salePrice < 0 || p.buyPrice < 0) e.salePrice = "ราคาต้องไม่ติดลบ";
+  if (p.units.some((u) => !u.unit.trim() || !(u.factor > 1))) e.units = "หน่วยเพิ่มต้องมีชื่อและตัวคูณมากกว่า 1";
+  if (p.opening.some((o) => !(o.qty > 0) || o.cost < 0 || !warehouseOf(o.warehouse))) e.opening = "ยอดยกมาต้องระบุคลัง จำนวนมากกว่า 0 และต้นทุน";
+  if (p.type !== "นับสต็อก" && p.opening.length) e.opening = "ยอดยกมาใช้กับสินค้านับสต็อกเท่านั้น";
+  return e;
+}
+
+export function createProduct(p: Product): Product {
+  const e = productErrors(p);
+  if (Object.keys(e).length) throw new Error(Object.values(e)[0]);
+  return commit(() => {
+    const row = { ...p, active: p.active ?? true };
+    PRODUCTS.push(row);
+    return row;
+  });
+}
+
+export function updateProduct(code: string, next: Product): Product {
+  const e = productErrors(next, code);
+  if (Object.keys(e).length) throw new Error(Object.values(e)[0]);
+  return commit(() => {
+    const i = PRODUCTS.findIndex((p) => p.code === code);
+    if (i < 0) throw new Error(\`ไม่พบสินค้า \${code}\`);
+    PRODUCTS[i] = { ...next };
+    return PRODUCTS[i];
+  });
+}
+
+export type Warehouse = { code: string; name: string; address: string };
+export const WAREHOUSES: Warehouse[] = [
+  { code: "WH-01", name: "คลังสินค้าหลัก", address: "99/9 ถนนรัชดาภิเษก แขวงดินแดง เขตดินแดง กรุงเทพมหานคร" },
+  { code: "WH-02", name: "คลังหน้าร้าน", address: "ชั้น 1 อาคารตัวอย่างทาวเวอร์" },
+];
+export const warehouseOf = (code: string) => WAREHOUSES.find((w) => w.code === code);
+
+export function createWarehouse(w: Warehouse): Warehouse {
+  if (!w.code.trim() || !w.name.trim()) throw new Error("ใส่รหัสและชื่อคลัง");
+  if (warehouseOf(w.code)) throw new Error(\`รหัสคลัง \${w.code} มีอยู่แล้ว\`);
+  if (WAREHOUSES.length >= 50) throw new Error("สร้างคลังได้สูงสุด 50 คลัง");
+  return commit(() => {
+    WAREHOUSES.push({ ...w });
+    return w;
+  });
+}
+
+/* ------------------------------------------------------------ documents */
+
+export type DocKind = "QT" | "BL" | "IV" | "RE" | "CA" | "CN" | "DN" | "PO" | "RI" | "EXP" | "PAY" | "TR" | "ADJ";
+
+export const KIND_LABEL: Record<DocKind, string> = {
+  QT: "ใบเสนอราคา",
+  BL: "ใบวางบิล",
+  IV: "ใบแจ้งหนี้/ใบกำกับภาษี",
+  RE: "ใบเสร็จรับเงิน",
+  CA: "ใบกำกับภาษี/ใบเสร็จรับเงิน (ขายเงินสด)",
+  CN: "ใบลดหนี้",
+  DN: "ใบเพิ่มหนี้",
+  PO: "ใบสั่งซื้อ",
+  RI: "ใบรับสินค้า",
+  EXP: "ค่าใช้จ่าย",
+  PAY: "ใบสำคัญจ่าย",
+  TR: "ใบโอนสินค้า",
+  ADJ: "ใบปรับยอดสต๊อก",
+};
+
+export const SALES_KINDS: DocKind[] = ["QT", "BL", "IV", "RE", "CA", "CN", "DN"];
+export const PURCHASE_KINDS: DocKind[] = ["PO", "RI", "EXP", "PAY"];
+
+export type PriceMode = "ไม่รวมภาษี" | "รวมภาษี";
+export type Discount = { type: "%" | "บาท"; value: number };
+export type PayMethod = "เงินสด" | "โอนเงิน" | "เช็ค" | "บัตรเครดิต";
+export const PAY_METHODS: PayMethod[] = ["เงินสด", "โอนเงิน", "เช็ค", "บัตรเครดิต"];
+export const ACCOUNTS = ["เงินสด", "กสิกรไทย 123-1-23456-7", "ไทยพาณิชย์ 456-7-89012-3"];
+export const WHT_RATES = [0, 1, 1.5, 2, 3, 5];
+export const SALESPEOPLE = ["สมชาย ขายเก่ง", "วิไล ใจดี", "ธนพล รุ่งเรือง"];
+
+/**
+ * หมวดหมู่ค่าใช้จ่ายสำหรับ SME — แยกเป็นค่าใช้จ่าย ต้นทุน และสินทรัพย์
+ * หมวดสินทรัพย์ขึ้นทะเบียนสินทรัพย์และคิดค่าเสื่อมได้ในงานซื้อ
+ */
+export const EXPENSE_CATEGORIES: { group: "ค่าใช้จ่าย" | "ต้นทุน" | "สินทรัพย์"; name: string }[] = [
+  ...[
+    "การตลาดและโฆษณา", "ส่งเสริมการขาย", "รับรอง/เลี้ยงลูกค้า", "ค่าเดินทางและที่พัก", "ค่าน้ำมัน/แก๊ส/รถยนต์", "ค่าขนส่งสินค้า/ลอจิสติกส์",
+    "ค่าเช่า", "เบี้ยประกัน", "ค่าธรรมเนียมธนาคาร", "ภาษีและทะเบียน", "สินค้า/วัตถุดิบ/แพคเกจจิ้ง", "ซื้อสินค้าไว้ขาย", "ซื้อของ/วัสดุไว้ให้บริการ",
+    "สินค้าตัวอย่าง/ของแจกแถม", "ออฟฟิศ", "ค่าส่งเอกสาร/เมสเซนเจอร์/ไปรษณีย์", "โปรแกรม/ซอฟท์แวร์/แอพลิเคชั่น", "วัสดุสำนักงาน/เครื่องเขียน",
+    "ค่าเช่าออฟฟิศ", "โทรศัพท์", "ค่าไฟ", "อินเตอร์เน็ต", "ค่าน้ำ", "ค่าจ้าง/บริการ", "บริการทั่วไป/ฟรีแลนซ์", "บริการด้านบัญชี", "เงินเดือน/ค่าจ้าง",
+    "เบี้ยเลี้ยง", "ประกันสังคม", "สวัสดิการพนักงาน", "ค่าล่วงเวลา", "ค่าคอมมิชชั่นพนักงานขาย", "ค่านายหน้าและส่วนแบ่งการขาย", "ซ่อมแซมบำรุงรักษา",
+    "ดอกเบี้ยเงินกู้ยืม", "เบ็ดเตล็ด", "ค่าใช้จ่ายทั่วไป",
+  ].map((name) => ({ group: "ค่าใช้จ่าย" as const, name })),
+  { group: "ต้นทุน", name: "เงินมัดจำ/ประกัน" },
+  ...["ซื้อของไว้ใช้ในธุรกิจ", "คอมพิวเตอร์/อุปกรณ์ไอที", "เฟอร์นิเจอร์/อุปกรณ์สำนักงาน", "เฟอร์นิเจอร์และตกแต่งสำนักงาน", "ยานพาหนะ", "ซอฟท์แวร์คอมพิวเตอร์"].map(
+    (name) => ({ group: "สินทรัพย์" as const, name }),
+  ),
+];
+export const categoryGroup = (name: string) => EXPENSE_CATEGORIES.find((c) => c.name === name)?.group;
+
+export type Line = { key: string; product: string; name: string; qty: number; unit: string; price: number; category?: string };
+export type LineInput = Omit<Line, "key"> & { key?: string };
+export type Payment = { date: string; method: PayMethod; account: string; fee: number; chequeNo?: string };
+export type Allocation = { doc: string; amount: number };
+
+export type Doc = {
+  no: string;
+  kind: DocKind;
+  date: string;
+  contact: string;
+  creditDays: number;
+  dueDate: string;
+  salesperson: string;
+  project: string;
+  reference: string;
+  warehouse: string;
+  priceMode: PriceMode;
+  vat: boolean;
+  discount: Discount;
+  whtRate: number;
+  lines: Line[];
+  note: string;
+  status: string;
+  /** เอกสารที่ใบนี้สร้างมาจาก */
+  source?: string;
+  /** งวดแบ่งจ่ายหรือเงินมัดจำของใบเสนอราคา */
+  part?: { kind: "instalment" | "deposit"; pct?: number; amount: number; n?: number };
+  /** ใบวางบิลรวม ใบเสร็จ ใบสำคัญจ่าย — เอกสารที่ครอบคลุมและยอดที่ตัดแต่ละใบ */
+  refs: Allocation[];
+  /** การรับหรือจ่ายเงินที่บันทึกแล้ว */
+  payment?: Payment;
+  reason?: string;
+  /** ใบลดหนี้: รับคืนสินค้าเข้าคลัง */
+  returnStock?: boolean;
+  /** ใบโอนสินค้า: คลังปลายทาง */
+  toWarehouse?: string;
+  history: { at: string; text: string }[];
+};
+
+export type DocInput = {
+  kind: DocKind;
+  date: string;
+  contact: string;
+  creditDays: number;
+  salesperson: string;
+  project: string;
+  reference: string;
+  warehouse: string;
+  priceMode: PriceMode;
+  vat: boolean;
+  discount: Discount;
+  whtRate: number;
+  lines: LineInput[];
+  note: string;
+  payment?: Payment;
+  source?: string;
+};
+
+export const DOCS: Doc[] = [];
+export function docOf(no: string): Doc {
+  const d = DOCS.find((x) => x.no === no);
+  if (!d) throw new Error(\`ไม่พบเอกสาร \${no}\`);
+  return d;
+}
+export const findDoc = (no: string) => DOCS.find((x) => x.no === no);
+export const docsOf = (kind: DocKind) => DOCS.filter((d) => d.kind === kind);
+const live = (d: Doc) => d.status !== "ยกเลิก";
+
+/** เลขที่เอกสาร: ประเภท + ปีเดือนวัน + เลขรัน 4 หลักของวันนั้น — QT202609220001 */
+export function nextNo(kind: DocKind, date: string): string {
+  const head = kind + date.replaceAll("-", "");
+  const n = DOCS.filter((d) => d.no.startsWith(head) && /^\\d{4}$/.test(d.no.slice(head.length))).length;
+  return head + String(n + 1).padStart(4, "0");
+}
+
+export type Totals = {
+  subtotal: number;
+  discount: number;
+  afterDiscount: number;
+  vatBase: number;
+  vat: number;
+  total: number;
+  wht: number;
+  payable: number;
+};
+
+/**
+ * ยอดเงินของเอกสาร: รวมรายการ → หักส่วนลด → ภาษีมูลค่าเพิ่ม 7% (บวกเพิ่ม หรือถอดออก
+ * จากราคาที่รวมภาษีแล้ว) → หัก ณ ที่จ่ายคิดจากยอดก่อนภาษี → ยอดที่ต้องชำระ
+ */
+export function docTotals(d: { lines: { qty: number; price: number }[]; priceMode: PriceMode; vat: boolean; discount: Discount; whtRate: number }): Totals {
+  const subtotal = round2(d.lines.reduce((n, l) => n + l.qty * l.price, 0));
+  const discount = round2(d.discount.type === "%" ? (subtotal * d.discount.value) / 100 : d.discount.value);
+  const afterDiscount = round2(subtotal - discount);
+  let vatBase = afterDiscount;
+  let vat = 0;
+  let total = afterDiscount;
+  if (d.vat && d.priceMode === "รวมภาษี") {
+    vatBase = round2((afterDiscount * 100) / 107);
+    vat = round2(afterDiscount - vatBase);
+  } else if (d.vat) {
+    vat = round2(afterDiscount * 0.07);
+    total = round2(afterDiscount + vat);
+  }
+  const wht = round2((vatBase * d.whtRate) / 100);
+  return { subtotal, discount, afterDiscount, vatBase, vat, total, wht, payable: round2(total - wht) };
+}
+
+const STARTING_STATUS: Record<DocKind, string> = {
+  QT: "รออนุมัติ",
+  BL: "รอวางบิล",
+  IV: "อนุมัติแล้ว",
+  RE: "รอดำเนินการ",
+  CA: "เก็บเงินแล้ว",
+  CN: "ดำเนินการแล้ว",
+  DN: "ดำเนินการแล้ว",
+  PO: "รออนุมัติ",
+  RI: "อนุมัติแล้ว",
+  EXP: "อนุมัติแล้ว",
+  PAY: "รอดำเนินการ",
+  TR: "โอนแล้ว",
+  ADJ: "ปรับแล้ว",
+};
+
+const isFilled = (l: LineInput) => l.name.trim() !== "" && l.qty !== 0;
+
+/** สิ่งที่ทำให้บันทึกเอกสารไม่ได้ แยกตามช่อง */
+export function docErrors(input: DocInput): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!input.date) e.date = "ใส่วันที่";
+  if (input.kind !== "TR" && input.kind !== "ADJ") {
+    if (!input.contact) e.contact = input.kind === "PO" || input.kind === "RI" || input.kind === "EXP" ? "เลือกผู้จำหน่าย" : "เลือกลูกค้า";
+    else if (!contactOf(input.contact)) e.contact = \`ไม่พบผู้ติดต่อ \${input.contact}\`;
+  }
+  const lines = input.lines.filter(isFilled);
+  if (lines.length === 0) e.lines = "ต้องมีอย่างน้อยหนึ่งรายการที่มีชื่อและจำนวน";
+  else if (input.kind !== "ADJ" && lines.some((l) => l.qty < 0)) e.lines = "จำนวนต้องมากกว่า 0";
+  if (input.discount.type === "%" && (input.discount.value < 0 || input.discount.value > 100)) e.discount = "ส่วนลดต้องอยู่ระหว่าง 0–100%";
+  if (input.discount.type === "บาท" && input.discount.value < 0) e.discount = "ส่วนลดต้องไม่ติดลบ";
+  if (!WHT_RATES.includes(input.whtRate)) e.whtRate = "อัตราหัก ณ ที่จ่ายไม่ถูกต้อง";
+  if (input.kind === "CA" && !input.payment) e.payment = "ขายเงินสดต้องบันทึกการรับเงิน";
+  const needsWarehouse = ["IV", "CA", "RI", "CN"].includes(input.kind) && lines.some((l) => counted(l.product));
+  if (needsWarehouse && !warehouseOf(input.warehouse)) e.warehouse = "เลือกคลังสินค้า";
+  if (input.creditDays < 0) e.creditDays = "เครดิตต้องไม่ติดลบ";
+  return e;
+}
+
+/** จำนวนสินค้านับสต็อกที่เอกสารใช้ คิดเป็นหน่วยหลัก แยกตามสินค้า */
+function baseQtyByProduct(lines: { product: string; qty: number; unit: string }[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const l of lines) {
+    if (!counted(l.product)) continue;
+    m.set(l.product, (m.get(l.product) ?? 0) + l.qty * unitFactor(l.product, l.unit));
+  }
+  return m;
+}
+
+function assertStock(lines: { product: string; qty: number; unit: string }[], warehouse: string) {
+  for (const [code, need] of baseQtyByProduct(lines)) {
+    const have = onHand(code, warehouse);
+    if (need > have) {
+      const p = productOf(code)!;
+      throw new Error(\`\${p.name} ใน\${warehouseOf(warehouse)?.name ?? warehouse} เหลือ \${have.toLocaleString("th-TH")} \${p.unit} ไม่พอสำหรับ \${need.toLocaleString("th-TH")} \${p.unit}\`);
+    }
+  }
+}
+
+let lineSeq = 0;
+const toLine = (l: LineInput): Line => ({ ...l, key: l.key ?? \`ln-\${++lineSeq}\`, name: l.name.trim() });
+
+function buildDoc(input: DocInput, extra: Partial<Doc> = {}): Doc {
+  const e = docErrors(input);
+  if (Object.keys(e).length) throw new Error(Object.values(e)[0]);
+  const lines = input.lines.filter(isFilled).map(toLine);
+  if (input.kind === "IV" || input.kind === "CA") assertStock(lines, input.warehouse);
+  return {
+    no: nextNo(input.kind, input.date),
+    kind: input.kind,
+    date: input.date,
+    contact: input.contact,
+    creditDays: input.creditDays,
+    dueDate: addDays(input.date, input.creditDays),
+    salesperson: input.salesperson,
+    project: input.project,
+    reference: input.reference,
+    warehouse: input.warehouse,
+    priceMode: input.priceMode,
+    vat: input.vat,
+    discount: { ...input.discount },
+    whtRate: input.whtRate,
+    lines,
+    note: input.note,
+    status: STARTING_STATUS[input.kind],
+    source: input.source,
+    refs: [],
+    payment: input.payment,
+    history: [{ at: input.date, text: \`สร้าง\${KIND_LABEL[input.kind]}\` }],
+    ...extra,
+  };
+}
+
+export function createDoc(input: DocInput): Doc {
+  return commit(() => {
+    const d = buildDoc(input);
+    if (d.kind === "EXP" && d.payment) d.status = "ชำระเงินแล้ว";
+    DOCS.push(d);
+    return d;
+  });
+}
+
+/** แก้เอกสารที่ยังไม่มีใบอื่นอ้างถึง — เลขที่และสถานะเดิม */
+export function updateDoc(no: string, input: DocInput): Doc {
+  const d = docOf(no);
+  const deps = dependantsOf(no);
+  if (deps.length) throw new Error(\`แก้ไม่ได้: \${deps.join(", ")} อ้างถึงเอกสารนี้แล้ว\`);
+  if (d.status === "ยกเลิก") throw new Error("เอกสารยกเลิกแล้ว แก้ไม่ได้");
+  const e = docErrors(input);
+  if (Object.keys(e).length) throw new Error(Object.values(e)[0]);
+  return commit(() => {
+    const before = { ...d };
+    const lines = input.lines.filter(isFilled).map(toLine);
+    if (d.kind === "IV" || d.kind === "CA") {
+      // the document's own stock is still counted out; free it before checking again
+      d.status = "ยกเลิก";
+      try {
+        assertStock(lines, input.warehouse);
+      } finally {
+        d.status = before.status;
+      }
+    }
+    Object.assign(d, {
+      date: input.date,
+      contact: input.contact,
+      creditDays: input.creditDays,
+      dueDate: addDays(input.date, input.creditDays),
+      salesperson: input.salesperson,
+      project: input.project,
+      reference: input.reference,
+      warehouse: input.warehouse,
+      priceMode: input.priceMode,
+      vat: input.vat,
+      discount: { ...input.discount },
+      whtRate: input.whtRate,
+      lines,
+      note: input.note,
+      payment: input.payment ?? d.payment,
+    });
+    d.history.push({ at: TODAY, text: "แก้ไขเอกสาร" });
+    return d;
+  });
+}
+
+/** สร้างซ้ำ: ใบใหม่เนื้อหาเดิม วันที่วันนี้ เริ่มสถานะใหม่ */
+export function duplicateDoc(no: string, date = TODAY): Doc {
+  const d = docOf(no);
+  if (["RE", "PAY", "TR", "ADJ"].includes(d.kind)) throw new Error(\`\${KIND_LABEL[d.kind]} สร้างซ้ำไม่ได้\`);
+  return createDoc({ ...inputOf(d), date, source: undefined, payment: d.kind === "CA" ? { ...d.payment!, date } : undefined });
+}
+
+/** ค่าฟอร์มของเอกสาร — ใช้เปิดแก้ไขหรือสร้างซ้ำ */
+export function inputOf(d: Doc): DocInput {
+  return {
+    kind: d.kind,
+    date: d.date,
+    contact: d.contact,
+    creditDays: d.creditDays,
+    salesperson: d.salesperson,
+    project: d.project,
+    reference: d.reference,
+    warehouse: d.warehouse,
+    priceMode: d.priceMode,
+    vat: d.vat,
+    discount: { ...d.discount },
+    whtRate: d.whtRate,
+    lines: d.lines.map((l) => ({ ...l })),
+    note: d.note,
+    payment: d.payment,
+    source: d.source,
+  };
+}
+
+/* ------------------------------------------------- approval, conversion */
+
+function setStatus(d: Doc, status: string, text: string, at = TODAY) {
+  d.status = status;
+  d.history.push({ at, text });
+}
+
+export function approve(no: string): Doc {
+  const d = docOf(no);
+  if (d.status !== "รออนุมัติ") throw new Error(\`\${no} ไม่ได้อยู่ในสถานะรออนุมัติ\`);
+  return commit(() => {
+    setStatus(d, "อนุมัติแล้ว", "อนุมัติ");
+    return d;
+  });
+}
+
+export function reject(no: string, reason: string): Doc {
+  const d = docOf(no);
+  if (d.status !== "รออนุมัติ") throw new Error(\`\${no} ไม่ได้อยู่ในสถานะรออนุมัติ\`);
+  if (!reason.trim()) throw new Error("ใส่เหตุผลที่ไม่อนุมัติ");
+  return commit(() => {
+    d.reason = reason.trim();
+    setStatus(d, "ไม่อนุมัติ", \`ไม่อนุมัติ: \${reason.trim()}\`);
+    return d;
+  });
+}
+
+/** เปิดใบนี้กลับเป็นรออนุมัติ (รีเซ็ต) เมื่อยังไม่มีเอกสารใดสร้างจากใบนี้ */
+export function resetApproval(no: string): Doc {
+  const d = docOf(no);
+  if (dependantsOf(no).length) throw new Error(\`รีเซ็ตไม่ได้: \${dependantsOf(no).join(", ")} สร้างจากใบนี้แล้ว\`);
+  return commit(() => {
+    setStatus(d, "รออนุมัติ", "รีเซ็ตสถานะเป็นรออนุมัติ");
+    return d;
+  });
+}
+
+const parts = (no: string, kind: "instalment" | "deposit") =>
+  DOCS.filter((d) => d.source === no && live(d) && d.part?.kind === kind);
+
+/** ร้อยละของใบเสนอราคาที่แบ่งจ่ายออกไปแล้ว */
+export const quotedBilledPct = (no: string) => round2(parts(no, "instalment").reduce((n, d) => n + (d.part?.pct ?? 0), 0));
+
+const CONVERTS: Partial<Record<DocKind, DocKind[]>> = {
+  QT: ["BL", "IV", "CA", "PO"],
+  BL: ["IV"],
+  PO: ["RI"],
+};
+
+/**
+ * สร้างเอกสารถัดไปจากใบนี้ทั้งใบ: ใบเสนอราคา → ใบวางบิล ใบแจ้งหนี้ ขายเงินสด หรือใบสั่งซื้อ,
+ * ใบวางบิล → ใบแจ้งหนี้, ใบสั่งซื้อ → ใบรับสินค้า เงินมัดจำที่รับไว้หักในใบสุดท้าย
+ */
+export function convert(no: string, kind: DocKind, opts: { date?: string; contact?: string; payment?: Payment; warehouse?: string } = {}): Doc {
+  const src = docOf(no);
+  if (!CONVERTS[src.kind]?.includes(kind)) throw new Error(\`\${KIND_LABEL[src.kind]} สร้าง\${KIND_LABEL[kind]}ไม่ได้\`);
+  if ((src.kind === "QT" || src.kind === "PO") && src.status !== "อนุมัติแล้ว") throw new Error(\`\${no} ต้องอนุมัติก่อน\`);
+  if (src.kind === "BL" && (src.status === "ยกเลิก" || src.refs.length)) throw new Error(\`\${no} สร้างใบแจ้งหนี้ไม่ได้\`);
+  if (quotedBilledPct(no) > 0) throw new Error(\`\${no} แบ่งจ่ายไปแล้ว \${quotedBilledPct(no)}% ให้ใช้แบ่งจ่ายงวดถัดไป\`);
+  if (kind === "PO" && !opts.contact) throw new Error("เลือกผู้จำหน่ายของใบสั่งซื้อ");
+  const date = opts.date ?? (src.date > TODAY ? src.date : TODAY);
+  const deposits = parts(no, "deposit").map((d) => ({ product: "", name: \`หักเงินมัดจำตาม\${KIND_LABEL[d.kind]} \${d.no}\`, qty: 1, unit: "", price: -(d.part?.amount ?? 0) }));
+  return commit(() => {
+    const d = buildDoc({
+      ...inputOf(src),
+      kind,
+      date,
+      contact: opts.contact ?? src.contact,
+      warehouse: opts.warehouse ?? src.warehouse,
+      lines: [...src.lines.map((l) => ({ ...l, key: undefined })), ...deposits],
+      whtRate: kind === "PO" || kind === "RI" ? 0 : src.whtRate,
+      payment: kind === "CA" ? opts.payment ?? { date, method: "เงินสด", account: "เงินสด", fee: 0 } : undefined,
+      source: no,
+    });
+    DOCS.push(d);
+    setStatus(src, src.kind === "BL" ? "เปิดบิลแล้ว" : src.kind === "PO" ? "รับสินค้าแล้ว" : "ดำเนินการแล้ว", \`สร้าง\${KIND_LABEL[kind]} \${d.no}\`, date);
+    return d;
+  });
+}
+
+/** แบ่งจ่าย: เอกสารหนึ่งงวด ร้อยละของยอดหลังส่วนลดของใบเสนอราคา */
+export function instalment(no: string, kind: "BL" | "IV" | "CA", pct: number, date?: string): Doc {
+  const src = docOf(no);
+  if (src.kind !== "QT" || src.status !== "อนุมัติแล้ว") throw new Error(\`\${no} ต้องเป็นใบเสนอราคาที่อนุมัติแล้ว\`);
+  const left = round2(100 - quotedBilledPct(no));
+  if (!(pct > 0) || pct > left) throw new Error(\`แบ่งจ่ายได้อีกไม่เกิน \${left}%\`);
+  const n = parts(no, "instalment").length + 1;
+  const amount = round2((docTotals(src).afterDiscount * pct) / 100);
+  const day = date ?? (src.date > TODAY ? src.date : TODAY);
+  return commit(() => {
+    const d = buildDoc(
+      {
+        ...inputOf(src),
+        kind,
+        date: day,
+        discount: { type: "%", value: 0 },
+        lines: [{ product: "", name: \`งวดที่ \${n} (\${pct}%) ตาม\${KIND_LABEL.QT} \${no}\`, qty: 1, unit: "งวด", price: amount }],
+        payment: kind === "CA" ? { date: day, method: "เงินสด", account: "เงินสด", fee: 0 } : undefined,
+        source: no,
+      },
+      { part: { kind: "instalment", pct, amount, n } },
+    );
+    DOCS.push(d);
+    const done = round2(quotedBilledPct(no)) >= 100;
+    src.history.push({ at: day, text: \`แบ่งจ่ายงวดที่ \${n} (\${pct}%) เป็น \${d.no}\` });
+    if (done) setStatus(src, "ดำเนินการแล้ว", "แบ่งจ่ายครบ 100%", day);
+    return d;
+  });
+}
+
+/** เงินมัดจำ: เอกสารรับมัดจำตามใบเสนอราคา ยอดก่อนภาษี — หักคืนในเอกสารใบสุดท้าย */
+export function deposit(no: string, kind: "BL" | "IV" | "CA", amount: number, date?: string): Doc {
+  const src = docOf(no);
+  if (src.kind !== "QT" || src.status !== "อนุมัติแล้ว") throw new Error(\`\${no} ต้องเป็นใบเสนอราคาที่อนุมัติแล้ว\`);
+  const taken = parts(no, "deposit").reduce((n, d) => n + (d.part?.amount ?? 0), 0);
+  if (!(amount > 0) || amount + taken >= docTotals(src).afterDiscount) throw new Error("มัดจำต้องมากกว่า 0 และน้อยกว่ายอดของใบเสนอราคา");
+  const day = date ?? (src.date > TODAY ? src.date : TODAY);
+  return commit(() => {
+    const d = buildDoc(
+      {
+        ...inputOf(src),
+        kind,
+        date: day,
+        discount: { type: "%", value: 0 },
+        lines: [{ product: "", name: \`เงินมัดจำตาม\${KIND_LABEL.QT} \${no}\`, qty: 1, unit: "", price: round2(amount) }],
+        payment: kind === "CA" ? { date: day, method: "เงินสด", account: "เงินสด", fee: 0 } : undefined,
+        source: no,
+      },
+      { part: { kind: "deposit", amount: round2(amount) } },
+    );
+    DOCS.push(d);
+    src.history.push({ at: day, text: \`รับมัดจำ \${money(amount)} บาท เป็น \${d.no}\` });
+    return d;
+  });
+}
+
+/* ------------------------------------------------ receivables, payables */
+
+const collected = (d: Doc) => (d.kind === "RE" && d.status === "เก็บเงินแล้ว") || (d.kind === "PAY" && d.status === "ชำระเงินแล้ว");
+const pendingPay = (d: Doc) => (d.kind === "RE" && d.status === "รอดำเนินการ") || (d.kind === "PAY" && d.status === "รอดำเนินการ");
+
+const allocated = (no: string, pick: (d: Doc) => boolean) =>
+  round2(DOCS.filter((d) => pick(d)).reduce((n, d) => n + d.refs.filter((r) => r.doc === no).reduce((m, r) => m + r.amount, 0), 0));
+
+const notes = (no: string, kind: "CN" | "DN") => DOCS.filter((d) => d.kind === kind && d.source === no && live(d));
+
+/** ยอดตั้งหนี้ของเอกสาร รวมใบเพิ่มหนี้ หักใบลดหนี้ */
+export function owedTotal(no: string): number {
+  const d = docOf(no);
+  if (!live(d)) return 0;
+  if (d.kind === "IV") {
+    const cn = notes(no, "CN").reduce((n, x) => n + docTotals(x).total, 0);
+    const dn = notes(no, "DN").reduce((n, x) => n + docTotals(x).total, 0);
+    return round2(docTotals(d).payable - cn + dn);
+  }
+  if (d.kind === "RI" || d.kind === "EXP") return d.payment ? 0 : docTotals(d).payable;
+  return 0;
+}
+
+/** ยอดที่ยังค้าง — นับเฉพาะใบเสร็จ/ใบสำคัญจ่ายที่รับหรือจ่ายเงินแล้ว */
+export function outstanding(no: string): number {
+  return Math.max(0, round2(owedTotal(no) - allocated(no, collected)));
+}
+
+/** ยอดที่ยังตัดได้ — หักใบเสร็จ/ใบสำคัญจ่ายที่ออกแล้วแต่ยังรอดำเนินการด้วย */
+export const available = (no: string) => Math.max(0, round2(outstanding(no) - allocated(no, pendingPay)));
+
+export type PayState = "ค้างชำระ" | "ชำระบางส่วน" | "ชำระแล้ว" | "เกินกำหนด" | "ยกเลิก";
+
+export function payState(no: string, asOf = TODAY): PayState {
+  const d = docOf(no);
+  if (!live(d)) return "ยกเลิก";
+  const owed = owedTotal(no);
+  const out = outstanding(no);
+  if (out <= 0) return "ชำระแล้ว";
+  if (d.dueDate < asOf) return "เกินกำหนด";
+  return out < owed ? "ชำระบางส่วน" : "ค้างชำระ";
+}
+
+function checkAllocations(contact: string, allocations: Allocation[], kinds: DocKind[], word: string) {
+  if (!allocations.length) throw new Error("เลือกเอกสารอย่างน้อยหนึ่งใบ");
+  for (const a of allocations) {
+    const d = findDoc(a.doc);
+    if (!d || !kinds.includes(d.kind) || !live(d)) throw new Error(\`\${a.doc} ไม่ใช่เอกสารที่\${word}ได้\`);
+    if (d.contact !== contact) throw new Error(\`\${a.doc} เป็นของ \${contactOf(d.contact)?.name ?? d.contact}\`);
+    if (!(a.amount > 0)) throw new Error(\`ยอดของ \${a.doc} ต้องมากกว่า 0\`);
+    const left = available(a.doc);
+    if (round2(a.amount) > left) throw new Error(\`\${a.doc} ค้างอยู่ \${money(left)} บาท \${word}เกินนี้ไม่ได้\`);
+  }
+}
+
+const refLines = (allocations: Allocation[]): LineInput[] =>
+  allocations.map((a) => ({ product: "", name: \`\${KIND_LABEL[docOf(a.doc).kind]} \${a.doc}\`, qty: 1, unit: "", price: round2(a.amount) }));
+
+/** ใบเสร็จรับเงินจากใบแจ้งหนี้ — รอดำเนินการจนกว่าจะบันทึกเก็บเงิน */
+export function createReceipt(input: { contact: string; date: string; allocations: Allocation[]; source?: string; note?: string }): Doc {
+  checkAllocations(input.contact, input.allocations, ["IV"], "รับชำระ");
+  return commit(() => {
+    const d = buildDoc(
+      {
+        kind: "RE", date: input.date, contact: input.contact, creditDays: 0, salesperson: "", project: "", reference: input.source ?? "",
+        warehouse: "", priceMode: "ไม่รวมภาษี", vat: false, discount: { type: "%", value: 0 }, whtRate: 0,
+        lines: refLines(input.allocations), note: input.note ?? "", source: input.source,
+      },
+      { refs: input.allocations.map((a) => ({ ...a, amount: round2(a.amount) })) },
+    );
+    DOCS.push(d);
+    return d;
+  });
+}
+
+export function collect(no: string, payment: Payment): Doc {
+  const d = docOf(no);
+  if (d.kind !== "RE" || d.status !== "รอดำเนินการ") throw new Error(\`\${no} ไม่ได้รอเก็บเงิน\`);
+  if (!payment.date || !payment.account) throw new Error("ใส่วันที่รับเงินและบัญชีที่รับ");
+  return commit(() => {
+    d.payment = { ...payment };
+    setStatus(d, "เก็บเงินแล้ว", \`เก็บเงิน \${payment.method} เข้าบัญชี \${payment.account}\`, payment.date);
+    if (d.source && findDoc(d.source)?.kind === "BL") setStatus(docOf(d.source), "เปิดใบเสร็จแล้ว", \`เก็บเงินตาม \${d.no}\`, payment.date);
+    return d;
+  });
+}
+
+/** ใบวางบิลรวม: รวมใบแจ้งหนี้ที่ยังค้างของลูกค้ารายเดียว */
+export function combinedBilling(contact: string, invoices: string[], date: string): Doc {
+  const allocations = invoices.map((no) => ({ doc: no, amount: available(no) }));
+  checkAllocations(contact, allocations, ["IV"], "วางบิล");
+  const c = contactOf(contact)!;
+  return commit(() => {
+    const d = buildDoc(
+      {
+        kind: "BL", date, contact, creditDays: c.creditDays, salesperson: "", project: "", reference: "", warehouse: "",
+        priceMode: "ไม่รวมภาษี", vat: false, discount: { type: "%", value: 0 }, whtRate: 0, lines: refLines(allocations), note: "",
+      },
+      { refs: allocations },
+    );
+    DOCS.push(d);
+    return d;
+  });
+}
+
+export function markBilled(no: string): Doc {
+  const d = docOf(no);
+  if (d.kind !== "BL" || d.status !== "รอวางบิล") throw new Error(\`\${no} ไม่ได้รอวางบิล\`);
+  return commit(() => {
+    setStatus(d, "วางบิลแล้ว", "วางบิลแล้ว");
+    return d;
+  });
+}
+
+/** สร้างใบเสร็จรวมจากใบวางบิลรวม ตัดยอดที่ยังค้างของทุกใบ */
+export function receiptFromBilling(no: string, date?: string): Doc {
+  const bl = docOf(no);
+  if (bl.kind !== "BL" || !bl.refs.length || !live(bl)) throw new Error(\`\${no} ไม่ใช่ใบวางบิลรวม\`);
+  const allocations = bl.refs.map((r) => ({ doc: r.doc, amount: available(r.doc) })).filter((a) => a.amount > 0);
+  if (!allocations.length) throw new Error(\`ใบแจ้งหนี้ใน \${no} ชำระครบแล้ว\`);
+  return createReceipt({ contact: bl.contact, date: date ?? (bl.date > TODAY ? bl.date : TODAY), allocations, source: no });
+}
+
+/** ใบสำคัญจ่าย: จ่ายใบรับสินค้าและค่าใช้จ่ายของผู้จำหน่ายรายเดียวในครั้งเดียว */
+export function createPaymentVoucher(input: { contact: string; date: string; allocations: Allocation[]; note?: string }): Doc {
+  checkAllocations(input.contact, input.allocations, ["RI", "EXP"], "จ่าย");
+  return commit(() => {
+    const d = buildDoc(
+      {
+        kind: "PAY", date: input.date, contact: input.contact, creditDays: 0, salesperson: "", project: "", reference: "",
+        warehouse: "", priceMode: "ไม่รวมภาษี", vat: false, discount: { type: "%", value: 0 }, whtRate: 0,
+        lines: refLines(input.allocations), note: input.note ?? "",
+      },
+      { refs: input.allocations.map((a) => ({ ...a, amount: round2(a.amount) })) },
+    );
+    DOCS.push(d);
+    return d;
+  });
+}
+
+export function pay(no: string, payment: Payment): Doc {
+  const d = docOf(no);
+  if (d.kind !== "PAY" || d.status !== "รอดำเนินการ") throw new Error(\`\${no} ไม่ได้รอจ่าย\`);
+  if (!payment.date || !payment.account) throw new Error("ใส่วันที่จ่ายและบัญชีที่จ่าย");
+  return commit(() => {
+    d.payment = { ...payment };
+    setStatus(d, "ชำระเงินแล้ว", \`จ่าย \${payment.method} จากบัญชี \${payment.account}\`, payment.date);
+    return d;
+  });
+}
+
+/** จ่ายค่าใช้จ่ายใบเดียวทันที (ไม่ผ่านใบสำคัญจ่าย) */
+export function payExpense(no: string, payment: Payment): Doc {
+  const d = docOf(no);
+  if (d.kind !== "EXP" || d.payment || !live(d)) throw new Error(\`\${no} ชำระไม่ได้\`);
+  if (allocated(no, (x) => live(x) && x.kind === "PAY")) throw new Error(\`\${no} อยู่ในใบสำคัญจ่ายแล้ว\`);
+  return commit(() => {
+    d.payment = { ...payment };
+    setStatus(d, "ชำระเงินแล้ว", \`ชำระ \${payment.method}\`, payment.date);
+    return d;
+  });
+}
+
+function noteFor(kind: "CN" | "DN", invoice: string, input: { reason: string; returnStock?: boolean; lines: LineInput[]; date?: string }): Doc {
+  const iv = docOf(invoice);
+  if (iv.kind !== "IV" || !live(iv)) throw new Error(\`\${invoice} ไม่ใช่ใบแจ้งหนี้ที่ใช้งานอยู่\`);
+  if (!input.reason.trim()) throw new Error("ใส่เหตุผลของการลดหนี้หรือเพิ่มหนี้");
+  const date = input.date ?? (iv.date > TODAY ? iv.date : TODAY);
+  const draft = { ...inputOf(iv), kind, date, discount: { type: "%" as const, value: 0 }, whtRate: 0, lines: input.lines, note: input.reason, source: invoice };
+  if (kind === "CN" && docTotals(draft).total > owedTotal(invoice)) throw new Error(\`ลดหนี้ได้ไม่เกิน \${money(owedTotal(invoice))} บาท\`);
+  return commit(() => {
+    const d = buildDoc(draft, { reason: input.reason.trim(), returnStock: kind === "CN" ? Boolean(input.returnStock) : undefined });
+    DOCS.push(d);
+    iv.history.push({ at: date, text: \`\${KIND_LABEL[kind]} \${d.no}: \${input.reason.trim()}\` });
+    return d;
+  });
+}
+
+export const creditNote = (invoice: string, input: { reason: string; returnStock: boolean; lines: LineInput[]; date?: string }) => noteFor("CN", invoice, input);
+export const debitNote = (invoice: string, input: { reason: string; lines: LineInput[]; date?: string }) => noteFor("DN", invoice, input);
+
+/** เอกสารที่ยังใช้งานอยู่ซึ่งสร้างจากหรืออ้างถึงใบนี้ */
+export function dependantsOf(no: string): string[] {
+  return DOCS.filter((d) => live(d) && d.no !== no && (d.source === no || d.refs.some((r) => r.doc === no))).map((d) => d.no);
+}
+
+/** ยกเลิกเอกสาร — ไม่ได้ถ้ามีใบอื่นที่ยังใช้งานอยู่อ้างถึง */
+export function voidDoc(no: string, reason: string): Doc {
+  const d = docOf(no);
+  if (!live(d)) throw new Error(\`\${no} ยกเลิกไปแล้ว\`);
+  if (!reason.trim()) throw new Error("ใส่เหตุผลที่ยกเลิก");
+  const deps = dependantsOf(no);
+  if (deps.length) throw new Error(\`ยกเลิกไม่ได้: \${deps.join(", ")} อ้างถึง \${no} ให้ยกเลิกใบนั้นก่อน\`);
+  return commit(() => {
+    d.reason = reason.trim();
+    setStatus(d, "ยกเลิก", \`ยกเลิก: \${reason.trim()}\`);
+    const src = d.source ? findDoc(d.source) : undefined;
+    if (src && live(src)) {
+      if (src.kind === "BL" && d.kind === "RE") setStatus(src, src.refs.length ? "วางบิลแล้ว" : src.status, \`ยกเลิก \${no}\`);
+      else if (["QT", "PO", "BL"].includes(src.kind) && dependantsOf(src.no).length === 0 && !["รออนุมัติ", "ไม่อนุมัติ"].includes(src.status)) {
+        setStatus(src, src.kind === "BL" ? "รอวางบิล" : "อนุมัติแล้ว", \`ยกเลิก \${no} — กลับมาดำเนินการต่อได้\`);
+      } else if (src.kind === "QT" && src.status === "ดำเนินการแล้ว" && quotedBilledPct(src.no) < 100 && quotedBilledPct(src.no) > 0) {
+        setStatus(src, "อนุมัติแล้ว", \`ยกเลิกงวด \${no}\`);
+      }
+    }
+    return d;
+  });
+}
+
+/* --------------------------------------------------------------- stock */
+
+export type Move = { date: string; doc: string; kind: string; product: string; warehouse: string; qty: number; cost?: number };
+
+/** ความเคลื่อนไหวสต๊อก (หน่วยหลัก): ยอดยกมา ขาย รับคืน รับเข้า โอน ปรับยอด */
+export function stockMoves(product?: string): Move[] {
+  const out: Move[] = [];
+  for (const p of PRODUCTS) {
+    if (product && p.code !== product) continue;
+    if (p.type !== "นับสต็อก") continue;
+    for (const o of p.opening) out.push({ date: "", doc: "ยอดยกมา", kind: "ยอดยกมา", product: p.code, warehouse: o.warehouse, qty: o.qty, cost: o.cost });
+  }
+  for (const d of DOCS) {
+    if (!live(d)) continue;
+    const sign = d.kind === "IV" || d.kind === "CA" ? -1 : d.kind === "RI" || (d.kind === "CN" && d.returnStock) || d.kind === "ADJ" ? 1 : 0;
+    if (d.kind === "TR") {
+      for (const l of d.lines) {
+        if (product && l.product !== product) continue;
+        out.push({ date: d.date, doc: d.no, kind: "โอนออก", product: l.product, warehouse: d.warehouse, qty: -l.qty });
+        out.push({ date: d.date, doc: d.no, kind: "โอนเข้า", product: l.product, warehouse: d.toWarehouse!, qty: l.qty });
+      }
+      continue;
+    }
+    if (!sign) continue;
+    const t = docTotals(d);
+    const share = t.subtotal ? t.afterDiscount / t.subtotal : 1;
+    for (const l of d.lines) {
+      if (!counted(l.product) || (product && l.product !== product)) continue;
+      const factor = unitFactor(l.product, l.unit);
+      const qty = l.qty * factor;
+      let cost: number | undefined;
+      if (d.kind === "RI") {
+        const net = l.price * share * (d.vat && d.priceMode === "รวมภาษี" ? 100 / 107 : 1);
+        cost = round2(net / factor);
+      }
+      const kind = d.kind === "ADJ" ? (l.qty >= 0 ? "ปรับเพิ่ม" : "ปรับลด") : d.kind === "RI" ? "รับเข้า" : d.kind === "CN" ? "รับคืน" : "ขายออก";
+      out.push({ date: d.date, doc: d.no, kind, product: l.product, warehouse: d.warehouse, qty: sign * qty, cost });
+    }
+  }
+  return out;
+}
+
+/** สินค้าคงเหลือ (หน่วยหลัก) ในคลังเดียว หรือทุกคลัง */
+export function onHand(product: string, warehouse?: string): number {
+  return round2(stockMoves(product).filter((m) => !warehouse || m.warehouse === warehouse).reduce((n, m) => n + m.qty, 0));
+}
+
+/** ต้นทุนเฉลี่ยต่อหน่วยหลัก จากยอดยกมาและใบรับสินค้า */
+export function avgCost(product: string): number {
+  const ins = stockMoves(product).filter((m) => m.cost !== undefined && m.qty > 0);
+  const qty = ins.reduce((n, m) => n + m.qty, 0);
+  if (!qty) return productOf(product)?.buyPrice ?? 0;
+  return round2(ins.reduce((n, m) => n + m.qty * (m.cost ?? 0), 0) / qty);
+}
+
+export function lowStock(): { product: Product; onHand: number }[] {
+  return PRODUCTS.filter((p) => p.type === "นับสต็อก" && p.minQty > 0)
+    .map((p) => ({ product: p, onHand: onHand(p.code) }))
+    .filter((x) => x.onHand < x.product.minQty);
+}
+
+type StockLine = { product: string; qty: number };
+
+export function transferStock(input: { date: string; from: string; to: string; lines: StockLine[]; note: string }): Doc {
+  if (!warehouseOf(input.from) || !warehouseOf(input.to)) throw new Error("เลือกคลังต้นทางและปลายทาง");
+  if (input.from === input.to) throw new Error("คลังต้นทางและปลายทางต้องต่างกัน");
+  const lines = input.lines.filter((l) => l.product && l.qty);
+  if (!lines.length) throw new Error("ต้องมีสินค้าอย่างน้อยหนึ่งรายการ");
+  for (const l of lines) {
+    if (!counted(l.product)) throw new Error(\`\${productOf(l.product)?.name ?? l.product} ไม่ได้นับสต็อก โอนไม่ได้\`);
+    if (!(l.qty > 0)) throw new Error("จำนวนที่โอนต้องมากกว่า 0");
+  }
+  assertStock(lines.map((l) => ({ ...l, unit: productOf(l.product)!.unit })), input.from);
+  return commit(() => {
+    const d = buildDoc(
+      {
+        kind: "TR", date: input.date, contact: "", creditDays: 0, salesperson: "", project: "", reference: "", warehouse: input.from,
+        priceMode: "ไม่รวมภาษี", vat: false, discount: { type: "%", value: 0 }, whtRate: 0,
+        lines: lines.map((l) => ({ product: l.product, name: productOf(l.product)!.name, qty: l.qty, unit: productOf(l.product)!.unit, price: 0 })),
+        note: input.note,
+      },
+      { toWarehouse: input.to },
+    );
+    DOCS.push(d);
+    return d;
+  });
+}
+
+export function adjustStock(input: { date: string; warehouse: string; reason: string; lines: StockLine[] }): Doc {
+  if (!warehouseOf(input.warehouse)) throw new Error("เลือกคลังสินค้า");
+  if (!input.reason.trim()) throw new Error("ใส่เหตุผลของการปรับยอด");
+  const lines = input.lines.filter((l) => l.product && l.qty);
+  if (!lines.length) throw new Error("ต้องมีสินค้าอย่างน้อยหนึ่งรายการ");
+  for (const l of lines) {
+    if (!counted(l.product)) throw new Error(\`\${productOf(l.product)?.name ?? l.product} ไม่ได้นับสต็อก\`);
+    const have = onHand(l.product, input.warehouse);
+    if (have + l.qty < 0) throw new Error(\`\${productOf(l.product)!.name} มีอยู่ \${have} \${productOf(l.product)!.unit} ปรับลดเกินนี้ไม่ได้\`);
+  }
+  return commit(() => {
+    const d = buildDoc(
+      {
+        kind: "ADJ", date: input.date, contact: "", creditDays: 0, salesperson: "", project: "", reference: "", warehouse: input.warehouse,
+        priceMode: "ไม่รวมภาษี", vat: false, discount: { type: "%", value: 0 }, whtRate: 0,
+        lines: lines.map((l) => ({ product: l.product, name: productOf(l.product)!.name, qty: l.qty, unit: productOf(l.product)!.unit, price: 0 })),
+        note: input.reason,
+      },
+      { reason: input.reason.trim() },
+    );
+    DOCS.push(d);
+    return d;
+  });
+}
+
+/* ---------------------------------------------------------- reporting */
+
+const inRange = (d: Doc, from: string, to: string) => d.date >= from && d.date <= to;
+
+/** เอกสารขายที่นับเป็นยอดขาย: ใบแจ้งหนี้และขายเงินสด หักใบลดหนี้ บวกใบเพิ่มหนี้ */
+export function salesDocs(from: string, to: string): Doc[] {
+  return DOCS.filter((d) => live(d) && ["IV", "CA", "CN", "DN"].includes(d.kind) && inRange(d, from, to));
+}
+export const signOf = (d: Doc) => (d.kind === "CN" ? -1 : 1);
+
+/** ยอดขายก่อนภาษี แยกตามกุญแจที่เลือก */
+export function salesBy(from: string, to: string, keyOf: (d: Doc, l: Line) => string): { key: string; qty: number; amount: number }[] {
+  const m = new Map<string, { qty: number; amount: number }>();
+  for (const d of salesDocs(from, to)) {
+    const t = docTotals(d);
+    const share = t.subtotal ? t.vatBase / t.subtotal : 0;
+    for (const l of d.lines) {
+      const key = keyOf(d, l);
+      const row = m.get(key) ?? { qty: 0, amount: 0 };
+      row.qty += signOf(d) * l.qty;
+      row.amount = round2(row.amount + signOf(d) * l.qty * l.price * share);
+      m.set(key, row);
+    }
+  }
+  return [...m.entries()].map(([key, v]) => ({ key, ...v })).sort((a, b) => b.amount - a.amount);
+}
+
+export type AgingRow = { contact: string; current: number; d30: number; d60: number; d90: number; over: number; total: number };
+
+/** ลูกหนี้หรือเจ้าหนี้ตามอายุหนี้ นับจากวันครบกำหนด */
+export function aging(kinds: DocKind[], asOf = TODAY): AgingRow[] {
+  const m = new Map<string, AgingRow>();
+  for (const d of DOCS) {
+    if (!kinds.includes(d.kind) || !live(d)) continue;
+    const out = outstanding(d.no);
+    if (out <= 0) continue;
+    const late = Math.floor((Date.parse(asOf) - Date.parse(d.dueDate)) / 86400000);
+    const row = m.get(d.contact) ?? { contact: d.contact, current: 0, d30: 0, d60: 0, d90: 0, over: 0, total: 0 };
+    const bucket = late <= 0 ? "current" : late <= 30 ? "d30" : late <= 60 ? "d60" : late <= 90 ? "d90" : "over";
+    row[bucket] = round2(row[bucket] + out);
+    row.total = round2(row.total + out);
+    m.set(d.contact, row);
+  }
+  return [...m.values()].sort((a, b) => b.total - a.total);
+}
+
+/** รายงานภาษีขายหรือภาษีซื้อของเดือน — ฐานภาษีและภาษีของเอกสารที่มีภาษี */
+export function vatReport(kinds: DocKind[], from: string, to: string) {
+  return DOCS.filter((d) => live(d) && kinds.includes(d.kind) && d.vat && inRange(d, from, to)).map((d) => {
+    const t = docTotals(d);
+    const s = d.kind === "CN" ? -1 : 1;
+    return { doc: d, base: s * t.vatBase, vat: s * t.vat };
+  });
+}
+
+/** ยอดรับเงินจริงของใบเสร็จและขายเงินสดในช่วง */
+export function collections(from: string, to: string) {
+  return DOCS.filter((d) => live(d) && d.payment && ["RE", "CA"].includes(d.kind) && d.payment.date >= from && d.payment.date <= to).map((d) => ({
+    doc: d,
+    amount: d.kind === "RE" ? round2(d.refs.reduce((n, r) => n + r.amount, 0)) : docTotals(d).payable,
+  }));
+}
+
+/* ------------------------------------------------------- sample records */
+
+const tid = withCheckDigit;
+
+function seed() {
+  const contacts: Contact[] = [
+    { code: "C-001", kind: "ลูกค้า", entity: "นิติบุคคล", name: "บจก. สยามดีไซน์สตูดิโอ", taxId: tid("010555812340"), branch: "สำนักงานใหญ่", address: "88 ซอยสุขุมวิท 21 แขวงคลองเตยเหนือ เขตวัฒนา กรุงเทพมหานคร 10110", contactName: "คุณปรียา", phone: "02-260-1188", email: "account@siamdesign.example", creditDays: 30 },
+    { code: "C-002", kind: "ลูกค้า", entity: "นิติบุคคล", name: "บจก. เอเชียโลจิสติกส์", taxId: tid("010554900271"), branch: "สาขาที่ 00002", address: "199 หมู่ 6 ถนนบางนา-ตราด ตำบลบางพลีใหญ่ อำเภอบางพลี จังหวัดสมุทรปราการ 10540", contactName: "คุณธีระ", phone: "02-316-7700", email: "ap@asialog.example", creditDays: 45 },
+    { code: "C-003", kind: "ลูกค้า", entity: "นิติบุคคล", name: "โรงเรียนอนุบาลบ้านรัก", taxId: tid("099400012845"), branch: "สำนักงานใหญ่", address: "45 ถนนงามวงศ์วาน ตำบลบางกระสอ อำเภอเมืองนนทบุรี จังหวัดนนทบุรี 11000", contactName: "คุณครูสุดา", phone: "02-580-3344", email: "", creditDays: 15 },
+    { code: "C-004", kind: "ลูกค้า", entity: "นิติบุคคล", name: "บจก. คลินิกทันตกรรมยิ้มสวย", taxId: tid("010556301129"), branch: "สำนักงานใหญ่", address: "12/3 ถนนพระราม 9 แขวงห้วยขวาง เขตห้วยขวาง กรุงเทพมหานคร 10310", contactName: "คุณหมอกานต์", phone: "02-643-9911", email: "admin@smileclinic.example", creditDays: 30 },
+    { code: "C-005", kind: "ลูกค้า", entity: "บุคคลธรรมดา", name: "คุณวรวุฒิ ใจดี", taxId: tid("310080012345"), branch: "สำนักงานใหญ่", address: "9/88 หมู่บ้านสวนหลวง แขวงสวนหลวง เขตสวนหลวง กรุงเทพมหานคร 10250", contactName: "คุณวรวุฒิ", phone: "081-234-5678", email: "", creditDays: 0 },
+    { code: "C-006", kind: "ลูกค้า", entity: "นิติบุคคล", name: "บจก. กรีนฟาร์มฟู้ด", taxId: tid("010556004478"), branch: "สำนักงานใหญ่", address: "77 หมู่ 2 ถนนพหลโยธิน ตำบลคลองหนึ่ง อำเภอคลองหลวง จังหวัดปทุมธานี 12120", contactName: "คุณมาลี", phone: "02-529-6060", email: "finance@greenfarm.example", creditDays: 30 },
+    { code: "V-001", kind: "ผู้จำหน่าย", entity: "นิติบุคคล", name: "บจก. ไอทีซัพพลาย", taxId: tid("010554812006"), branch: "สำนักงานใหญ่", address: "501 ถนนเพชรบุรี แขวงถนนพญาไท เขตราชเทวี กรุงเทพมหานคร 10400", contactName: "คุณเอก", phone: "02-656-2200", email: "sales@itsupply.example", creditDays: 30, bank: "กรุงเทพ 101-2-34567-8" },
+    { code: "V-002", kind: "ผู้จำหน่าย", entity: "นิติบุคคล", name: "บจก. เปเปอร์แลนด์", taxId: tid("010555200913"), branch: "สำนักงานใหญ่", address: "33 ถนนพระราม 2 แขวงแสมดำ เขตบางขุนเทียน กรุงเทพมหานคร 10150", contactName: "คุณนุช", phone: "02-415-1010", email: "order@paperland.example", creditDays: 15, bank: "กสิกรไทย 222-3-45678-9" },
+    { code: "V-003", kind: "ผู้จำหน่าย", entity: "นิติบุคคล", name: "หจก. ขนส่งด่วนพิเศษ", taxId: tid("010355800321"), branch: "สำนักงานใหญ่", address: "8 ถนนกาญจนาภิเษก แขวงบางแค เขตบางแค กรุงเทพมหานคร 10160", contactName: "คุณชัย", phone: "089-111-2233", email: "", creditDays: 7 },
+    { code: "V-004", kind: "ผู้จำหน่าย", entity: "นิติบุคคล", name: "บจก. ออฟฟิศเฟอร์นิเจอร์ไทย", taxId: tid("010555700456"), branch: "สำนักงานใหญ่", address: "120 ถนนรามอินทรา แขวงคันนายาว เขตคันนายาว กรุงเทพมหานคร 10230", contactName: "คุณศักดิ์", phone: "02-943-5500", email: "", creditDays: 30 },
+    { code: "V-005", kind: "ผู้จำหน่าย", entity: "นิติบุคคล", name: "การไฟฟ้านครหลวง", taxId: tid("099400016700"), branch: "สำนักงานใหญ่", address: "30 ซอยชิดลม ถนนเพลินจิต แขวงลุมพินี เขตปทุมวัน กรุงเทพมหานคร 10330", contactName: "", phone: "1130", email: "", creditDays: 0 },
+    { code: "V-006", kind: "ผู้จำหน่าย", entity: "บุคคลธรรมดา", name: "ร้านอาหารครัวไทยบ้านสวน", taxId: tid("310120045678"), branch: "สำนักงานใหญ่", address: "22 ถนนรัชดาภิเษก แขวงดินแดง เขตดินแดง กรุงเทพมหานคร 10400", contactName: "คุณป้าแดง", phone: "02-277-4545", email: "", creditDays: 0 },
+  ];
+  contacts.forEach(createContact);
+
+  const P = (p: Omit<Product, "barcode" | "description"> & Partial<Product>) => createProduct({ barcode: "", description: "", ...p });
+  P({ code: "P-1001", name: "เครื่องพิมพ์เลเซอร์ ขาวดำ", type: "นับสต็อก", category: "เครื่องพิมพ์", unit: "เครื่อง", units: [], salePrice: 6900, buyPrice: 5200, minQty: 5, opening: [{ warehouse: "WH-01", qty: 20, cost: 5200 }], barcode: "8850001010012" });
+  P({ code: "P-1002", name: "ตลับหมึกเลเซอร์", type: "นับสต็อก", category: "วัสดุสิ้นเปลือง", unit: "ตลับ", units: [{ unit: "กล่อง", factor: 10 }], salePrice: 1290, buyPrice: 850, minQty: 30, opening: [{ warehouse: "WH-01", qty: 120, cost: 850 }, { warehouse: "WH-02", qty: 20, cost: 850 }], barcode: "8850001010029" });
+  P({ code: "P-1003", name: "กระดาษ A4 80 แกรม", type: "นับสต็อก", category: "วัสดุสิ้นเปลือง", unit: "รีม", units: [{ unit: "ลัง", factor: 5 }], salePrice: 125, buyPrice: 98, minQty: 100, opening: [{ warehouse: "WH-01", qty: 600, cost: 98 }, { warehouse: "WH-02", qty: 80, cost: 98 }], barcode: "8850001010036" });
+  P({ code: "P-1004", name: "โน้ตบุ๊ก 14 นิ้ว Core i5", type: "นับสต็อก", category: "คอมพิวเตอร์", unit: "เครื่อง", units: [], salePrice: 24900, buyPrice: 21000, minQty: 3, opening: [{ warehouse: "WH-01", qty: 8, cost: 21000 }] });
+  P({ code: "P-1005", name: "จอมอนิเตอร์ 24 นิ้ว", type: "นับสต็อก", category: "คอมพิวเตอร์", unit: "เครื่อง", units: [], salePrice: 4590, buyPrice: 3600, minQty: 5, opening: [{ warehouse: "WH-01", qty: 15, cost: 3600 }] });
+  P({ code: "P-1006", name: "เมาส์ไร้สาย", type: "นับสต็อก", category: "อุปกรณ์เสริม", unit: "ชิ้น", units: [{ unit: "กล่อง", factor: 20 }], salePrice: 390, buyPrice: 220, minQty: 40, opening: [{ warehouse: "WH-01", qty: 150, cost: 220 }, { warehouse: "WH-02", qty: 30, cost: 220 }] });
+  P({ code: "P-1007", name: "คีย์บอร์ดไร้สาย", type: "นับสต็อก", category: "อุปกรณ์เสริม", unit: "ชิ้น", units: [], salePrice: 690, buyPrice: 450, minQty: 20, opening: [{ warehouse: "WH-01", qty: 60, cost: 450 }, { warehouse: "WH-02", qty: 10, cost: 450 }] });
+  P({ code: "P-1008", name: "เก้าอี้สำนักงานพนักพิงสูง", type: "นับสต็อก", category: "เฟอร์นิเจอร์", unit: "ตัว", units: [], salePrice: 3900, buyPrice: 2800, minQty: 4, opening: [{ warehouse: "WH-01", qty: 6, cost: 2800 }] });
+  P({ code: "N-3001", name: "แฟ้มเอกสารสันกว้าง", type: "ไม่นับสต็อก", category: "เครื่องเขียน", unit: "โหล", units: [], salePrice: 450, buyPrice: 300, minQty: 0, opening: [] });
+  P({ code: "S-2001", name: "ค่าบริการติดตั้งและตั้งค่าระบบ", type: "บริการ", category: "บริการ", unit: "งาน", units: [], salePrice: 1500, buyPrice: 0, minQty: 0, opening: [] });
+  P({ code: "S-2002", name: "สัญญาบำรุงรักษาอุปกรณ์รายปี", type: "บริการ", category: "บริการ", unit: "ปี", units: [], salePrice: 12000, buyPrice: 0, minQty: 0, opening: [] });
+  P({ code: "S-2003", name: "ค่าขนส่งสินค้า", type: "บริการ", category: "บริการ", unit: "เที่ยว", units: [], salePrice: 300, buyPrice: 0, minQty: 0, opening: [] });
+
+  const name = (code: string) => productOf(code)!.name;
+  const unit = (code: string) => productOf(code)!.unit;
+  const L = (code: string, qty: number, price?: number, u?: string): LineInput => ({ product: code, name: name(code), qty, unit: u ?? unit(code), price: price ?? productOf(code)!.salePrice });
+  const base = (kind: DocKind, date: string, contact: string, lines: LineInput[], over: Partial<DocInput> = {}): DocInput => ({
+    kind, date, contact, creditDays: contactOf(contact)?.creditDays ?? 0, salesperson: SALESPEOPLE[0], project: "", reference: "", warehouse: "WH-01",
+    priceMode: "ไม่รวมภาษี", vat: true, discount: { type: "%", value: 0 }, whtRate: 0, lines, note: "", ...over,
+  });
+  const cash = (date: string): Payment => ({ date, method: "เงินสด", account: "เงินสด", fee: 0 });
+  const transfer = (date: string, account = ACCOUNTS[1]): Payment => ({ date, method: "โอนเงิน", account, fee: 0 });
+
+  // ---- sales, July–September
+  const ivOld = createDoc(base("IV", "2026-07-15", "C-002", [L("P-1006", 40), L("P-1007", 20)], { salesperson: SALESPEOPLE[1] }));
+  collect(createReceipt({ contact: "C-002", date: "2026-08-20", allocations: [{ doc: ivOld.no, amount: 5000 }] }).no, transfer("2026-08-20"));
+
+  const ivPaper = createDoc(base("IV", "2026-08-10", "C-006", [L("P-1003", 100), L("S-2003", 1)], { salesperson: SALESPEOPLE[2] }));
+  const ivToner = createDoc(base("IV", "2026-08-18", "C-006", [L("P-1002", 6)], { salesperson: SALESPEOPLE[2] }));
+  markBilled(combinedBilling("C-006", [ivPaper.no, ivToner.no], "2026-08-25").no);
+
+  const qt1 = createDoc(base("QT", "2026-09-01", "C-001", [L("P-1001", 2), L("P-1002", 1, 12900, "กล่อง"), L("S-2001", 1)], { project: "ปรับปรุงห้องพิมพ์งาน" }));
+  approve(qt1.no);
+  const iv1 = convert(qt1.no, "IV", { date: "2026-09-02" });
+  collect(createReceipt({ contact: "C-001", date: "2026-09-15", allocations: [{ doc: iv1.no, amount: outstanding(iv1.no) }] }).no, transfer("2026-09-15"));
+  creditNote(iv1.no, { date: "2026-09-12", reason: "รับคืนตลับหมึกชำรุด 1 ตลับ", returnStock: true, lines: [{ product: "P-1002", name: name("P-1002"), qty: 1, unit: "ตลับ", price: 1290 }] });
+
+  const qt2 = createDoc(base("QT", "2026-09-05", "C-002", [L("P-1004", 3), L("P-1005", 3)], { discount: { type: "%", value: 5 }, salesperson: SALESPEOPLE[1], project: "อุปกรณ์สำนักงานสาขาบางนา" }));
+  approve(qt2.no);
+  const inst1 = instalment(qt2.no, "IV", 50, "2026-09-06");
+  collect(createReceipt({ contact: "C-002", date: "2026-09-20", allocations: [{ doc: inst1.no, amount: outstanding(inst1.no) }] }).no, { date: "2026-09-20", method: "เช็ค", account: ACCOUNTS[1], fee: 0, chequeNo: "0098712" });
+
+  const iv3 = createDoc(base("IV", "2026-09-08", "C-004", [L("P-1005", 2), L("S-2001", 1)]));
+  debitNote(iv3.no, { date: "2026-09-14", reason: "ค่าขนส่งนอกพื้นที่เพิ่มเติม", lines: [L("S-2003", 1)] });
+  createReceipt({ contact: "C-004", date: "2026-09-21", allocations: [{ doc: iv3.no, amount: 5000 }] });
+
+  createDoc(base("CA", "2026-09-10", "C-005", [L("P-1006", 2), L("P-1007", 1)], { warehouse: "WH-02", priceMode: "รวมภาษี", creditDays: 0, payment: cash("2026-09-10") }));
+  createDoc(base("CA", "2026-09-19", "C-005", [L("P-1003", 10)], { warehouse: "WH-02", priceMode: "รวมภาษี", creditDays: 0, payment: { date: "2026-09-19", method: "บัตรเครดิต", account: ACCOUNTS[1], fee: 23.25 } }));
+
+  createDoc(base("QT", "2026-09-10", "C-004", [L("P-1008", 4)], { salesperson: SALESPEOPLE[0] }));
+  const qtRejected = createDoc(base("QT", "2026-09-12", "C-006", [L("S-2002", 1)]));
+  reject(qtRejected.no, "ลูกค้าเลือกผู้ให้บริการรายอื่น");
+  approve(createDoc(base("QT", "2026-09-18", "C-003", [L("P-1003", 50), L("P-1002", 5)], { salesperson: SALESPEOPLE[2] })).no);
+  const qtDep = createDoc(base("QT", "2026-09-20", "C-001", [L("S-2002", 1)], { whtRate: 3, project: "บำรุงรักษาอุปกรณ์ปี 2570" }));
+  approve(qtDep.no);
+  deposit(qtDep.no, "IV", 3600, "2026-09-21");
+  createDoc(base("BL", "2026-09-21", "C-003", [L("N-3001", 4)], { salesperson: SALESPEOPLE[2] }));
+
+  // ---- purchasing and expenses
+  const po1 = createDoc(base("PO", "2026-09-03", "V-001", [L("P-1001", 10, 5200), L("P-1005", 5, 3500)]));
+  approve(po1.no);
+  const ri1 = convert(po1.no, "RI", { date: "2026-09-07" });
+  pay(createPaymentVoucher({ contact: "V-001", date: "2026-09-20", allocations: [{ doc: ri1.no, amount: outstanding(ri1.no) }] }).no, transfer("2026-09-20"));
+  approve(createDoc(base("PO", "2026-09-15", "V-002", [L("P-1003", 200, 95)])).no);
+  createDoc(base("PO", "2026-09-18", "V-004", [L("P-1008", 6, 2750)]));
+  createDoc(base("RI", "2026-08-20", "V-002", [L("P-1003", 300, 97)]));
+
+  createDoc(base("EXP", "2026-09-05", "V-003", [{ product: "", name: "ค่าขนส่งสินค้าไปลูกค้าต่างจังหวัด", qty: 1, unit: "เที่ยว", price: 1800, category: "ค่าขนส่งสินค้า/ลอจิสติกส์" }], { whtRate: 1, payment: transfer("2026-09-05") }));
+  createDoc(base("EXP", "2026-09-10", "V-005", [{ product: "", name: "ค่าไฟฟ้าเดือนสิงหาคม", qty: 1, unit: "เดือน", price: 3250, category: "ค่าไฟ" }], { payment: transfer("2026-09-10") }));
+  createDoc(base("EXP", "2026-09-16", "V-001", [{ product: "", name: "คอมพิวเตอร์ตั้งโต๊ะสำหรับฝ่ายบัญชี", qty: 1, unit: "เครื่อง", price: 25000, category: "คอมพิวเตอร์/อุปกรณ์ไอที" }]));
+  createDoc(base("EXP", "2026-09-20", "V-006", [{ product: "", name: "เลี้ยงรับรองลูกค้า", qty: 1, unit: "ครั้ง", price: 1200, category: "รับรอง/เลี้ยงลูกค้า" }], { vat: false, creditDays: 0 }));
+
+  // ---- stock
+  transferStock({ date: "2026-09-11", from: "WH-01", to: "WH-02", lines: [{ product: "P-1002", qty: 10 }, { product: "P-1003", qty: 50 }], note: "เติมของหน้าร้าน" });
+  adjustStock({ date: "2026-09-17", warehouse: "WH-02", reason: "ตรวจนับประจำเดือน พบขาด", lines: [{ product: "P-1006", qty: -2 }] });
+}
+
+seed();
+`,
+
+  "sl/docs.tsx": `import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { Download, Ellipsis, FilePlus2, Plus, Printer, Trash2 } from "lucide-react";
+import { Badge, Button, FIELD, Note, Overlay, Segmented } from "../ui";
+import type { Tone } from "../ui";
+import { ConfirmDialog, DataTable, Field, FormModal, Paper, bahtText, downloadCsv, money, notify, printDocument, useData } from "../kit";
+import type { Column } from "../kit";
+import {
+  ACCOUNTS, COMPANY, CONTACTS, DOCS, EXPENSE_CATEGORIES, KIND_LABEL, PAY_METHODS, PRODUCTS, SALESPEOPLE, TODAY, WAREHOUSES, WHT_RATES,
+  addDays, approve, available, collect, combinedBilling, contactOf, convert, counted, createDoc, createPaymentVoucher, createReceipt,
+  creditNote, debitNote, deposit, docErrors, docOf, docTotals, dependantsOf, duplicateDoc, findDoc, inputOf, instalment, isCustomer,
+  isSupplier, markBilled, outstanding, pay, payExpense, payState, productOf, quotedBilledPct, receiptFromBilling, reject, resetApproval,
+  thaiDate, unitFactor, updateDoc, voidDoc,
+} from "./data";
+import type { Doc, DocInput, DocKind, LineInput, PayMethod, Payment } from "./data";
+
+/**
+ * The document desk every trade screen shares: a list per kind, the form, the
+ * record with its next steps, the printed paper, and the dialogs those steps
+ * open. Purchasing renders the same desk over its own kinds, so a purchase order
+ * and a quotation are keyed, printed and voided the same way.
+ */
+
+/* --------------------------------------------------------------- inputs */
+
+export function Txt({ value, onChange, placeholder, error, type = "text" }: { value: string; onChange: (v: string) => void; placeholder?: string; error?: boolean; type?: string }) {
+  return (
+    <input
+      type={type}
+      className={FIELD + (error ? " border-rose-400 dark:border-rose-500" : "")}
+      value={value}
+      placeholder={placeholder}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
+export function Num({ value, onChange, error, step = "any", min }: { value: number; onChange: (v: number) => void; error?: boolean; step?: string; min?: number }) {
+  return (
+    <input
+      type="number"
+      step={step}
+      min={min}
+      className={FIELD + " text-right tabular-nums" + (error ? " border-rose-400 dark:border-rose-500" : "")}
+      value={Number.isFinite(value) ? value : 0}
+      onChange={(e) => onChange(Number(e.target.value))}
+    />
+  );
+}
+
+export function Pick({ value, onChange, options, error }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; error?: boolean }) {
+  return (
+    <select className={FIELD + (error ? " border-rose-400 dark:border-rose-500" : "")} value={value} onChange={(e) => onChange(e.target.value)}>
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function Area({ value, onChange, placeholder, rows = 3 }: { value: string; onChange: (v: string) => void; placeholder?: string; rows?: number }) {
+  return <textarea className={FIELD} rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+}
+
+export const has = (e: Record<string, string>) => Object.keys(e).length > 0;
+
+/* --------------------------------------------------------------- status */
+
+export const PURCHASE_SIDE: DocKind[] = ["PO", "RI", "EXP", "PAY"];
+const isPurchase = (k: DocKind) => PURCHASE_SIDE.includes(k);
+const owes = (k: DocKind) => k === "IV" || k === "RI" || k === "EXP";
+
+/** สถานะที่คนเห็น: ใบที่ตั้งหนี้บอกสถานะการชำระ ใบอื่นบอกสถานะของเอกสาร */
+export const shownStatus = (d: Doc) => (owes(d.kind) ? payState(d.no) : d.status);
+
+export const STATUS_OPTIONS: Record<DocKind, string[]> = {
+  QT: ["รออนุมัติ", "อนุมัติแล้ว", "ไม่อนุมัติ", "ดำเนินการแล้ว", "ยกเลิก"],
+  BL: ["รอวางบิล", "วางบิลแล้ว", "เปิดบิลแล้ว", "เปิดใบเสร็จแล้ว", "ยกเลิก"],
+  IV: ["ค้างชำระ", "ชำระบางส่วน", "เกินกำหนด", "ชำระแล้ว", "ยกเลิก"],
+  RE: ["รอดำเนินการ", "เก็บเงินแล้ว", "ยกเลิก"],
+  CA: ["เก็บเงินแล้ว", "ยกเลิก"],
+  CN: ["ดำเนินการแล้ว", "ยกเลิก"],
+  DN: ["ดำเนินการแล้ว", "ยกเลิก"],
+  PO: ["รออนุมัติ", "อนุมัติแล้ว", "ไม่อนุมัติ", "รับสินค้าแล้ว", "ยกเลิก"],
+  RI: ["ค้างชำระ", "ชำระบางส่วน", "เกินกำหนด", "ชำระแล้ว", "ยกเลิก"],
+  EXP: ["ค้างชำระ", "ชำระบางส่วน", "เกินกำหนด", "ชำระแล้ว", "ยกเลิก"],
+  PAY: ["รอดำเนินการ", "ชำระเงินแล้ว", "ยกเลิก"],
+  TR: ["โอนแล้ว", "ยกเลิก"],
+  ADJ: ["ปรับแล้ว", "ยกเลิก"],
+};
+
+export function toneOf(status: string): Tone {
+  if (["ยกเลิก"].includes(status)) return "idle";
+  if (["ไม่อนุมัติ", "เกินกำหนด"].includes(status)) return "bad";
+  if (["รออนุมัติ", "รอวางบิล", "รอดำเนินการ", "ค้างชำระ", "ชำระบางส่วน"].includes(status)) return "warn";
+  if (["อนุมัติแล้ว", "วางบิลแล้ว"].includes(status)) return "info";
+  return "ok";
+}
+
+export function StatusBadge({ d }: { d: Doc }) {
+  const s = shownStatus(d);
+  return (
+    <Badge tone={toneOf(s)} dot>
+      {s}
+    </Badge>
+  );
+}
+
+/* ---------------------------------------------------------------- acts */
+
+export type Act =
+  | { kind: "view"; no: string }
+  | { kind: "form"; docKind: DocKind; no?: string; initial?: DocInput }
+  | { kind: "print"; no: string }
+  | { kind: "convert"; no: string; to: DocKind }
+  | { kind: "part"; no: string; mode: "instalment" | "deposit" }
+  | { kind: "receipt"; invoice: string }
+  | { kind: "collect"; no: string }
+  | { kind: "pay"; no: string }
+  | { kind: "pay-expense"; no: string }
+  | { kind: "note"; invoice: string; noteKind: "CN" | "DN" }
+  | { kind: "void"; no: string }
+  | { kind: "reject"; no: string }
+  | { kind: "billing"; contact?: string }
+  | { kind: "voucher"; contact?: string; docs?: string[] };
+
+export type Open = (a: Act) => void;
+
+export type Step = { label: string; run: () => void; danger?: boolean };
+
+const doNow = (f: () => Doc | void, said: string) => () => {
+  try {
+    f();
+    notify(said);
+  } catch (e) {
+    notify(e instanceof Error ? e.message : "ทำรายการไม่สำเร็จ", "bad");
+  }
+};
+
+/** ขั้นถัดไปของเอกสาร — สิ่งเดียวกับที่เมนูสถานะของแต่ละแถวเสนอ */
+export function nextSteps(d: Doc, open: Open): Step[] {
+  if (d.status === "ยกเลิก") return [];
+  const out: Step[] = [];
+  const go = (to: DocKind) => () => open({ kind: "convert", no: d.no, to });
+  if (d.kind === "QT" || d.kind === "PO") {
+    if (d.status === "รออนุมัติ") {
+      out.push({ label: "อนุมัติ", run: doNow(() => approve(d.no), \`อนุมัติ \${d.no} แล้ว\`) });
+      out.push({ label: "ไม่อนุมัติ", run: () => open({ kind: "reject", no: d.no }), danger: true });
+    }
+    if (d.status === "อนุมัติแล้ว" && d.kind === "QT") {
+      const billed = quotedBilledPct(d.no) > 0;
+      if (!billed) {
+        out.push({ label: "สร้างใบวางบิล", run: go("BL") });
+        out.push({ label: "สร้างใบแจ้งหนี้/ใบกำกับภาษี", run: go("IV") });
+        out.push({ label: "สร้างใบกำกับภาษี/ใบเสร็จรับเงิน (เงินสด)", run: go("CA") });
+        out.push({ label: "สร้างใบสั่งซื้อ", run: go("PO") });
+      }
+      out.push({ label: billed ? \`แบ่งจ่ายงวดถัดไป (เหลือ \${100 - quotedBilledPct(d.no)}%)\` : "แบ่งจ่าย", run: () => open({ kind: "part", no: d.no, mode: "instalment" }) });
+      if (!billed) out.push({ label: "รับมัดจำ", run: () => open({ kind: "part", no: d.no, mode: "deposit" }) });
+    }
+    if (d.status === "อนุมัติแล้ว" && d.kind === "PO") out.push({ label: "สร้างใบรับสินค้า", run: go("RI") });
+    if (["อนุมัติแล้ว", "ไม่อนุมัติ", "ดำเนินการแล้ว"].includes(d.status) && dependantsOf(d.no).length === 0) {
+      out.push({ label: "รีเซ็ตเป็นรออนุมัติ", run: doNow(() => resetApproval(d.no), \`รีเซ็ต \${d.no} เป็นรออนุมัติแล้ว\`) });
+    }
+  }
+  if (d.kind === "BL") {
+    if (d.status === "รอวางบิล") out.push({ label: "วางบิลแล้ว", run: doNow(() => markBilled(d.no), \`บันทึกวางบิล \${d.no} แล้ว\`) });
+    if (d.refs.length && ["รอวางบิล", "วางบิลแล้ว"].includes(d.status) && d.refs.some((r) => available(r.doc) > 0)) {
+      out.push({ label: "สร้างใบเสร็จรวม", run: doNow(() => open({ kind: "view", no: receiptFromBilling(d.no).no }), "สร้างใบเสร็จรวมแล้ว — บันทึกเก็บเงินได้ในใบเสร็จ") });
+    }
+    if (!d.refs.length && ["รอวางบิล", "วางบิลแล้ว"].includes(d.status)) out.push({ label: "สร้างใบแจ้งหนี้/ใบกำกับภาษี", run: go("IV") });
+  }
+  if (d.kind === "IV") {
+    if (available(d.no) > 0) out.push({ label: "รับชำระเงิน", run: () => open({ kind: "receipt", invoice: d.no }) });
+    out.push({ label: "สร้างใบลดหนี้", run: () => open({ kind: "note", invoice: d.no, noteKind: "CN" }) });
+    out.push({ label: "สร้างใบเพิ่มหนี้", run: () => open({ kind: "note", invoice: d.no, noteKind: "DN" }) });
+  }
+  if (d.kind === "RE" && d.status === "รอดำเนินการ") out.push({ label: "เก็บเงิน", run: () => open({ kind: "collect", no: d.no }) });
+  if (d.kind === "PAY" && d.status === "รอดำเนินการ") out.push({ label: "บันทึกการจ่ายเงิน", run: () => open({ kind: "pay", no: d.no }) });
+  if ((d.kind === "RI" || d.kind === "EXP") && available(d.no) > 0) {
+    if (d.kind === "EXP" && outstanding(d.no) === docTotals(d).payable) out.push({ label: "บันทึกจ่ายเงิน", run: () => open({ kind: "pay-expense", no: d.no }) });
+    out.push({ label: "สร้างใบสำคัญจ่าย", run: () => open({ kind: "voucher", contact: d.contact, docs: [d.no] }) });
+  }
+  return out;
+}
+
+const EDITABLE: DocKind[] = ["QT", "BL", "IV", "CA", "PO", "RI", "EXP"];
+export const canEdit = (d: Doc) => EDITABLE.includes(d.kind) && d.status !== "ยกเลิก" && dependantsOf(d.no).length === 0 && !(d.kind === "BL" && d.refs.length) && !(d.kind === "EXP" && d.payment) && !d.part;
+
+/** คำสั่งทั่วไปของเอกสาร: แก้ไข พิมพ์ สร้างซ้ำ ยกเลิก */
+export function moreSteps(d: Doc, open: Open): Step[] {
+  const out: Step[] = [];
+  if (canEdit(d)) out.push({ label: "แก้ไข", run: () => open({ kind: "form", docKind: d.kind, no: d.no }) });
+  out.push({ label: "พิมพ์", run: () => open({ kind: "print", no: d.no }) });
+  if (!["RE", "PAY", "TR", "ADJ", "CN", "DN"].includes(d.kind) && !d.part) {
+    out.push({ label: "สร้างซ้ำ", run: doNow(() => open({ kind: "view", no: duplicateDoc(d.no).no }), \`สร้างสำเนา \${d.no} เป็นเอกสารใหม่แล้ว\`) });
+  }
+  if (d.status !== "ยกเลิก") out.push({ label: "ยกเลิกเอกสาร", run: () => open({ kind: "void", no: d.no }), danger: true });
+  return out;
+}
+
+/** เมนู ⋯ ของแถว — กดแล้วไม่เปิดเอกสาร เปิดเหนือทุกอย่างจึงไม่ถูกขอบตารางตัด */
+export function ActionMenu({ steps, label = "คำสั่ง" }: { steps: Step[]; label?: string }) {
+  const [at, setAt] = useState<{ top: number; right: number; up: boolean } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!at) return;
+    const close = (e: Event) => {
+      const t = e.target as Node;
+      if (menu.current?.contains(t) || button.current?.contains(t)) return;
+      setAt(null);
+    };
+    const shut = () => setAt(null);
+    document.addEventListener("mousedown", close);
+    window.addEventListener("scroll", shut, true);
+    window.addEventListener("resize", shut);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      window.removeEventListener("scroll", shut, true);
+      window.removeEventListener("resize", shut);
+    };
+  }, [at]);
+  if (!steps.length) return null;
+  const toggle = () => {
+    if (at) return setAt(null);
+    const r = button.current!.getBoundingClientRect();
+    const up = window.innerHeight - r.bottom < Math.min(360, steps.length * 36 + 16);
+    setAt({ top: up ? r.top - 4 : r.bottom + 4, right: window.innerWidth - r.right, up });
+  };
+  return (
+    <div onClick={(e) => e.stopPropagation()}>
+      <button
+        ref={button}
+        type="button"
+        aria-label={label}
+        aria-expanded={at !== null}
+        onClick={toggle}
+        className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+      >
+        <Ellipsis size={16} />
+      </button>
+      {at && (
+        <Overlay>
+          <div
+            ref={menu}
+            role="menu"
+            style={{ position: "fixed", right: at.right, ...(at.up ? { bottom: window.innerHeight - at.top } : { top: at.top }) }}
+            className="z-[80] max-h-[360px] min-w-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 text-[13px] shadow-xl dark:border-slate-700 dark:bg-slate-900"
+          >
+            {steps.map((s) => (
+              <button
+                key={s.label}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setAt(null);
+                  s.run();
+                }}
+                className={
+                  "block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800 " +
+                  (s.danger ? "text-rose-600 dark:text-rose-400" : "text-slate-700 dark:text-slate-200")
+                }
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </Overlay>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- list */
+
+const nameOf = (code: string) => contactOf(code)?.name ?? "—";
+
+export function DocList({ kind, open, extra }: { kind: DocKind; open: Open; extra?: ReactNode }) {
+  useData();
+  const [state, setState] = useState("ทั้งหมด");
+  const [q, setQ] = useState("");
+  const all = DOCS.filter((d) => d.kind === kind).sort((a, b) => (a.date === b.date ? b.no.localeCompare(a.no) : b.date.localeCompare(a.date)));
+  const counts = Object.fromEntries(STATUS_OPTIONS[kind].map((s) => [s, all.filter((d) => shownStatus(d) === s).length]));
+  const needle = q.trim().toLowerCase();
+  const rows = all.filter(
+    (d) =>
+      (state === "ทั้งหมด" || shownStatus(d) === state) &&
+      (!needle || [d.no, nameOf(d.contact), d.project, d.reference].some((t) => t.toLowerCase().includes(needle))),
+  );
+  const showDue = ["BL", "IV", "PO", "RI", "EXP"].includes(kind);
+  const showOut = owes(kind);
+  const columns: Column<Doc>[] = [
+    { key: "date", header: "วันที่", cell: (d) => thaiDate(d.date), sort: (a, b) => a.date.localeCompare(b.date) },
+    { key: "no", header: "เลขที่เอกสาร", cell: (d) => <span className="font-medium tabular-nums">{d.no}</span>, sort: (a, b) => a.no.localeCompare(b.no) },
+    {
+      key: "contact",
+      header: isPurchase(kind) ? "ชื่อผู้จำหน่าย/ชื่อโปรเจ็ค" : "ชื่อลูกค้า/ชื่อโปรเจ็ค",
+      cell: (d) => (
+        <div className="min-w-0">
+          <p className="truncate">{nameOf(d.contact)}</p>
+          {d.project && <p className="truncate text-[11.5px] text-slate-400">{d.project}</p>}
+        </div>
+      ),
+      sort: (a, b) => nameOf(a.contact).localeCompare(nameOf(b.contact)),
+    },
+    ...(showDue ? [{ key: "due", header: "วันครบกำหนด", cell: (d: Doc) => thaiDate(d.dueDate), sort: (a: Doc, b: Doc) => a.dueDate.localeCompare(b.dueDate) }] : []),
+    { key: "total", header: "ยอดรวมสุทธิ", align: "right", cell: (d) => <span className="tabular-nums">{money(docTotals(d).total)}</span>, sort: (a, b) => docTotals(a).total - docTotals(b).total },
+    ...(showOut ? [{ key: "out", header: "ค้างชำระ", align: "right" as const, cell: (d: Doc) => <span className="tabular-nums">{money(outstanding(d.no))}</span>, sort: (a: Doc, b: Doc) => outstanding(a.no) - outstanding(b.no) }] : []),
+    { key: "status", header: "สถานะ", cell: (d) => <StatusBadge d={d} /> },
+  ];
+  const exportCsv = () =>
+    downloadCsv(
+      \`\${KIND_LABEL[kind]}-\${TODAY}.csv\`,
+      ["วันที่", "เลขที่", isPurchase(kind) ? "ผู้จำหน่าย" : "ลูกค้า", "โปรเจ็ค", "ครบกำหนด", "ก่อนภาษี", "ภาษี", "ยอดรวมสุทธิ", "หัก ณ ที่จ่าย", "ค้างชำระ", "สถานะ"],
+      rows.map((d) => {
+        const t = docTotals(d);
+        return [d.date, d.no, nameOf(d.contact), d.project, d.dueDate, t.vatBase, t.vat, t.total, t.wht, owes(kind) ? outstanding(d.no) : 0, shownStatus(d)];
+      }),
+    );
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented options={["ทั้งหมด", ...STATUS_OPTIONS[kind]]} value={state} onChange={setState} counts={{ ทั้งหมด: all.length, ...counts }} />
+        <input className={FIELD + " ml-auto max-w-64"} placeholder="ค้นหาเลขที่ ชื่อ โปรเจ็ค" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Button variant="secondary" icon={<Download size={14} />} onClick={exportCsv}>
+          ส่งออก Excel
+        </Button>
+        {extra}
+      </div>
+      <DataTable
+        rows={rows}
+        columns={columns}
+        getId={(d) => d.no}
+        onOpen={(d) => open({ kind: "view", no: d.no })}
+        trailing={(d) => <ActionMenu steps={[...nextSteps(d, open), ...moreSteps(d, open)]} />}
+        empty={\`ยังไม่มี\${KIND_LABEL[kind]}ที่ตรงกับเงื่อนไข\`}
+      />
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- form */
+
+const PARTY = (k: DocKind) => (isPurchase(k) ? "ผู้จำหน่าย" : "ลูกค้า");
+const blankLine = (): LineInput => ({ product: "", name: "", qty: 1, unit: "", price: 0 });
+
+export function blankInput(kind: DocKind): DocInput {
+  return {
+    kind,
+    date: TODAY,
+    contact: "",
+    creditDays: 0,
+    salesperson: isPurchase(kind) ? "" : SALESPEOPLE[0],
+    project: "",
+    reference: "",
+    warehouse: WAREHOUSES[0].code,
+    priceMode: "ไม่รวมภาษี",
+    vat: true,
+    discount: { type: "%", value: 0 },
+    whtRate: 0,
+    lines: [blankLine(), blankLine(), blankLine()],
+    note: "",
+    payment: kind === "CA" ? { date: TODAY, method: "เงินสด", account: ACCOUNTS[0], fee: 0 } : undefined,
+  };
+}
+
+function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: LineInput[]; onChange: (l: LineInput[]) => void; error?: string }) {
+  const purchase = isPurchase(kind);
+  const expense = kind === "EXP";
+  const set = (i: number, patch: Partial<LineInput>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const pickProduct = (i: number, code: string) => {
+    const p = productOf(code);
+    if (!p) return set(i, { product: "", name: "", unit: "", price: 0 });
+    set(i, { product: p.code, name: p.name, unit: p.unit, price: purchase ? p.buyPrice : p.salePrice });
+  };
+  return (
+    <div>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+        <table className="w-full min-w-[760px] text-[13px]">
+          <thead className="bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+            <tr>
+              <th className="w-10 px-2 py-2 text-center font-medium">ลำดับ</th>
+              {!expense && <th className="w-44 px-2 py-2 text-left font-medium">สินค้า/บริการ</th>}
+              <th className="px-2 py-2 text-left font-medium">{expense ? "รายละเอียด" : "ชื่อสินค้า/รายละเอียด"}</th>
+              {expense && <th className="w-52 px-2 py-2 text-left font-medium">หมวดหมู่</th>}
+              <th className="w-24 px-2 py-2 text-right font-medium">จำนวน</th>
+              <th className="w-24 px-2 py-2 text-left font-medium">หน่วย</th>
+              <th className="w-32 px-2 py-2 text-right font-medium">ราคาต่อหน่วย</th>
+              <th className="w-32 px-2 py-2 text-right font-medium">ราคารวม</th>
+              <th className="w-10" />
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l, i) => {
+              const p = productOf(l.product);
+              const units = p ? [p.unit, ...p.units.map((u) => u.unit)] : [];
+              return (
+                <tr key={i} className="border-t border-slate-100 dark:border-slate-800">
+                  <td className="px-2 py-1.5 text-center tabular-nums text-slate-400">{i + 1}</td>
+                  {!expense && (
+                    <td className="px-2 py-1.5">
+                      <select className={FIELD + " py-1.5"} value={l.product} onChange={(e) => pickProduct(i, e.target.value)}>
+                        <option value="">— พิมพ์เอง —</option>
+                        {PRODUCTS.filter((x) => x.active !== false).map((x) => (
+                          <option key={x.code} value={x.code}>
+                            {x.code} · {x.name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  )}
+                  <td className="px-2 py-1.5">
+                    <input className={FIELD + " py-1.5"} value={l.name} placeholder="รายละเอียด" onChange={(e) => set(i, { name: e.target.value })} />
+                  </td>
+                  {expense && (
+                    <td className="px-2 py-1.5">
+                      <select className={FIELD + " py-1.5"} value={l.category ?? ""} onChange={(e) => set(i, { category: e.target.value })}>
+                        <option value="">— เลือกหมวดหมู่ —</option>
+                        {(["ค่าใช้จ่าย", "ต้นทุน", "สินทรัพย์"] as const).map((g) => (
+                          <optgroup key={g} label={g}>
+                            {EXPENSE_CATEGORIES.filter((c) => c.group === g).map((c) => (
+                              <option key={c.name} value={c.name}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </td>
+                  )}
+                  <td className="px-2 py-1.5">
+                    <input type="number" step="any" className={FIELD + " py-1.5 text-right tabular-nums"} value={l.qty} onChange={(e) => set(i, { qty: Number(e.target.value) })} />
+                  </td>
+                  <td className="px-2 py-1.5">
+                    {units.length > 1 ? (
+                      <select className={FIELD + " py-1.5"} value={l.unit} onChange={(e) => set(i, { unit: e.target.value, price: p ? (purchase ? p.buyPrice : p.salePrice) * unitFactor(p.code, e.target.value) : l.price })}>
+                        {units.map((u) => (
+                          <option key={u} value={u}>
+                            {u}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input className={FIELD + " py-1.5"} value={l.unit} onChange={(e) => set(i, { unit: e.target.value })} />
+                    )}
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <input type="number" step="any" className={FIELD + " py-1.5 text-right tabular-nums"} value={l.price} onChange={(e) => set(i, { price: Number(e.target.value) })} />
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{money(l.qty * l.price)}</td>
+                  <td className="px-1 py-1.5 text-center">
+                    <button type="button" aria-label="ลบแถว" className="text-slate-400 hover:text-rose-500" onClick={() => onChange(lines.filter((_, j) => j !== i))}>
+                      <Trash2 size={14} />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {error && <p className="mt-1.5 text-[12px] text-rose-600">{error}</p>}
+      <Button variant="ghost" icon={<Plus size={14} />} onClick={() => onChange([...lines, blankLine()])} className="mt-2">
+        เพิ่มแถวรายการ
+      </Button>
+    </div>
+  );
+}
+
+function TotalsBox({ input }: { input: Pick<DocInput, "lines" | "priceMode" | "vat" | "discount" | "whtRate"> }) {
+  const t = docTotals({ ...input, lines: input.lines.filter((l) => l.name.trim() && l.qty) });
+  const row = (label: string, value: number, strong = false) => (
+    <div className={"flex justify-between gap-6 " + (strong ? "border-t border-slate-300 pt-1.5 font-semibold text-slate-900 dark:border-slate-600 dark:text-white" : "text-slate-600 dark:text-slate-300")}>
+      <span>{label}</span>
+      <span className="tabular-nums">{money(value)}</span>
+    </div>
+  );
+  return (
+    <div className="space-y-1 rounded-xl bg-slate-50 p-4 text-[13px] dark:bg-slate-800/50">
+      {row("รวมเป็นเงิน", t.subtotal)}
+      {t.discount !== 0 && row("ส่วนลด", t.discount)}
+      {t.discount !== 0 && row("ราคาหลังหักส่วนลด", t.afterDiscount)}
+      {input.vat && input.priceMode === "รวมภาษี" && row("มูลค่าที่คำนวณภาษี", t.vatBase)}
+      {input.vat && row("ภาษีมูลค่าเพิ่ม 7%", t.vat)}
+      {row("จำนวนเงินรวมทั้งสิ้น", t.total, true)}
+      {t.wht > 0 && row(\`หักภาษี ณ ที่จ่าย \${input.whtRate}%\`, t.wht)}
+      {t.wht > 0 && row("ยอดชำระ", t.payable, true)}
+      <p className="pt-1 text-[11.5px] text-slate-400">({bahtText(t.total)})</p>
+    </div>
+  );
+}
+
+function PaymentFields({ value, onChange, word = "รับ" }: { value: Payment; onChange: (p: Payment) => void; word?: string }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label={\`วันที่\${word}เงิน\`}>
+        <Txt type="date" value={value.date} onChange={(v) => onChange({ ...value, date: v })} />
+      </Field>
+      <Field label="ช่องทาง">
+        <Pick value={value.method} onChange={(v) => onChange({ ...value, method: v as PayMethod, account: v === "เงินสด" ? "เงินสด" : value.account === "เงินสด" ? ACCOUNTS[1] : value.account })} options={PAY_METHODS.map((m) => ({ value: m, label: m }))} />
+      </Field>
+      <Field label={\`บัญชีที่\${word}เงิน\`}>
+        <Pick value={value.account} onChange={(v) => onChange({ ...value, account: v })} options={ACCOUNTS.map((a) => ({ value: a, label: a }))} />
+      </Field>
+      <Field label="ค่าธรรมเนียม (บาท)">
+        <Num value={value.fee} onChange={(v) => onChange({ ...value, fee: v })} min={0} />
+      </Field>
+      {value.method === "เช็ค" && (
+        <Field label="เลขที่เช็ค">
+          <Txt value={value.chequeNo ?? ""} onChange={(v) => onChange({ ...value, chequeNo: v })} />
+        </Field>
+      )}
+    </div>
+  );
+}
+
+export function DocFormModal({ docKind, no, initial, onClose, onSaved }: { docKind: DocKind; no?: string; initial?: DocInput; onClose: () => void; onSaved: (no: string) => void }) {
+  const was = no ? docOf(no) : undefined;
+  const [f, setF] = useState<DocInput>(() => initial ?? (was ? { ...inputOf(was), lines: [...inputOf(was).lines] } : blankInput(docKind)));
+  const [paid, setPaid] = useState(docKind === "EXP" && Boolean(f.payment));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [problem, setProblem] = useState("");
+  const set = (patch: Partial<DocInput>) => setF((x) => ({ ...x, ...patch }));
+  const contacts = CONTACTS.filter((c) => (isPurchase(docKind) ? isSupplier(c) : isCustomer(c)));
+  const party = contactOf(f.contact);
+  const stockKind = ["IV", "CA", "RI", "PO", "QT"].includes(docKind) && f.lines.some((l) => counted(l.product));
+  const payment: Payment = f.payment ?? { date: f.date, method: "โอนเงิน", account: ACCOUNTS[1], fee: 0 };
+
+  const save = () => {
+    const input = { ...f, payment: docKind === "CA" ? f.payment : docKind === "EXP" ? (paid ? payment : undefined) : f.payment };
+    const e = docErrors(input);
+    setErrors(e);
+    setProblem("");
+    if (has(e)) return;
+    try {
+      const d = was ? updateDoc(was.no, input) : createDoc(input);
+      notify(\`\${was ? "บันทึกการแก้ไข" : "บันทึก"}\${KIND_LABEL[docKind]} \${d.no} แล้ว\`);
+      onSaved(d.no);
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
+    }
+  };
+
+  return (
+    <FormModal open size="lg" title={was ? \`แก้ไข\${KIND_LABEL[docKind]} \${was.no}\` : \`สร้าง\${KIND_LABEL[docKind]}\`} subtitle={was ? undefined : "เลขที่เอกสารออกให้เมื่อบันทึก"} onClose={onClose}>
+      <div className="space-y-4">
+        <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
+          <div className="space-y-3">
+            <Field label={\`ชื่อ\${PARTY(docKind)}\`} error={errors.contact}>
+              <Pick
+                value={f.contact}
+                error={!!errors.contact}
+                onChange={(v) => set({ contact: v, creditDays: contactOf(v)?.creditDays ?? f.creditDays })}
+                options={[{ value: "", label: \`— เลือก\${PARTY(docKind)} —\` }, ...contacts.map((c) => ({ value: c.code, label: \`\${c.code} · \${c.name}\` }))]}
+              />
+            </Field>
+            {party && (
+              <div className="rounded-xl border border-slate-200 p-3 text-[12.5px] leading-relaxed text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                <p>{party.address}</p>
+                <p>
+                  เลขประจำตัวผู้เสียภาษี {party.taxId || "—"} · {party.branch}
+                </p>
+                {party.contactName && (
+                  <p>
+                    ผู้ติดต่อ {party.contactName} · {party.phone}
+                  </p>
+                )}
+              </div>
+            )}
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="โปรเจ็ค">
+                <Txt value={f.project} onChange={(v) => set({ project: v })} placeholder="ไม่ระบุ" />
+              </Field>
+              <Field label="เลขที่อ้างอิง">
+                <Txt value={f.reference} onChange={(v) => set({ reference: v })} placeholder="เช่น เลขที่ใบสั่งซื้อของลูกค้า" />
+              </Field>
+              <Field label="ราคาสินค้า">
+                <Pick value={f.priceMode} onChange={(v) => set({ priceMode: v as DocInput["priceMode"] })} options={[{ value: "ไม่รวมภาษี", label: "ราคาไม่รวมภาษี" }, { value: "รวมภาษี", label: "ราคารวมภาษี" }]} />
+              </Field>
+            </div>
+          </div>
+          <div className="space-y-3">
+            <Field label="วันที่" error={errors.date}>
+              <Txt type="date" value={f.date} onChange={(v) => set({ date: v })} />
+            </Field>
+            {docKind !== "CA" && (
+              <Field label="เครดิต (วัน)" hint={\`ครบกำหนด \${thaiDate(addDays(f.date, f.creditDays))}\`} error={errors.creditDays}>
+                <Num value={f.creditDays} onChange={(v) => set({ creditDays: v })} min={0} step="1" />
+              </Field>
+            )}
+            {!isPurchase(docKind) && (
+              <Field label="พนักงานขาย">
+                <Pick value={f.salesperson} onChange={(v) => set({ salesperson: v })} options={SALESPEOPLE.map((s) => ({ value: s, label: s }))} />
+              </Field>
+            )}
+            {(stockKind || ["IV", "CA", "RI"].includes(docKind)) && (
+              <Field label="คลังสินค้า" error={errors.warehouse}>
+                <Pick value={f.warehouse} onChange={(v) => set({ warehouse: v })} options={WAREHOUSES.map((w) => ({ value: w.code, label: w.name }))} />
+              </Field>
+            )}
+          </div>
+        </div>
+
+        <LinesEditor kind={docKind} lines={f.lines} onChange={(lines) => set({ lines })} error={errors.lines} />
+
+        <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="ส่วนลดทั้งเอกสาร" error={errors.discount}>
+                <div className="flex gap-2">
+                  <Num value={f.discount.value} onChange={(v) => set({ discount: { ...f.discount, value: v } })} min={0} />
+                  <select className={FIELD + " w-20"} value={f.discount.type} onChange={(e) => set({ discount: { ...f.discount, type: e.target.value as "%" | "บาท" } })}>
+                    <option value="%">%</option>
+                    <option value="บาท">บาท</option>
+                  </select>
+                </div>
+              </Field>
+              <Field label="ภาษีมูลค่าเพิ่ม">
+                <label className="flex h-10 items-center gap-2 text-[13px]">
+                  <input type="checkbox" checked={f.vat} onChange={(e) => set({ vat: e.target.checked })} /> คิดภาษี 7%
+                </label>
+              </Field>
+              <Field label="หักภาษี ณ ที่จ่าย" error={errors.whtRate}>
+                <Pick value={String(f.whtRate)} onChange={(v) => set({ whtRate: Number(v) })} options={WHT_RATES.map((r) => ({ value: String(r), label: r ? \`\${r}%\` : "ไม่หัก" }))} />
+              </Field>
+            </div>
+            <Field label="หมายเหตุ">
+              <Area value={f.note} onChange={(v) => set({ note: v })} placeholder="เงื่อนไขการชำระเงิน การส่งของ หรือข้อความที่พิมพ์ลงเอกสาร" />
+            </Field>
+            {docKind === "CA" && f.payment && (
+              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                <p className="mb-2 text-[12.5px] font-medium">การรับเงิน</p>
+                <PaymentFields value={f.payment} onChange={(p) => set({ payment: p })} />
+              </div>
+            )}
+            {docKind === "EXP" && (
+              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                <label className="flex items-center gap-2 text-[13px]">
+                  <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} /> ชำระเงินแล้ว
+                </label>
+                {paid && (
+                  <div className="mt-3">
+                    <PaymentFields value={payment} onChange={(p) => set({ payment: p })} word="จ่าย" />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          <TotalsBox input={f} />
+        </div>
+
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+          <Button variant="secondary" onClick={onClose}>
+            ปิดหน้าต่าง
+          </Button>
+          <Button onClick={save} icon={<FilePlus2 size={14} />}>
+            บันทึกเอกสาร
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+/* --------------------------------------------------------------- record */
+
+function Related({ no, open }: { no: string; open: Open }) {
+  return (
+    <button type="button" className="font-medium text-sky-600 hover:underline dark:text-sky-400" onClick={() => open({ kind: "view", no })}>
+      {no}
+    </button>
+  );
+}
+
+export function DocRecord({ no, open }: { no: string; open: Open }) {
+  useData();
+  const d = findDoc(no);
+  if (!d) return <Note tone="warn">ไม่พบเอกสาร {no}</Note>;
+  const t = docTotals(d);
+  const party = contactOf(d.contact);
+  const deps = DOCS.filter((x) => x.no !== d.no && (x.source === d.no || x.refs.some((r) => r.doc === d.no)));
+  const steps = nextSteps(d, open);
+  return (
+    <div className="space-y-4 text-[13px]">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-[12px] text-slate-500">{KIND_LABEL[d.kind]}</p>
+          <p className="text-[18px] font-semibold tabular-nums">{d.no}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <StatusBadge d={d} />
+            {d.part && <Badge tone="accent">{d.part.kind === "deposit" ? "เงินมัดจำ" : \`งวดที่ \${d.part.n} (\${d.part.pct}%)\`}</Badge>}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {steps.slice(0, 3).map((s) => (
+            <Button key={s.label} variant={s.danger ? "danger" : "primary"} onClick={s.run}>
+              {s.label}
+            </Button>
+          ))}
+          <Button variant="secondary" icon={<Printer size={14} />} onClick={() => open({ kind: "print", no: d.no })}>
+            พิมพ์
+          </Button>
+          <ActionMenu steps={[...steps.slice(3), ...moreSteps(d, open).filter((s) => s.label !== "พิมพ์")]} />
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          {d.kind === "TR" || d.kind === "ADJ" ? (
+            <>
+              <p className="text-[11.5px] text-slate-500">{d.kind === "TR" ? "โอนจากคลัง → ไปคลัง" : "คลังสินค้า"}</p>
+              <p className="font-medium">
+                {WAREHOUSES.find((w) => w.code === d.warehouse)?.name}
+                {d.toWarehouse && \` → \${WAREHOUSES.find((w) => w.code === d.toWarehouse)?.name}\`}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-[11.5px] text-slate-500">{PARTY(d.kind)}</p>
+              <p className="font-medium">{party?.name ?? "—"}</p>
+              <p className="text-slate-500">{party?.address}</p>
+              <p className="text-slate-500">
+                เลขประจำตัวผู้เสียภาษี {party?.taxId || "—"} · {party?.branch}
+              </p>
+            </>
+          )}
+        </div>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <dt className="text-slate-500">วันที่</dt>
+          <dd>{thaiDate(d.date)}</dd>
+          {owes(d.kind) || d.kind === "BL" || d.kind === "PO" ? (
+            <>
+              <dt className="text-slate-500">ครบกำหนด</dt>
+              <dd>{thaiDate(d.dueDate)}</dd>
+            </>
+          ) : null}
+          {d.salesperson && (
+            <>
+              <dt className="text-slate-500">พนักงานขาย</dt>
+              <dd>{d.salesperson}</dd>
+            </>
+          )}
+          {d.project && (
+            <>
+              <dt className="text-slate-500">โปรเจ็ค</dt>
+              <dd>{d.project}</dd>
+            </>
+          )}
+          {d.source && (
+            <>
+              <dt className="text-slate-500">สร้างจาก</dt>
+              <dd>
+                <Related no={d.source} open={open} />
+              </dd>
+            </>
+          )}
+          {owes(d.kind) && (
+            <>
+              <dt className="text-slate-500">ค้างชำระ</dt>
+              <dd className="font-semibold tabular-nums">{money(outstanding(d.no))} บาท</dd>
+            </>
+          )}
+        </dl>
+      </div>
+
+      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+        <table className="w-full text-[13px]">
+          <thead className="bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60">
+            <tr>
+              <th className="px-3 py-2 text-left font-medium">รายการ</th>
+              {d.kind === "EXP" && <th className="px-3 py-2 text-left font-medium">หมวดหมู่</th>}
+              <th className="px-3 py-2 text-right font-medium">จำนวน</th>
+              <th className="px-3 py-2 text-left font-medium">หน่วย</th>
+              {d.kind !== "TR" && d.kind !== "ADJ" && <th className="px-3 py-2 text-right font-medium">ราคาต่อหน่วย</th>}
+              {d.kind !== "TR" && d.kind !== "ADJ" && <th className="px-3 py-2 text-right font-medium">ราคารวม</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {d.lines.map((l) => (
+              <tr key={l.key} className="border-t border-slate-100 dark:border-slate-800">
+                <td className="px-3 py-2">
+                  {d.refs.length && findDoc(l.name.split(" ").at(-1) ?? "") ? (
+                    <>
+                      {l.name.split(" ").slice(0, -1).join(" ")} <Related no={l.name.split(" ").at(-1)!} open={open} />
+                    </>
+                  ) : (
+                    l.name
+                  )}
+                </td>
+                {d.kind === "EXP" && <td className="px-3 py-2 text-slate-500">{l.category ?? "—"}</td>}
+                <td className="px-3 py-2 text-right tabular-nums">{l.qty.toLocaleString("th-TH")}</td>
+                <td className="px-3 py-2">{l.unit}</td>
+                {d.kind !== "TR" && d.kind !== "ADJ" && <td className="px-3 py-2 text-right tabular-nums">{money(l.price)}</td>}
+                {d.kind !== "TR" && d.kind !== "ADJ" && <td className="px-3 py-2 text-right tabular-nums">{money(l.qty * l.price)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {d.kind !== "TR" && d.kind !== "ADJ" && (
+        <div className="grid gap-4 sm:grid-cols-[1fr_300px]">
+          <div className="space-y-2">
+            {d.note && <p className="whitespace-pre-line rounded-xl bg-slate-50 p-3 text-slate-600 dark:bg-slate-800/50 dark:text-slate-300">{d.note}</p>}
+            {d.payment && (
+              <Note tone="ok">
+                {d.kind === "PAY" || d.kind === "EXP" ? "จ่ายเงิน" : "รับเงิน"} {thaiDate(d.payment.date)} · {d.payment.method} · {d.payment.account}
+                {d.payment.chequeNo ? \` · เช็คเลขที่ \${d.payment.chequeNo}\` : ""}
+                {d.payment.fee ? \` · ค่าธรรมเนียม \${money(d.payment.fee)} บาท\` : ""}
+              </Note>
+            )}
+            {d.reason && d.status === "ยกเลิก" && <Note tone="idle">ยกเลิก: {d.reason}</Note>}
+          </div>
+          <TotalsBox input={d} />
+        </div>
+      )}
+      {(d.kind === "TR" || d.kind === "ADJ") && d.note && <Note tone="info">{d.note}</Note>}
+
+      {deps.length > 0 && (
+        <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <p className="mb-1.5 text-[12px] text-slate-500">เอกสารที่เกี่ยวข้อง</p>
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {deps.map((x) => (
+              <span key={x.no} className="inline-flex items-center gap-1.5">
+                {KIND_LABEL[x.kind]} <Related no={x.no} open={open} /> <StatusBadge d={x} />
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div>
+        <p className="mb-1.5 text-[12px] text-slate-500">ประวัติเอกสาร</p>
+        <ol className="space-y-1 border-l border-slate-200 pl-4 dark:border-slate-700">
+          {d.history.map((h, i) => (
+            <li key={i} className="text-slate-600 dark:text-slate-300">
+              <span className="tabular-nums text-slate-400">{thaiDate(h.at)}</span> · {h.text}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- paper */
+
+const PAPER_TITLE: Partial<Record<DocKind, string>> = {
+  IV: "ใบแจ้งหนี้ / ใบกำกับภาษี",
+  CA: "ใบกำกับภาษี / ใบเสร็จรับเงิน",
+  CN: "ใบลดหนี้ / ใบกำกับภาษี",
+  DN: "ใบเพิ่มหนี้ / ใบกำกับภาษี",
+};
+
+export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | "สำเนา" }) {
+  const t = docTotals(d);
+  const party = contactOf(d.contact);
+  const priced = d.kind !== "TR" && d.kind !== "ADJ";
+  return (
+    <Paper>
+      <div className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-slate-800 pb-4">
+        <div className="min-w-0">
+          <p className="text-[16px] font-bold text-slate-900">{COMPANY.name}</p>
+          <p className="mt-1 max-w-sm leading-relaxed text-slate-600">{COMPANY.address}</p>
+          <p className="text-slate-600">
+            เลขประจำตัวผู้เสียภาษี {COMPANY.taxId} · {COMPANY.branch}
+          </p>
+          <p className="text-slate-600">โทร {COMPANY.phone}</p>
+        </div>
+        <div className="text-right">
+          <p className="text-[18px] font-bold text-slate-900">{PAPER_TITLE[d.kind] ?? KIND_LABEL[d.kind]}</p>
+          <p className="mt-0.5 text-[11.5px] text-slate-500">{copy}</p>
+          {d.status === "ยกเลิก" && <p className="mt-1 text-[13px] font-bold text-rose-600">ยกเลิกแล้ว</p>}
+        </div>
+      </div>
+      <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_auto]">
+        <div className="rounded-md border border-slate-300 p-3">
+          <p className="text-[11px] text-slate-500">{d.kind === "TR" || d.kind === "ADJ" ? "คลังสินค้า" : PARTY(d.kind)}</p>
+          {d.kind === "TR" || d.kind === "ADJ" ? (
+            <p className="font-semibold text-slate-900">
+              {WAREHOUSES.find((w) => w.code === d.warehouse)?.name}
+              {d.toWarehouse && \` → \${WAREHOUSES.find((w) => w.code === d.toWarehouse)?.name}\`}
+            </p>
+          ) : (
+            <>
+              <p className="font-semibold text-slate-900">{party?.name}</p>
+              <p className="leading-relaxed text-slate-600">{party?.address}</p>
+              <p className="text-slate-600">
+                เลขประจำตัวผู้เสียภาษี {party?.taxId || "—"} · {party?.branch}
+              </p>
+            </>
+          )}
+        </div>
+        <dl className="grid min-w-52 grid-cols-[auto_1fr] content-start gap-x-4 gap-y-1 rounded-md border border-slate-300 p-3">
+          <dt className="text-slate-500">เลขที่</dt>
+          <dd className="text-right font-semibold tabular-nums text-slate-900">{d.no}</dd>
+          <dt className="text-slate-500">วันที่</dt>
+          <dd className="text-right tabular-nums">{thaiDate(d.date)}</dd>
+          {(owes(d.kind) || d.kind === "BL" || d.kind === "PO") && (
+            <>
+              <dt className="text-slate-500">ครบกำหนด</dt>
+              <dd className="text-right tabular-nums">{thaiDate(d.dueDate)}</dd>
+            </>
+          )}
+          {d.salesperson && (
+            <>
+              <dt className="text-slate-500">พนักงานขาย</dt>
+              <dd className="text-right">{d.salesperson}</dd>
+            </>
+          )}
+          {(d.reference || d.source) && (
+            <>
+              <dt className="text-slate-500">อ้างอิง</dt>
+              <dd className="text-right tabular-nums">{d.reference || d.source}</dd>
+            </>
+          )}
+        </dl>
+      </div>
+      <table className="mt-4 w-full border-collapse">
+        <thead>
+          <tr className="bg-slate-100 text-[11.5px] text-slate-600">
+            <th className="border border-slate-300 px-2 py-1.5 text-center font-medium">ลำดับ</th>
+            <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">รายการ</th>
+            <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">จำนวน</th>
+            <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">หน่วย</th>
+            {priced && <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">ราคาต่อหน่วย</th>}
+            {priced && <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">จำนวนเงิน</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {d.lines.map((l, i) => (
+            <tr key={l.key}>
+              <td className="border border-slate-300 px-2 py-1.5 text-center tabular-nums">{i + 1}</td>
+              <td className="border border-slate-300 px-2 py-1.5">{l.name}</td>
+              <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{l.qty.toLocaleString("th-TH")}</td>
+              <td className="border border-slate-300 px-2 py-1.5">{l.unit}</td>
+              {priced && <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(l.price)}</td>}
+              {priced && <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(l.qty * l.price)}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {priced && (
+        <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <p className="rounded-md bg-slate-100 px-3 py-2 font-medium text-slate-800">({bahtText(t.total)})</p>
+            {d.note && <p className="mt-2 whitespace-pre-line leading-relaxed text-slate-600">{d.note}</p>}
+            {d.payment && (
+              <p className="mt-2 text-slate-600">
+                ชำระโดย {d.payment.method} · {d.payment.account}
+                {d.payment.chequeNo ? \` · เช็คเลขที่ \${d.payment.chequeNo}\` : ""} · วันที่ {thaiDate(d.payment.date)}
+              </p>
+            )}
+          </div>
+          <dl className="grid min-w-60 grid-cols-[1fr_auto] gap-x-6 gap-y-1">
+            <dt className="text-slate-600">รวมเป็นเงิน</dt>
+            <dd className="text-right tabular-nums">{money(t.subtotal)}</dd>
+            {t.discount !== 0 && (
+              <>
+                <dt className="text-slate-600">ส่วนลด</dt>
+                <dd className="text-right tabular-nums">{money(t.discount)}</dd>
+              </>
+            )}
+            {d.vat && (
+              <>
+                <dt className="text-slate-600">มูลค่าที่คำนวณภาษี</dt>
+                <dd className="text-right tabular-nums">{money(t.vatBase)}</dd>
+                <dt className="text-slate-600">ภาษีมูลค่าเพิ่ม 7%</dt>
+                <dd className="text-right tabular-nums">{money(t.vat)}</dd>
+              </>
+            )}
+            <dt className="border-t border-slate-800 pt-1 font-bold text-slate-900">จำนวนเงินรวมทั้งสิ้น</dt>
+            <dd className="border-t border-slate-800 pt-1 text-right font-bold tabular-nums text-slate-900">{money(t.total)}</dd>
+            {t.wht > 0 && (
+              <>
+                <dt className="text-slate-600">หักภาษี ณ ที่จ่าย {d.whtRate}%</dt>
+                <dd className="text-right tabular-nums">{money(t.wht)}</dd>
+                <dt className="font-semibold text-slate-900">ยอดชำระ</dt>
+                <dd className="text-right font-semibold tabular-nums text-slate-900">{money(t.payable)}</dd>
+              </>
+            )}
+          </dl>
+        </div>
+      )}
+      <div className="mt-12 grid grid-cols-2 gap-8">
+        {[d.kind === "PO" ? "ผู้สั่งซื้อ" : isPurchase(d.kind) ? "ผู้รับของ/ผู้จ่ายเงิน" : "ผู้รับเอกสาร", "ผู้มีอำนาจลงนาม"].map((s) => (
+          <div key={s} className="text-center">
+            <div className="mx-auto h-10 w-40 border-b border-dotted border-slate-500" />
+            <p className="mt-1.5 text-slate-600">{s}</p>
+            <p className="text-[11px] text-slate-400">วันที่ ____/____/______</p>
+          </div>
+        ))}
+      </div>
+    </Paper>
+  );
+}
+
+export function PrintModal({ no, onClose }: { no: string; onClose: () => void }) {
+  const [copy, setCopy] = useState<"ต้นฉบับ" | "สำเนา">("ต้นฉบับ");
+  const d = docOf(no);
+  return (
+    <FormModal open size="lg" title={\`พิมพ์\${KIND_LABEL[d.kind]} \${d.no}\`} onClose={onClose}>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Segmented options={["ต้นฉบับ", "สำเนา"]} value={copy} onChange={(v) => setCopy(v as "ต้นฉบับ" | "สำเนา")} />
+        <Button className="ml-auto" icon={<Printer size={14} />} onClick={printDocument}>
+          พิมพ์ / บันทึกเป็น PDF
+        </Button>
+      </div>
+      <DocPaper d={d} copy={copy} />
+    </FormModal>
+  );
+}
+
+/* -------------------------------------------------------------- dialogs */
+
+export function ConvertDialog({ no, to, onClose, onDone }: { no: string; to: DocKind; onClose: () => void; onDone: (no: string) => void }) {
+  const src = docOf(no);
+  const [date, setDate] = useState(src.date > TODAY ? src.date : TODAY);
+  const [supplier, setSupplier] = useState("");
+  const [warehouse, setWarehouse] = useState(src.warehouse || WAREHOUSES[0].code);
+  const [payment, setPayment] = useState<Payment>({ date, method: "เงินสด", account: ACCOUNTS[0], fee: 0 });
+  const [problem, setProblem] = useState("");
+  const run = () => {
+    try {
+      const d = convert(no, to, { date, contact: to === "PO" ? supplier : undefined, payment: to === "CA" ? { ...payment, date } : undefined, warehouse });
+      notify(\`สร้าง\${KIND_LABEL[to]} \${d.no} จาก \${no} แล้ว\`);
+      onDone(d.no);
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "สร้างไม่สำเร็จ");
+    }
+  };
+  return (
+    <FormModal open title={\`สร้าง\${KIND_LABEL[to]}จาก \${no}\`} subtitle={\`รายการและยอดเงินตาม\${KIND_LABEL[src.kind]} แก้ไขต่อได้ภายหลัง\`} onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="วันที่เอกสาร">
+          <Txt type="date" value={date} onChange={setDate} />
+        </Field>
+        {to === "PO" && (
+          <Field label="ผู้จำหน่าย">
+            <Pick value={supplier} onChange={setSupplier} options={[{ value: "", label: "— เลือกผู้จำหน่าย —" }, ...CONTACTS.filter(isSupplier).map((c) => ({ value: c.code, label: c.name }))]} />
+          </Field>
+        )}
+        {["IV", "CA", "RI"].includes(to) && (
+          <Field label="คลังสินค้า" hint={to === "RI" ? "รับสินค้าเข้าคลังนี้" : "ตัดสต๊อกจากคลังนี้"}>
+            <Pick value={warehouse} onChange={setWarehouse} options={WAREHOUSES.map((w) => ({ value: w.code, label: w.name }))} />
+          </Field>
+        )}
+        {to === "CA" && <PaymentFields value={payment} onChange={setPayment} />}
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button onClick={run}>สร้าง{KIND_LABEL[to]}</Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+export function PartDialog({ no, mode, onClose, onDone }: { no: string; mode: "instalment" | "deposit"; onClose: () => void; onDone: (no: string) => void }) {
+  const src = docOf(no);
+  const t = docTotals(src);
+  const left = 100 - quotedBilledPct(no);
+  const [kind, setKind] = useState<"BL" | "IV" | "CA">("IV");
+  const [pct, setPct] = useState(Math.min(50, left));
+  const [amount, setAmount] = useState(Math.round(t.afterDiscount * 0.3));
+  const [problem, setProblem] = useState("");
+  const run = () => {
+    try {
+      const d = mode === "instalment" ? instalment(no, kind, pct) : deposit(no, kind, amount);
+      notify(\`สร้าง\${KIND_LABEL[kind]} \${d.no} แล้ว\`);
+      onDone(d.no);
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "สร้างไม่สำเร็จ");
+    }
+  };
+  return (
+    <FormModal open title={mode === "instalment" ? \`แบ่งจ่าย \${no}\` : \`รับมัดจำ \${no}\`} subtitle={\`ยอดก่อนภาษีของใบเสนอราคา \${money(t.afterDiscount)} บาท\`} onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="ออกเป็น">
+          <Pick value={kind} onChange={(v) => setKind(v as "BL" | "IV" | "CA")} options={(["BL", "IV", "CA"] as const).map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
+        </Field>
+        {mode === "instalment" ? (
+          <Field label="งวดนี้ (%)" hint={\`แบ่งจ่ายไปแล้ว \${quotedBilledPct(no)}% · เหลือ \${left}% · งวดนี้ \${money((t.afterDiscount * pct) / 100)} บาทก่อนภาษี\`}>
+            <Num value={pct} onChange={setPct} min={1} />
+          </Field>
+        ) : (
+          <Field label="เงินมัดจำ (บาท ก่อนภาษี)" hint="หักคืนในเอกสารใบสุดท้ายที่สร้างจากใบเสนอราคานี้">
+            <Num value={amount} onChange={setAmount} min={1} />
+          </Field>
+        )}
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button onClick={run}>สร้าง{KIND_LABEL[kind]}</Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+export function ReceiptDialog({ invoice, onClose, onDone }: { invoice: string; onClose: () => void; onDone: (no: string) => void }) {
+  const iv = docOf(invoice);
+  const [amount, setAmount] = useState(available(invoice));
+  const [now, setNow] = useState(true);
+  const [payment, setPayment] = useState<Payment>({ date: TODAY > iv.date ? TODAY : iv.date, method: "โอนเงิน", account: ACCOUNTS[1], fee: 0 });
+  const [problem, setProblem] = useState("");
+  const run = () => {
+    try {
+      const re = createReceipt({ contact: iv.contact, date: payment.date, allocations: [{ doc: invoice, amount }] });
+      if (now) collect(re.no, payment);
+      notify(now ? \`รับชำระ \${money(amount)} บาท ออกใบเสร็จ \${re.no} แล้ว\` : \`ออกใบเสร็จ \${re.no} รอเก็บเงิน\`);
+      onDone(re.no);
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "รับชำระไม่สำเร็จ");
+    }
+  };
+  return (
+    <FormModal open title={\`รับชำระ \${invoice}\`} subtitle={\`\${contactOf(iv.contact)?.name} · ค้างรับ \${money(available(invoice))} บาท\`} onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="ยอดรับชำระ (บาท)">
+          <Num value={amount} onChange={setAmount} min={0} />
+        </Field>
+        <label className="flex items-center gap-2 text-[13px]">
+          <input type="checkbox" checked={now} onChange={(e) => setNow(e.target.checked)} /> ได้รับเงินแล้ว (บันทึกเก็บเงินทันที)
+        </label>
+        <PaymentFields value={payment} onChange={setPayment} />
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button onClick={run}>ออกใบเสร็จรับเงิน</Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+export function PaymentDialog({ no, mode, onClose }: { no: string; mode: "collect" | "pay" | "pay-expense"; onClose: () => void }) {
+  const d = docOf(no);
+  const [payment, setPayment] = useState<Payment>({ date: TODAY > d.date ? TODAY : d.date, method: "โอนเงิน", account: ACCOUNTS[1], fee: 0 });
+  const [problem, setProblem] = useState("");
+  const amount = mode === "pay-expense" ? docTotals(d).payable : d.refs.reduce((n, r) => n + r.amount, 0);
+  const word = mode === "collect" ? "รับ" : "จ่าย";
+  const run = () => {
+    try {
+      if (mode === "collect") collect(no, payment);
+      else if (mode === "pay") pay(no, payment);
+      else payExpense(no, payment);
+      notify(\`บันทึก\${word}เงิน \${money(amount)} บาท ตาม \${no} แล้ว\`);
+      onClose();
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+    }
+  };
+  return (
+    <FormModal open title={mode === "collect" ? \`เก็บเงินตาม \${no}\` : \`บันทึกการจ่ายเงิน \${no}\`} subtitle={\`\${contactOf(d.contact)?.name} · \${money(amount)} บาท\`} onClose={onClose}>
+      <div className="space-y-3">
+        <PaymentFields value={payment} onChange={setPayment} word={word} />
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button onClick={run}>บันทึก{word}เงิน</Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+export function NoteDialog({ invoice, noteKind, onClose, onDone }: { invoice: string; noteKind: "CN" | "DN"; onClose: () => void; onDone: (no: string) => void }) {
+  const iv = docOf(invoice);
+  const [lines, setLines] = useState<LineInput[]>(
+    noteKind === "CN" ? iv.lines.map((l) => ({ product: l.product, name: l.name, qty: l.qty, unit: l.unit, price: l.price })) : [{ product: "", name: "", qty: 1, unit: "", price: 0 }],
+  );
+  const [reason, setReason] = useState("");
+  const [returnStock, setReturnStock] = useState(false);
+  const [problem, setProblem] = useState("");
+  const run = () => {
+    try {
+      const d = noteKind === "CN" ? creditNote(invoice, { reason, returnStock, lines }) : debitNote(invoice, { reason, lines });
+      notify(\`ออก\${KIND_LABEL[noteKind]} \${d.no} อ้างถึง \${invoice} แล้ว\`);
+      onDone(d.no);
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+    }
+  };
+  return (
+    <FormModal open size="lg" title={\`\${KIND_LABEL[noteKind]}ของ \${invoice}\`} subtitle={\`\${contactOf(iv.contact)?.name} · ยอดเดิม \${money(docTotals(iv).total)} บาท\`} onClose={onClose}>
+      <div className="space-y-3">
+        <Field label={noteKind === "CN" ? "เหตุผลที่ลดหนี้" : "เหตุผลที่เพิ่มหนี้"}>
+          <Txt value={reason} onChange={setReason} placeholder={noteKind === "CN" ? "เช่น รับคืนสินค้าชำรุด ลดราคา" : "เช่น ค่าขนส่งเพิ่มเติม"} />
+        </Field>
+        <LinesEditor kind={noteKind} lines={lines} onChange={setLines} />
+        {noteKind === "CN" && (
+          <label className="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" checked={returnStock} onChange={(e) => setReturnStock(e.target.checked)} /> รับสินค้าคืนเข้าคลัง ({WAREHOUSES.find((w) => w.code === iv.warehouse)?.name})
+          </label>
+        )}
+        <TotalsBox input={{ lines, priceMode: iv.priceMode, vat: iv.vat, discount: { type: "%", value: 0 }, whtRate: 0 }} />
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button onClick={run}>บันทึก{KIND_LABEL[noteKind]}</Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+export function ReasonDialog({ no, mode, onClose }: { no: string; mode: "void" | "reject"; onClose: () => void }) {
+  const [reason, setReason] = useState("");
+  const [problem, setProblem] = useState("");
+  const d = docOf(no);
+  const deps = mode === "void" ? dependantsOf(no) : [];
+  return (
+    <ConfirmDialog
+      open
+      title={mode === "void" ? \`ยกเลิก \${no}\` : \`ไม่อนุมัติ \${no}\`}
+      subject={\`\${KIND_LABEL[d.kind]} · \${contactOf(d.contact)?.name ?? ""} · \${money(docTotals(d).total)} บาท\`}
+      body={
+        deps.length ? (
+          <Note tone="bad">ยกเลิกไม่ได้: {deps.join(", ")} อ้างถึงเอกสารนี้ ให้ยกเลิกใบนั้นก่อน</Note>
+        ) : mode === "void" ? (
+          "เอกสารที่ยกเลิกยังอยู่ในระบบพร้อมเหตุผล ไม่นับในยอดขาย ยอดค้าง และสต๊อก"
+        ) : (
+          "ใบนี้จะสร้างเอกสารต่อไม่ได้จนกว่าจะรีเซ็ตเป็นรออนุมัติ"
+        )
+      }
+      fields={
+        <div className="space-y-2">
+          <Txt value={reason} onChange={setReason} placeholder="เหตุผล" />
+          {problem && <p className="text-[12px] text-rose-600">{problem}</p>}
+        </div>
+      }
+      confirmLabel={mode === "void" ? "ยกเลิกเอกสาร" : "ไม่อนุมัติ"}
+      disabled={deps.length > 0 || !reason.trim()}
+      onConfirm={() => {
+        try {
+          if (mode === "void") voidDoc(no, reason);
+          else reject(no, reason);
+          notify(mode === "void" ? \`ยกเลิก \${no} แล้ว\` : \`ไม่อนุมัติ \${no}\`, mode === "void" ? "warn" : "ok");
+          onClose();
+        } catch (e) {
+          setProblem(e instanceof Error ? e.message : "ทำรายการไม่สำเร็จ");
+        }
+      }}
+      onCancel={onClose}
+    />
+  );
+}
+
+/** เลือกเอกสารค้างของคู่ค้ารายเดียว — ใช้ทั้งใบวางบิลรวมและใบสำคัญจ่าย */
+function PickOpenDocs({ kinds, contact, setContact, picked, setPicked, partyWord }: { kinds: DocKind[]; contact: string; setContact: (v: string) => void; picked: Set<string>; setPicked: (s: Set<string>) => void; partyWord: string }) {
+  const open = DOCS.filter((d) => kinds.includes(d.kind) && d.contact === contact && available(d.no) > 0);
+  const parties = CONTACTS.filter((c) => DOCS.some((d) => kinds.includes(d.kind) && d.contact === c.code && available(d.no) > 0));
+  return (
+    <div className="space-y-3">
+      <Field label={partyWord}>
+        <Pick
+          value={contact}
+          onChange={(v) => {
+            setContact(v);
+            setPicked(new Set());
+          }}
+          options={[{ value: "", label: \`— เลือก\${partyWord} —\` }, ...parties.map((c) => ({ value: c.code, label: c.name }))]}
+        />
+      </Field>
+      {contact && (
+        <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+          {open.length === 0 && <p className="p-3 text-slate-500">ไม่มีเอกสารค้าง</p>}
+          {open.map((d) => (
+            <label key={d.no} className="flex cursor-pointer items-center gap-3 px-3 py-2 text-[13px]">
+              <input
+                type="checkbox"
+                checked={picked.has(d.no)}
+                onChange={(e) => {
+                  const next = new Set(picked);
+                  if (e.target.checked) next.add(d.no);
+                  else next.delete(d.no);
+                  setPicked(next);
+                }}
+              />
+              <span className="font-medium tabular-nums">{d.no}</span>
+              <span className="text-slate-500">ครบกำหนด {thaiDate(d.dueDate)}</span>
+              <Badge tone={toneOf(payState(d.no))}>{payState(d.no)}</Badge>
+              <span className="ml-auto tabular-nums">{money(available(d.no))}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function BillingDialog({ contact: start, onClose, onDone }: { contact?: string; onClose: () => void; onDone: (no: string) => void }) {
+  const [contact, setContact] = useState(start ?? "");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [date, setDate] = useState(TODAY);
+  const [problem, setProblem] = useState("");
+  const total = [...picked].reduce((n, no) => n + available(no), 0);
+  return (
+    <FormModal open title="สร้างใบวางบิลรวม" subtitle="รวมใบแจ้งหนี้ที่ยังค้างของลูกค้ารายเดียวไว้ในใบวางบิลใบเดียว" onClose={onClose}>
+      <div className="space-y-3">
+        <PickOpenDocs kinds={["IV"]} contact={contact} setContact={setContact} picked={picked} setPicked={setPicked} partyWord="ลูกค้า" />
+        <Field label="วันที่วางบิล">
+          <Txt type="date" value={date} onChange={setDate} />
+        </Field>
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex items-center justify-end gap-2">
+          <span className="mr-auto text-[13px] text-slate-500">
+            {picked.size} ใบ · {money(total)} บาท
+          </span>
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            disabled={!picked.size}
+            onClick={() => {
+              try {
+                const d = combinedBilling(contact, [...picked], date);
+                notify(\`สร้างใบวางบิลรวม \${d.no} แล้ว\`);
+                onDone(d.no);
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "สร้างไม่สำเร็จ");
+              }
+            }}
+          >
+            สร้างใบวางบิลรวม
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+export function VoucherDialog({ contact: start, docs, onClose, onDone }: { contact?: string; docs?: string[]; onClose: () => void; onDone: (no: string) => void }) {
+  const [contact, setContact] = useState(start ?? "");
+  const [picked, setPicked] = useState<Set<string>>(new Set(docs ?? []));
+  const [date, setDate] = useState(TODAY);
+  const [payNow, setPayNow] = useState(false);
+  const [payment, setPayment] = useState<Payment>({ date: TODAY, method: "โอนเงิน", account: ACCOUNTS[1], fee: 0 });
+  const [problem, setProblem] = useState("");
+  const total = [...picked].reduce((n, no) => n + available(no), 0);
+  return (
+    <FormModal open title="สร้างใบสำคัญจ่าย" subtitle="จ่ายใบรับสินค้าและค่าใช้จ่ายของผู้จำหน่ายรายเดียวในครั้งเดียว" onClose={onClose}>
+      <div className="space-y-3">
+        <PickOpenDocs kinds={["RI", "EXP"]} contact={contact} setContact={setContact} picked={picked} setPicked={setPicked} partyWord="ผู้จำหน่าย" />
+        <Field label="วันที่เอกสาร">
+          <Txt type="date" value={date} onChange={setDate} />
+        </Field>
+        <label className="flex items-center gap-2 text-[13px]">
+          <input type="checkbox" checked={payNow} onChange={(e) => setPayNow(e.target.checked)} /> จ่ายเงินแล้ว (บันทึกการจ่ายทันที)
+        </label>
+        {payNow && <PaymentFields value={payment} onChange={setPayment} word="จ่าย" />}
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex items-center justify-end gap-2">
+          <span className="mr-auto text-[13px] text-slate-500">
+            {picked.size} ใบ · {money(total)} บาท
+          </span>
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            disabled={!picked.size}
+            onClick={() => {
+              try {
+                const d = createPaymentVoucher({ contact, date, allocations: [...picked].map((no) => ({ doc: no, amount: available(no) })) });
+                if (payNow) pay(d.no, payment);
+                notify(\`สร้างใบสำคัญจ่าย \${d.no}\${payNow ? " และบันทึกจ่ายเงินแล้ว" : ""}\`);
+                onDone(d.no);
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "สร้างไม่สำเร็จ");
+              }
+            }}
+          >
+            สร้างใบสำคัญจ่าย
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+/* ---------------------------------------------------------------- desk */
+
+/**
+ * เจ้าของหน้าต่างทั้งหมดของเอกสาร: แฟ้มเอกสาร ฟอร์ม และกล่องโต้ตอบ
+ * หน้าจอใดก็เรียก open() ได้ เอกสารที่สร้างใหม่เปิดแฟ้มของมันต่อทันที
+ */
+export function useDesk() {
+  const [view, setView] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Act | null>(null);
+  const open: Open = (a) => {
+    if (a.kind === "view") {
+      setDialog(null);
+      setView(a.no);
+    } else setDialog(a);
+  };
+  const close = () => setDialog(null);
+  const show = (no: string) => {
+    setDialog(null);
+    setView(no);
+  };
+  const panels = (
+    <>
+      <FormModal open={view !== null} size="lg" title={view ? \`\${KIND_LABEL[docOf(view).kind]} \${view}\` : ""} onClose={() => setView(null)}>
+        {view && <DocRecord no={view} open={open} />}
+      </FormModal>
+      {dialog?.kind === "form" && <DocFormModal docKind={dialog.docKind} no={dialog.no} initial={dialog.initial} onClose={close} onSaved={show} />}
+      {dialog?.kind === "print" && <PrintModal no={dialog.no} onClose={close} />}
+      {dialog?.kind === "convert" && <ConvertDialog no={dialog.no} to={dialog.to} onClose={close} onDone={show} />}
+      {dialog?.kind === "part" && <PartDialog no={dialog.no} mode={dialog.mode} onClose={close} onDone={show} />}
+      {dialog?.kind === "receipt" && <ReceiptDialog invoice={dialog.invoice} onClose={close} onDone={show} />}
+      {dialog?.kind === "collect" && <PaymentDialog no={dialog.no} mode="collect" onClose={close} />}
+      {dialog?.kind === "pay" && <PaymentDialog no={dialog.no} mode="pay" onClose={close} />}
+      {dialog?.kind === "pay-expense" && <PaymentDialog no={dialog.no} mode="pay-expense" onClose={close} />}
+      {dialog?.kind === "note" && <NoteDialog invoice={dialog.invoice} noteKind={dialog.noteKind} onClose={close} onDone={show} />}
+      {(dialog?.kind === "void" || dialog?.kind === "reject") && <ReasonDialog no={dialog.no} mode={dialog.kind} onClose={close} />}
+      {dialog?.kind === "billing" && <BillingDialog contact={dialog.contact} onClose={close} onDone={show} />}
+      {dialog?.kind === "voucher" && <VoucherDialog contact={dialog.contact} docs={dialog.docs} onClose={close} onDone={show} />}
+    </>
+  );
+  return { open, panels, view };
+}
+
+/** ปุ่มสร้างเอกสาร */
+export function NewButton({ kind, open, label }: { kind: DocKind; open: Open; label?: string }) {
+  return (
+    <Button icon={<Plus size={14} />} onClick={() => open({ kind: "form", docKind: kind })}>
+      {label ?? \`สร้าง\${KIND_LABEL[kind]}\`}
+    </Button>
+  );
+}
+
+/** ยอดรวมที่ตัวกรองเห็น — ใช้หัวรายการ */
+export function useTotals(kind: DocKind) {
+  const v = useData();
+  return useMemo(() => {
+    const docs = DOCS.filter((d) => d.kind === kind && d.status !== "ยกเลิก");
+    return { count: docs.length, total: docs.reduce((n, d) => n + docTotals(d).total, 0), out: owes(kind) ? docs.reduce((n, d) => n + outstanding(d.no), 0) : 0 };
+    // v is the data version: the arrays are mutated in place
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, v]);
+}
+`,
+
+  "sl/reports.tsx": `import { useState } from "react";
+import type { ReactNode } from "react";
+import { Download, Printer } from "lucide-react";
+import { Button, Segmented, Select } from "../ui";
+import { FormModal, Paper, downloadCsv, money, printDocument, useData } from "../kit";
+import { COMPANY, DOCS, TODAY, aging, collections, contactOf, docTotals, salesBy, salesDocs, signOf, thaiDate, vatReport } from "./data";
+import type { Doc } from "./data";
+import { shownStatus } from "./docs";
+import type { Open } from "./docs";
+
+/**
+ * รายงานขาย — ทุกตัวเลขอ่านจากเอกสารที่ออกจริงในช่วงที่เลือก
+ * ใบลดหนี้หักออก ใบเพิ่มหนี้บวกเข้า เอกสารที่ยกเลิกไม่นับ
+ */
+
+export type Period = { label: string; from: string; to: string };
+
+const ym = TODAY.slice(0, 7);
+const lastDay = (ymStr: string) => {
+  const [y, m] = ymStr.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+};
+const shiftMonth = (ymStr: string, by: number) => {
+  const [y, m] = ymStr.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + by, 1));
+  return d.toISOString().slice(0, 7);
+};
+
+export const PERIODS: Period[] = [
+  { label: "เดือนนี้", from: \`\${ym}-01\`, to: lastDay(ym) },
+  { label: "เดือนก่อน", from: \`\${shiftMonth(ym, -1)}-01\`, to: lastDay(shiftMonth(ym, -1)) },
+  { label: "3 เดือนล่าสุด", from: \`\${shiftMonth(ym, -2)}-01\`, to: lastDay(ym) },
+  { label: "ปีนี้", from: \`\${TODAY.slice(0, 4)}-01-01\`, to: \`\${TODAY.slice(0, 4)}-12-31\` },
+];
+
+export const periodOf = (label: string) => PERIODS.find((p) => p.label === label) ?? PERIODS[0];
+
+type Table = { head: string[]; rows: (string | number)[][]; right: number[]; total?: (string | number)[]; open?: (string | undefined)[] };
+
+/** ตารางรายงาน พร้อมส่งออกและพิมพ์ — ตัวเลขชิดขวา แถวที่เป็นเอกสารกดเปิดได้ */
+export function ReportTable({ title, period, table, open }: { title: string; period: Period; table: Table; open?: Open }) {
+  const [printing, setPrinting] = useState(false);
+  const cell = (v: string | number) => (typeof v === "number" ? money(v) : v || "—");
+  const body = (forPaper: boolean) => (
+    <table className={"w-full text-[13px] " + (forPaper ? "border-collapse" : "")}>
+      <thead className={forPaper ? "bg-slate-100 text-[11.5px] text-slate-600" : "bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60"}>
+        <tr>
+          {table.head.map((h, i) => (
+            <th key={h} className={(forPaper ? "border border-slate-300 " : "") + "px-3 py-2 font-medium " + (table.right.includes(i) ? "text-right" : "text-left")}>
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {table.rows.length === 0 && (
+          <tr>
+            <td colSpan={table.head.length} className="px-3 py-6 text-center text-slate-400">
+              ไม่มีรายการในช่วงนี้
+            </td>
+          </tr>
+        )}
+        {table.rows.map((r, k) => (
+          <tr key={k} className={forPaper ? "" : "border-t border-slate-100 dark:border-slate-800"}>
+            {r.map((v, i) => (
+              <td key={i} className={(forPaper ? "border border-slate-300 " : "") + "px-3 py-1.5 " + (table.right.includes(i) ? "text-right tabular-nums" : "")}>
+                {!forPaper && i === 1 && table.open?.[k] && open ? (
+                  <button type="button" className="font-medium text-sky-600 hover:underline dark:text-sky-400" onClick={() => open({ kind: "view", no: table.open![k]! })}>
+                    {v}
+                  </button>
+                ) : (
+                  cell(v)
+                )}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+      {table.total && (
+        <tfoot>
+          <tr className={"font-semibold " + (forPaper ? "" : "border-t-2 border-slate-300 dark:border-slate-600")}>
+            {table.total.map((v, i) => (
+              <td key={i} className={(forPaper ? "border border-slate-300 " : "") + "px-3 py-2 " + (table.right.includes(i) ? "text-right tabular-nums" : "")}>
+                {typeof v === "number" ? money(v) : v}
+              </td>
+            ))}
+          </tr>
+        </tfoot>
+      )}
+    </table>
+  );
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-[13px] text-slate-500">
+          {title} · {thaiDate(period.from)} – {thaiDate(period.to)} · {table.rows.length} รายการ
+        </p>
+        <Button className="ml-auto" variant="secondary" icon={<Download size={14} />} onClick={() => downloadCsv(\`\${title}-\${period.from}.csv\`, table.head, table.total ? [...table.rows, table.total] : table.rows)}>
+          ดาวน์โหลด Excel
+        </Button>
+        <Button variant="secondary" icon={<Printer size={14} />} onClick={() => setPrinting(true)}>
+          พิมพ์รายงาน
+        </Button>
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">{body(false)}</div>
+      <FormModal open={printing} size="lg" title={\`พิมพ์\${title}\`} onClose={() => setPrinting(false)}>
+        <div className="mb-3 flex justify-end">
+          <Button icon={<Printer size={14} />} onClick={printDocument}>
+            พิมพ์ / บันทึกเป็น PDF
+          </Button>
+        </div>
+        <Paper>
+          <p className="text-[16px] font-bold">{COMPANY.name}</p>
+          <p className="text-slate-600">
+            {title} · {thaiDate(period.from)} – {thaiDate(period.to)}
+          </p>
+          <div className="mt-4">{body(true)}</div>
+          <p className="mt-4 text-[11px] text-slate-400">พิมพ์เมื่อ {thaiDate(TODAY)}</p>
+        </Paper>
+      </FormModal>
+    </div>
+  );
+}
+
+const name = (code: string) => contactOf(code)?.name ?? "—";
+const sum = (rows: (string | number)[][], i: number) => rows.reduce((n, r) => n + (typeof r[i] === "number" ? (r[i] as number) : 0), 0);
+
+export const SALES_REPORTS = ["สรุปยอดขาย", "ยอดขายตามสินค้า", "ยอดขายตามลูกค้า", "ยอดขายตามพนักงานขาย", "ใบวางบิล", "การเก็บเงิน", "ลูกหนี้ตามเอกสาร", "ภาษีขาย"];
+
+function salesTable(report: string, p: Period): Table {
+  if (report === "สรุปยอดขาย") {
+    const docs = salesDocs(p.from, p.to).sort((a, b) => a.date.localeCompare(b.date));
+    const rows = docs.map((d) => {
+      const t = docTotals(d);
+      return [thaiDate(d.date), d.no, name(d.contact), signOf(d) * t.vatBase, signOf(d) * t.vat, signOf(d) * t.total, shownStatus(d)];
+    });
+    return { head: ["วันที่", "เลขที่เอกสาร", "ลูกค้า", "มูลค่าก่อนภาษี", "ภาษีมูลค่าเพิ่ม", "ยอดรวมสุทธิ", "สถานะ"], rows, right: [3, 4, 5], total: ["รวม", "", "", sum(rows, 3), sum(rows, 4), sum(rows, 5), ""], open: docs.map((d) => d.no) };
+  }
+  if (report === "ยอดขายตามสินค้า" || report === "ยอดขายตามลูกค้า" || report === "ยอดขายตามพนักงานขาย") {
+    const key = report === "ยอดขายตามสินค้า" ? (_: Doc, l: { name: string; product: string }) => (l.product ? l.name : "รายการที่ไม่ได้ผูกสินค้า") : report === "ยอดขายตามลูกค้า" ? (d: Doc) => name(d.contact) : (d: Doc) => d.salesperson || "ไม่ระบุ";
+    const data = salesBy(p.from, p.to, key);
+    const rows = data.map((r) => [r.key, r.qty, r.amount]);
+    const head = report === "ยอดขายตามสินค้า" ? "สินค้า/บริการ" : report === "ยอดขายตามลูกค้า" ? "ลูกค้า" : "พนักงานขาย";
+    return { head: [head, "จำนวน", "ยอดขายก่อนภาษี"], rows: rows.map((r) => [r[0], Number(r[1]), r[2]]), right: [1, 2], total: ["รวม", "", sum(rows, 2)] };
+  }
+  if (report === "ใบวางบิล") {
+    const docs = DOCS.filter((d) => d.kind === "BL" && d.date >= p.from && d.date <= p.to);
+    const rows = docs.map((d) => [thaiDate(d.date), d.no, name(d.contact), thaiDate(d.dueDate), docTotals(d).total, shownStatus(d)]);
+    return { head: ["วันที่", "เลขที่เอกสาร", "ลูกค้า", "ครบกำหนด", "ยอดวางบิล", "สถานะ"], rows, right: [4], total: ["รวม", "", "", "", sum(rows, 4), ""], open: docs.map((d) => d.no) };
+  }
+  if (report === "การเก็บเงิน") {
+    const data = collections(p.from, p.to);
+    const rows = data.map((c) => [thaiDate(c.doc.payment!.date), c.doc.no, name(c.doc.contact), c.doc.payment!.method, c.doc.payment!.account, c.amount]);
+    return { head: ["วันที่รับเงิน", "เลขที่เอกสาร", "ลูกค้า", "ช่องทาง", "บัญชี", "ยอดรับ"], rows, right: [5], total: ["รวม", "", "", "", "", sum(rows, 5)], open: data.map((c) => c.doc.no) };
+  }
+  if (report === "ลูกหนี้ตามเอกสาร") {
+    const rows = aging(["IV"]).map((a) => [name(a.contact), a.current, a.d30, a.d60, a.d90, a.over, a.total]);
+    return { head: ["ลูกค้า", "ยังไม่ครบกำหนด", "เกิน 1–30 วัน", "31–60 วัน", "61–90 วัน", "เกิน 90 วัน", "รวมค้างรับ"], rows, right: [1, 2, 3, 4, 5, 6], total: ["รวม", sum(rows, 1), sum(rows, 2), sum(rows, 3), sum(rows, 4), sum(rows, 5), sum(rows, 6)] };
+  }
+  const data = vatReport(["IV", "CA", "CN", "DN"], p.from, p.to).sort((a, b) => a.doc.date.localeCompare(b.doc.date));
+  const rows = data.map((v) => [thaiDate(v.doc.date), v.doc.no, name(v.doc.contact), contactOf(v.doc.contact)?.taxId ?? "", contactOf(v.doc.contact)?.branch ?? "", v.base, v.vat]);
+  return { head: ["วันที่", "เลขที่ใบกำกับภาษี", "ผู้ซื้อ", "เลขประจำตัวผู้เสียภาษี", "สาขา", "มูลค่าสินค้าหรือบริการ", "ภาษีมูลค่าเพิ่ม"], rows, right: [5, 6], total: ["รวม", "", "", "", "", sum(rows, 5), sum(rows, 6)], open: data.map((v) => v.doc.no) };
+}
+
+export function SalesReports({ open, extra }: { open: Open; extra?: ReactNode }) {
+  useData();
+  const [report, setReport] = useState(SALES_REPORTS[0]);
+  const [period, setPeriod] = useState(PERIODS[0].label);
+  const p = periodOf(period);
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented options={SALES_REPORTS} value={report} onChange={setReport} />
+        <Select className="ml-auto w-44" value={period} onChange={setPeriod} options={PERIODS.map((x) => x.label)} />
+        {extra}
+      </div>
+      <ReportTable title={\`รายงาน\${report}\`} period={p} table={salesTable(report, p)} open={open} />
+    </div>
+  );
+}
+`,
+
+  "sl/screen.tsx": `import { useState } from "react";
+import { AlarmClock, ArrowRight, Banknote, ClipboardList, FileText, HandCoins, Plus, Receipt, ShoppingCart, Wallet } from "lucide-react";
+import { Button, Card, ColumnChart, Donut, Note, PageHead, StatStrip, swatchFor } from "../ui";
+import { Field, FormModal, money, notify, useData } from "../kit";
+import { CONTACTS, DOCS, KIND_LABEL, TODAY, aging, available, collect, collections, contactOf, createReceipt, docTotals, docsOf, outstanding, payState, salesBy, salesDocs, signOf, thaiDate } from "./data";
+import type { DocKind, Payment } from "./data";
+import { DocList, NewButton, Pick, StatusBadge, useDesk } from "./docs";
+import type { Open } from "./docs";
+import { ContactsSection } from "./contacts";
+import { PERIODS, SalesReports } from "./reports";
+import { ACCOUNTS, PAY_METHODS } from "./data";
+
+/**
+ * งานขาย — ใบเสนอราคา → ใบวางบิล → ใบแจ้งหนี้/ใบกำกับภาษี → ใบเสร็จรับเงิน
+ * พร้อมขายเงินสด ใบลดหนี้ ใบเพิ่มหนี้ สมุดรายชื่อ และรายงานขาย
+ *
+ * ทุกเมนูเปิดเอกสารผ่านโต๊ะเอกสารชุดเดียว (useDesk) ใบที่สร้างจากใบอื่นจึงเปิดต่อ
+ * ได้ทันที และสถานะของทุกใบคิดจากเอกสารที่ออกจริง
+ */
+
+const TABS = ["ใบเสนอราคา", "ใบวางบิล", "ใบแจ้งหนี้/ใบกำกับภาษี", "ใบเสร็จรับเงิน", "ขายเงินสด", "ใบลดหนี้", "ใบเพิ่มหนี้", "สมุดรายชื่อ", "รายงานขาย"];
+
+const KIND_OF: Record<string, DocKind> = {
+  ใบเสนอราคา: "QT",
+  ใบวางบิล: "BL",
+  "ใบแจ้งหนี้/ใบกำกับภาษี": "IV",
+  ใบเสร็จรับเงิน: "RE",
+  ขายเงินสด: "CA",
+  ใบลดหนี้: "CN",
+  ใบเพิ่มหนี้: "DN",
+};
+
+/** ใบเสร็จรวม: รับชำระหลายใบแจ้งหนี้ของลูกค้ารายเดียวในใบเดียว */
+function ReceiptPick({ onClose, onDone }: { onClose: () => void; onDone: (no: string) => void }) {
+  const [contact, setContact] = useState("");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [now, setNow] = useState(true);
+  const [payment, setPayment] = useState<Payment>({ date: TODAY, method: "โอนเงิน", account: ACCOUNTS[1], fee: 0 });
+  const [problem, setProblem] = useState("");
+  const parties = CONTACTS.filter((c) => docsOf("IV").some((d) => d.contact === c.code && available(d.no) > 0));
+  const open = docsOf("IV").filter((d) => d.contact === contact && available(d.no) > 0);
+  const total = [...picked].reduce((n, no) => n + available(no), 0);
+  return (
+    <FormModal open title="รับชำระจากใบแจ้งหนี้" subtitle="เลือกใบแจ้งหนี้ของลูกค้ารายเดียว ออกเป็นใบเสร็จรับเงินใบเดียว" onClose={onClose}>
+      <div className="space-y-3 text-[13px]">
+        <Field label="ลูกค้า">
+          <Pick value={contact} onChange={(v) => { setContact(v); setPicked(new Set()); }} options={[{ value: "", label: "— เลือกลูกค้า —" }, ...parties.map((c) => ({ value: c.code, label: c.name }))]} />
+        </Field>
+        {contact && (
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+            {open.map((d) => (
+              <label key={d.no} className="flex items-center gap-3 px-3 py-2">
+                <input type="checkbox" checked={picked.has(d.no)} onChange={(e) => { const n = new Set(picked); if (e.target.checked) n.add(d.no); else n.delete(d.no); setPicked(n); }} />
+                <span className="font-medium tabular-nums">{d.no}</span>
+                <span className="text-slate-500">ครบกำหนด {thaiDate(d.dueDate)}</span>
+                <span className="ml-auto tabular-nums">{money(available(d.no))}</span>
+              </label>
+            ))}
+          </div>
+        )}
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={now} onChange={(e) => setNow(e.target.checked)} /> ได้รับเงินแล้ว
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="วันที่">
+            <input type="date" className="w-full rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900" value={payment.date} onChange={(e) => setPayment({ ...payment, date: e.target.value })} />
+          </Field>
+          <Field label="ช่องทาง">
+            <Pick value={payment.method} onChange={(v) => setPayment({ ...payment, method: v as Payment["method"], account: v === "เงินสด" ? "เงินสด" : ACCOUNTS[1] })} options={PAY_METHODS.map((m) => ({ value: m, label: m }))} />
+          </Field>
+        </div>
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex items-center justify-end gap-2">
+          <span className="mr-auto text-slate-500">{picked.size} ใบ · {money(total)} บาท</span>
+          <Button variant="secondary" onClick={onClose}>ยกเลิก</Button>
+          <Button
+            disabled={!picked.size}
+            onClick={() => {
+              try {
+                const re = createReceipt({ contact, date: payment.date, allocations: [...picked].map((no) => ({ doc: no, amount: available(no) })) });
+                if (now) collect(re.no, payment);
+                notify(\`ออกใบเสร็จ \${re.no} \${money(total)} บาทแล้ว\`);
+                onDone(re.no);
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+              }
+            }}
+          >
+            ออกใบเสร็จรับเงิน
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+/** เลือกใบแจ้งหนี้ที่จะออกใบลดหนี้หรือใบเพิ่มหนี้ */
+function InvoicePick({ noteKind, open, onClose }: { noteKind: "CN" | "DN"; open: Open; onClose: () => void }) {
+  const [no, setNo] = useState("");
+  const invoices = docsOf("IV").filter((d) => d.status !== "ยกเลิก");
+  return (
+    <FormModal open title={\`สร้าง\${KIND_LABEL[noteKind]}\`} subtitle="ใบลดหนี้และใบเพิ่มหนี้ต้องอ้างถึงใบกำกับภาษีเดิมเสมอ" onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="ใบแจ้งหนี้/ใบกำกับภาษีเดิม">
+          <Pick value={no} onChange={setNo} options={[{ value: "", label: "— เลือกใบกำกับภาษี —" }, ...invoices.map((d) => ({ value: d.no, label: \`\${d.no} · \${contactOf(d.contact)?.name} · \${money(docTotals(d).total)}\` }))]} />
+        </Field>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>ยกเลิก</Button>
+          <Button disabled={!no} onClick={() => { onClose(); open({ kind: "note", invoice: no, noteKind }); }}>ถัดไป</Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+function Overview({ open, onOpenSection }: { open: Open; onOpenSection?: (i: number) => void }) {
+  useData();
+  const month = PERIODS[0];
+  const sales = salesDocs(month.from, month.to).reduce((n, d) => n + signOf(d) * docTotals(d).vatBase, 0);
+  const got = collections(month.from, month.to).reduce((n, c) => n + c.amount, 0);
+  const invoices = docsOf("IV").filter((d) => d.status !== "ยกเลิก");
+  const receivable = invoices.reduce((n, d) => n + outstanding(d.no), 0);
+  const overdue = invoices.filter((d) => payState(d.no) === "เกินกำหนด");
+  const pendingQt = docsOf("QT").filter((d) => d.status === "รออนุมัติ");
+  const waitingBills = docsOf("BL").filter((d) => d.status === "รอวางบิล");
+  const toCollect = docsOf("RE").filter((d) => d.status === "รอดำเนินการ");
+  const months = [-2, -1, 0].map((k) => {
+    const [y, m] = TODAY.slice(0, 7).split("-").map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + k, 1));
+    const from = d.toISOString().slice(0, 10);
+    const to = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+    return { label: d.toLocaleDateString("th-TH", { month: "short", year: "2-digit", timeZone: "UTC" }), value: Math.round(salesDocs(from, to).reduce((n, x) => n + signOf(x) * docTotals(x).vatBase, 0)) };
+  });
+  const top = salesBy(PERIODS[2].from, PERIODS[2].to, (_, l) => (l.product ? l.name : "รายการที่ไม่ได้ผูกสินค้า")).slice(0, 5);
+  const ages = aging(["IV"]).slice(0, 5);
+  const go = (tab: string) => onOpenSection?.(TABS.indexOf(tab));
+  const todo = [
+    { label: "ใบเสนอราคารออนุมัติ", count: pendingQt.length, tab: "ใบเสนอราคา" },
+    { label: "ใบวางบิลรอวางบิล", count: waitingBills.length, tab: "ใบวางบิล" },
+    { label: "ใบเสร็จรอเก็บเงิน", count: toCollect.length, tab: "ใบเสร็จรับเงิน" },
+    { label: "ใบแจ้งหนี้เกินกำหนด", count: overdue.length, tab: "ใบแจ้งหนี้/ใบกำกับภาษี" },
+  ];
+  return (
+    <div className="space-y-4">
+      <PageHead
+        title="งานขาย"
+        meta={\`ภาพรวม ณ \${thaiDate(TODAY)} · \${CONTACTS.filter((c) => c.kind !== "ผู้จำหน่าย").length} ลูกค้า · \${DOCS.filter((d) => ["QT", "IV", "CA"].includes(d.kind)).length} เอกสารขาย\`}
+        right={
+          <div className="flex flex-wrap gap-2">
+            <NewButton kind="QT" open={open} />
+            <NewButton kind="IV" open={open} label="สร้างใบแจ้งหนี้" />
+            <Button variant="secondary" icon={<ShoppingCart size={14} />} onClick={() => open({ kind: "form", docKind: "CA" })}>
+              ขายเงินสด
+            </Button>
+          </div>
+        }
+      />
+      <StatStrip
+        title="ตัวเลขสำคัญ"
+        icon={<Banknote size={15} />}
+        cells={[
+          { icon: <FileText size={15} />, label: "ยอดขายเดือนนี้", value: money(sales), sub: "ก่อนภาษี หักใบลดหนี้แล้ว" },
+          { icon: <HandCoins size={15} />, label: "เก็บเงินเดือนนี้", value: money(got), sub: "ใบเสร็จและขายเงินสด" },
+          { icon: <Wallet size={15} />, label: "ยอดค้างรับ", value: money(receivable), sub: \`\${invoices.filter((d) => outstanding(d.no) > 0).length} ใบแจ้งหนี้\` },
+          { icon: <AlarmClock size={15} />, label: "เกินกำหนด", value: money(overdue.reduce((n, d) => n + outstanding(d.no), 0)), sub: \`\${overdue.length} ใบ\`, tone: overdue.length ? "bad" : undefined },
+        ]}
+      />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card title="ยอดขายรายเดือน" subtitle="ก่อนภาษี 3 เดือนล่าสุด" className="lg:col-span-2">
+          <ColumnChart data={months} format={(n) => money(n)} />
+        </Card>
+        <Card title="งานที่ต้องทำ" subtitle="กดเพื่อเปิดเมนูนั้น">
+          <div className="space-y-2">
+            {todo.map((t) => (
+              <button key={t.label} type="button" onClick={() => go(t.tab)} className="flex w-full items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-left text-[13px] hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50">
+                <ClipboardList size={14} className="text-slate-400" />
+                <span className="flex-1">{t.label}</span>
+                <span className="font-semibold tabular-nums">{t.count}</span>
+                <ArrowRight size={14} className="text-slate-400" />
+              </button>
+            ))}
+          </div>
+        </Card>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="ยอดขายตามสินค้า" subtitle="3 เดือนล่าสุด 5 อันดับแรก">
+          {top.length ? (
+            <Donut segments={top.map((t) => ({ label: t.key, value: Math.max(0, t.amount), swatch: swatchFor(t.key) }))} format={(n) => money(n)} center={<span className="text-[12px] text-slate-500">ก่อนภาษี</span>} />
+          ) : (
+            <Note tone="info">ยังไม่มียอดขาย</Note>
+          )}
+        </Card>
+        <Card title="ลูกหนี้ตามอายุหนี้" subtitle="ยอดค้างรับแยกตามวันที่เกินกำหนด" action={<Button variant="ghost" onClick={() => go("รายงานขาย")}>ดูรายงาน</Button>}>
+          <table className="w-full text-[13px]">
+            <thead className="text-[12px] text-slate-500">
+              <tr>
+                <th className="py-1 text-left font-medium">ลูกค้า</th>
+                <th className="py-1 text-right font-medium">ยังไม่ครบ</th>
+                <th className="py-1 text-right font-medium">เกินกำหนด</th>
+                <th className="py-1 text-right font-medium">รวม</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ages.map((a) => (
+                <tr key={a.contact} className="border-t border-slate-100 dark:border-slate-800">
+                  <td className="py-1.5">{contactOf(a.contact)?.name}</td>
+                  <td className="py-1.5 text-right tabular-nums">{money(a.current)}</td>
+                  <td className={"py-1.5 text-right tabular-nums " + (a.total - a.current > 0 ? "text-rose-600" : "")}>{money(a.total - a.current)}</td>
+                  <td className="py-1.5 text-right font-medium tabular-nums">{money(a.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      </div>
+      <Card title="เอกสารล่าสุด">
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {DOCS.filter((d) => ["QT", "BL", "IV", "RE", "CA", "CN", "DN"].includes(d.kind))
+            .sort((a, b) => (a.date === b.date ? b.no.localeCompare(a.no) : b.date.localeCompare(a.date)))
+            .slice(0, 8)
+            .map((d) => (
+              <button key={d.no} type="button" onClick={() => open({ kind: "view", no: d.no })} className="flex w-full items-center gap-3 py-2 text-left text-[13px] hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                <Receipt size={14} className="text-slate-400" />
+                <span className="w-24 tabular-nums text-slate-500">{thaiDate(d.date)}</span>
+                <span className="w-40 font-medium tabular-nums">{d.no}</span>
+                <span className="flex-1 truncate">{contactOf(d.contact)?.name}</span>
+                <span className="tabular-nums">{money(docTotals(d).total)}</span>
+                <StatusBadge d={d} />
+              </button>
+            ))}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+export default function SlScreen({ section, onOpenSection }: { section?: string; onOpenSection?: (index: number) => void }) {
+  useData();
+  const tab = section && TABS.includes(section) ? section : undefined;
+  const desk = useDesk();
+  const [pick, setPick] = useState<"receipt" | "CN" | "DN" | null>(null);
+  const open = desk.open;
+  const kind = tab ? KIND_OF[tab] : undefined;
+  const firstQt = docsOf("QT")[0];
+  const firstIv = docsOf("IV")[0];
+
+  const doors = (
+    <div hidden data-fitt-index>
+      <button data-fitt-screen="ภาพรวมงานขาย" />
+      <button data-fitt-screen="สร้างใบเสนอราคา" data-fitt-modal onClick={() => open({ kind: "form", docKind: "QT" })} />
+      {firstQt && <button data-fitt-screen="ใบเสนอราคา (เอกสาร)" data-fitt-modal onClick={() => open({ kind: "view", no: firstQt.no })} />}
+      {firstQt && <button data-fitt-screen="พิมพ์ใบเสนอราคา" data-fitt-modal onClick={() => open({ kind: "print", no: firstQt.no })} />}
+      {firstIv && <button data-fitt-screen="ใบแจ้งหนี้/ใบกำกับภาษี (เอกสาร)" data-fitt-modal onClick={() => open({ kind: "view", no: firstIv.no })} />}
+      {firstIv && <button data-fitt-screen="รับชำระเงิน" data-fitt-modal onClick={() => open({ kind: "receipt", invoice: firstIv.no })} />}
+      <button data-fitt-screen="สร้างใบวางบิลรวม" data-fitt-modal onClick={() => open({ kind: "billing" })} />
+    </div>
+  );
+
+  const pickers = (
+    <>
+      {pick === "receipt" && <ReceiptPick onClose={() => setPick(null)} onDone={(no) => { setPick(null); open({ kind: "view", no }); }} />}
+      {(pick === "CN" || pick === "DN") && <InvoicePick noteKind={pick} open={open} onClose={() => setPick(null)} />}
+    </>
+  );
+
+  if (!tab) {
+    return (
+      <>
+        <Overview open={open} onOpenSection={onOpenSection} />
+        {desk.panels}
+        {doors}
+      </>
+    );
+  }
+
+  const create =
+    kind === "BL" ? (
+      <>
+        <Button variant="secondary" icon={<Plus size={14} />} onClick={() => open({ kind: "billing" })}>
+          สร้างใบวางบิลรวม
+        </Button>
+        <NewButton kind="BL" open={open} />
+      </>
+    ) : kind === "RE" ? (
+      <Button icon={<Plus size={14} />} onClick={() => setPick("receipt")}>
+        รับชำระจากใบแจ้งหนี้
+      </Button>
+    ) : kind === "CN" || kind === "DN" ? (
+      <Button icon={<Plus size={14} />} onClick={() => setPick(kind)}>
+        สร้าง{KIND_LABEL[kind]}
+      </Button>
+    ) : kind ? (
+      <NewButton kind={kind} open={open} />
+    ) : null;
+
+  const docs = kind ? docsOf(kind).filter((d) => d.status !== "ยกเลิก") : [];
+  return (
+    <div>
+      <PageHead
+        title={tab}
+        meta={
+          kind
+            ? \`\${docs.length} ใบที่ใช้งานอยู่ · ยอดรวม \${money(docs.reduce((n, d) => n + docTotals(d).total, 0))} บาท\${kind === "IV" ? \` · ค้างรับ \${money(docs.reduce((n, d) => n + outstanding(d.no), 0))} บาท\` : ""}\`
+            : tab === "สมุดรายชื่อ"
+              ? \`\${CONTACTS.length} รายชื่อ ลูกค้าและผู้จำหน่าย\`
+              : "รายงานจากเอกสารที่ออกจริง เลือกช่วงเวลาได้"
+        }
+      />
+      {kind && <DocList kind={kind} open={open} extra={create} />}
+      {tab === "สมุดรายชื่อ" && <ContactsSection open={open} />}
+      {tab === "รายงานขาย" && <SalesReports open={open} />}
+      {desk.panels}
+      {pickers}
+      {doors}
+    </div>
+  );
+}
+`,
+
   "tm/data.ts": `import { COMPANY, EMPLOYEES, TODAY, tenureYears } from "../pa/data";
 import type { Employee } from "../pa/data";
 import { commit } from "../kit";

@@ -857,12 +857,30 @@ export function dependantsOf(no: string): string[] {
 }
 
 /** ยกเลิกเอกสาร — ไม่ได้ถ้ามีใบอื่นที่ยังใช้งานอยู่อ้างถึง */
+/** สินค้าที่เอกสารนี้นำเข้าคลังถูกขายหรือโอนต่อไปแล้ว — ยกเลิกแล้วคลังจะติดลบ */
+function assertVoidKeepsStock(no: string) {
+  const added = new Map<string, number>();
+  for (const m of stockMoves().filter((x) => x.doc === no && x.qty > 0)) {
+    const key = `${m.product}|${m.warehouse}`;
+    added.set(key, (added.get(key) ?? 0) + m.qty);
+  }
+  for (const [key, qty] of added) {
+    const [code, warehouse] = key.split("|");
+    const after = round2(onHand(code, warehouse) - qty);
+    if (after < 0) {
+      const p = productOf(code)!;
+      throw new Error(`ยกเลิกไม่ได้: ${p.name} ใน${warehouseOf(warehouse)?.name ?? warehouse} จะเหลือ ${after.toLocaleString("th-TH")} ${p.unit} ติดลบ เพราะของชุดนี้ถูกขายหรือโอนต่อไปแล้ว`);
+    }
+  }
+}
+
 export function voidDoc(no: string, reason: string): Doc {
   const d = docOf(no);
   if (!live(d)) throw new Error(`${no} ยกเลิกไปแล้ว`);
   if (!reason.trim()) throw new Error("ใส่เหตุผลที่ยกเลิก");
   const deps = dependantsOf(no);
   if (deps.length) throw new Error(`ยกเลิกไม่ได้: ${deps.join(", ")} อ้างถึง ${no} ให้ยกเลิกใบนั้นก่อน`);
+  assertVoidKeepsStock(no);
   return commit(() => {
     d.reason = reason.trim();
     setStatus(d, "ยกเลิก", `ยกเลิก: ${reason.trim()}`);
@@ -1085,7 +1103,7 @@ function seed() {
   P({ code: "P-1005", name: "จอมอนิเตอร์ 24 นิ้ว", type: "นับสต็อก", category: "คอมพิวเตอร์", unit: "เครื่อง", units: [], salePrice: 4590, buyPrice: 3600, minQty: 5, opening: [{ warehouse: "WH-01", qty: 15, cost: 3600 }] });
   P({ code: "P-1006", name: "เมาส์ไร้สาย", type: "นับสต็อก", category: "อุปกรณ์เสริม", unit: "ชิ้น", units: [{ unit: "กล่อง", factor: 20 }], salePrice: 390, buyPrice: 220, minQty: 40, opening: [{ warehouse: "WH-01", qty: 150, cost: 220 }, { warehouse: "WH-02", qty: 30, cost: 220 }] });
   P({ code: "P-1007", name: "คีย์บอร์ดไร้สาย", type: "นับสต็อก", category: "อุปกรณ์เสริม", unit: "ชิ้น", units: [], salePrice: 690, buyPrice: 450, minQty: 20, opening: [{ warehouse: "WH-01", qty: 60, cost: 450 }, { warehouse: "WH-02", qty: 10, cost: 450 }] });
-  P({ code: "P-1008", name: "เก้าอี้สำนักงานพนักพิงสูง", type: "นับสต็อก", category: "เฟอร์นิเจอร์", unit: "ตัว", units: [], salePrice: 3900, buyPrice: 2800, minQty: 4, opening: [{ warehouse: "WH-01", qty: 6, cost: 2800 }] });
+  P({ code: "P-1008", name: "เก้าอี้สำนักงานพนักพิงสูง", type: "นับสต็อก", category: "เฟอร์นิเจอร์", unit: "ตัว", units: [], salePrice: 3900, buyPrice: 2800, minQty: 8, opening: [{ warehouse: "WH-01", qty: 6, cost: 2800 }] });
   P({ code: "N-3001", name: "แฟ้มเอกสารสันกว้าง", type: "ไม่นับสต็อก", category: "เครื่องเขียน", unit: "โหล", units: [], salePrice: 450, buyPrice: 300, minQty: 0, opening: [] });
   P({ code: "S-2001", name: "ค่าบริการติดตั้งและตั้งค่าระบบ", type: "บริการ", category: "บริการ", unit: "งาน", units: [], salePrice: 1500, buyPrice: 0, minQty: 0, opening: [] });
   P({ code: "S-2002", name: "สัญญาบำรุงรักษาอุปกรณ์รายปี", type: "บริการ", category: "บริการ", unit: "ปี", units: [], salePrice: 12000, buyPrice: 0, minQty: 0, opening: [] });

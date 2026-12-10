@@ -18904,6 +18904,1201 @@ function ReviewRecord({ no, onAct }: { no: string } & Handlers) {
 }
 `,
 
+  "iv/data.ts": `import { PRODUCTS, WAREHOUSES, avgCost, counted, onHand, stockMoves } from "../sl/data";
+import type { Product, ProductType } from "../sl/data";
+
+/**
+ * สินค้าและสต๊อก — มุมมองสต๊อกบนสมุดเอกสารเล่มเดียวของงานขาย
+ *
+ * สินค้า คลัง ยอดยกมา และเอกสารที่ทำให้สต๊อกเปลี่ยน (ขาย รับเข้า รับคืน โอน ปรับยอด)
+ * อยู่ใน ../sl/data ทั้งหมด ไฟล์นี้แค่เรียงความเคลื่อนไหวเป็นบัตรสต๊อก รวมยอดคงเหลือ
+ * และแปลงผลตรวจนับเป็นรายการปรับยอด — ไม่มีตัวเลขสต๊อกชุดที่สอง
+ */
+
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+export type CardRow = { date: string; doc: string; kind: string; warehouse: string; in: number; out: number; balance: number; cost?: number };
+
+/** บัตรสต๊อก: ยอดยกมาก่อน แล้วเรียงตามวันที่ตามลำดับที่บันทึก พร้อมยอดคงเหลือสะสม */
+export function stockCard(product: string, warehouse?: string): CardRow[] {
+  const moves = stockMoves(product)
+    .filter((m) => !warehouse || m.warehouse === warehouse)
+    // ยอดยกมาก่อน แล้วตามวันที่ — วันเดียวกันคงลำดับที่บันทึกเอกสาร (sort ของ JS คงลำดับเดิมเมื่อเท่ากัน)
+    .sort((a, b) => (a.kind === "ยอดยกมา" ? 0 : 1) - (b.kind === "ยอดยกมา" ? 0 : 1) || a.date.localeCompare(b.date));
+  let balance = 0;
+  return moves.map((m) => {
+    balance = round2(balance + m.qty);
+    return { date: m.date, doc: m.doc, kind: m.kind, warehouse: m.warehouse, in: m.qty > 0 ? m.qty : 0, out: m.qty < 0 ? -m.qty : 0, balance, cost: m.cost };
+  });
+}
+
+export type BalanceRow = { product: Product; byWarehouse: Record<string, number>; total: number; avgCost: number; value: number };
+
+/** สินค้าคงเหลือทุกตัวที่นับสต็อก แยกคลัง พร้อมมูลค่าตามต้นทุนเฉลี่ย */
+export function stockBalance(): BalanceRow[] {
+  return PRODUCTS.filter((p) => p.type === "นับสต็อก").map((p) => {
+    const byWarehouse: Record<string, number> = {};
+    for (const w of WAREHOUSES) {
+      const q = onHand(p.code, w.code);
+      if (q !== 0) byWarehouse[w.code] = q;
+    }
+    const total = onHand(p.code);
+    const cost = avgCost(p.code);
+    return { product: p, byWarehouse, total, avgCost: cost, value: round2(total * cost) };
+  });
+}
+
+/** ผลตรวจนับ → รายการปรับยอดที่ทำให้ยอดในระบบเท่ากับที่นับได้ (รายการที่ตรงอยู่แล้วไม่ต้องปรับ) */
+export function countToAdjust(warehouse: string, counts: { product: string; counted: number }[]): { product: string; qty: number }[] {
+  return counts
+    .filter((c) => counted(c.product))
+    .map((c) => ({ product: c.product, qty: round2(c.counted - onHand(c.product, warehouse)) }))
+    .filter((l) => l.qty !== 0);
+}
+
+const PREFIX: Record<ProductType, { head: string; first: number }> = {
+  นับสต็อก: { head: "P-", first: 1001 },
+  ไม่นับสต็อก: { head: "N-", first: 3001 },
+  บริการ: { head: "S-", first: 2001 },
+};
+
+/** รหัสสินค้าใหม่ต่อจากรหัสล่าสุดของประเภทเดียวกัน */
+export function nextProductCode(type: ProductType): string {
+  const { head, first } = PREFIX[type];
+  const used = PRODUCTS.map((p) => p.code)
+    .filter((c) => c.startsWith(head) && /^\\d+$/.test(c.slice(head.length)))
+    .map((c) => Number(c.slice(head.length)));
+  return head + (used.length ? Math.max(...used) + 1 : first);
+}
+`,
+
+  "iv/products.tsx": `import { useState } from "react";
+import { Download, Plus, Trash2 } from "lucide-react";
+import { Badge, Button, FIELD, Note, Segmented } from "../ui";
+import { DataTable, Field, FormModal, downloadCsv, money, notify, useData } from "../kit";
+import type { Column } from "../kit";
+import { DOCS, KIND_LABEL, PRODUCTS, PRODUCT_TYPES, TODAY, WAREHOUSES, avgCost, createProduct, onHand, productErrors, productOf, thaiDate, updateProduct, warehouseOf } from "../sl/data";
+import type { Product, ProductType } from "../sl/data";
+import { ActionMenu, Num, Pick, Txt, has } from "../sl/docs";
+import type { Open } from "../sl/docs";
+import { nextProductCode } from "./data";
+
+/**
+ * สินค้าและบริการ — ทะเบียนสินค้าที่ทุกเอกสารซื้อขายเลือกใช้: ประเภท (นับสต็อก ไม่นับสต็อก บริการ)
+ * หน่วยหลักและหน่วยเพิ่ม ราคาขาย ราคาซื้อ จำนวนขั้นต่ำ และยอดยกมาแต่ละคลัง
+ */
+
+const blank = (type: ProductType): Product => ({
+  code: nextProductCode(type),
+  name: "",
+  type,
+  category: "",
+  unit: "",
+  units: [],
+  barcode: "",
+  salePrice: 0,
+  buyPrice: 0,
+  minQty: 0,
+  opening: [],
+  description: "",
+  active: true,
+});
+
+const usedIn = (code: string) => DOCS.filter((d) => d.lines.some((l) => l.product === code));
+
+export function ProductFormModal({ code, onClose, onSaved }: { code?: string; onClose: () => void; onSaved: (code: string) => void }) {
+  const was = code ? productOf(code) : undefined;
+  const [p, setP] = useState<Product>(was ? { ...was, units: was.units.map((u) => ({ ...u })), opening: was.opening.map((o) => ({ ...o })) } : blank("นับสต็อก"));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const set = (patch: Partial<Product>) => setP((x) => ({ ...x, ...patch }));
+  // ยอดยกมาแก้ได้จนกว่าจะมีเอกสารใช้สินค้านี้ — หลังจากนั้นปรับด้วยใบปรับยอดสต๊อก
+  const openingLocked = was ? usedIn(was.code).length > 0 : false;
+  const categories = [...new Set(PRODUCTS.map((x) => x.category).filter(Boolean))];
+  const save = () => {
+    const e = productErrors(p, was?.code);
+    setErrors(e);
+    if (has(e)) return;
+    try {
+      const saved = was ? updateProduct(was.code, p) : createProduct(p);
+      notify(was ? \`บันทึก \${saved.code} แล้ว\` : \`เพิ่มสินค้า \${saved.code} \${saved.name} แล้ว\`);
+      onSaved(saved.code);
+    } catch (err) {
+      setErrors({ code: err instanceof Error ? err.message : "บันทึกไม่สำเร็จ" });
+    }
+  };
+  return (
+    <FormModal open size="lg" title={was ? \`แก้ไขสินค้า \${was.code}\` : "เพิ่มสินค้าหรือบริการ"} subtitle="สินค้าที่นับสต็อกตัดและเพิ่มตามเอกสารขาย รับเข้า โอน และปรับยอด" onClose={onClose}>
+      <div className="space-y-4">
+        <Field label="ประเภท">
+          <Segmented
+            options={PRODUCT_TYPES}
+            value={p.type}
+            onChange={(v) => {
+              const type = v as ProductType;
+              set({ type, code: was ? p.code : nextProductCode(type), opening: type === "นับสต็อก" ? p.opening : [], minQty: type === "นับสต็อก" ? p.minQty : 0 });
+            }}
+          />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="รหัสสินค้า" error={errors.code}>
+            <Txt value={p.code} onChange={(v) => set({ code: v })} error={!!errors.code} />
+          </Field>
+          <div className="sm:col-span-2">
+            <Field label="ชื่อสินค้า" error={errors.name}>
+              <Txt value={p.name} onChange={(v) => set({ name: v })} error={!!errors.name} placeholder="ชื่อที่พิมพ์ลงเอกสาร" />
+            </Field>
+          </div>
+          <Field label="หมวดหมู่">
+            <input className={FIELD + " w-full"} list="iv-categories" value={p.category} onChange={(e) => set({ category: e.target.value })} placeholder="เช่น วัสดุสิ้นเปลือง" />
+            <datalist id="iv-categories">
+              {categories.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="หน่วยหลัก" error={errors.unit} hint={p.type === "นับสต็อก" ? "สต๊อกนับเป็นหน่วยนี้" : undefined}>
+            <Txt value={p.unit} onChange={(v) => set({ unit: v })} error={!!errors.unit} placeholder="เช่น ชิ้น" />
+          </Field>
+          <Field label="บาร์โค้ด">
+            <Txt value={p.barcode} onChange={(v) => set({ barcode: v })} placeholder="ไม่บังคับ" />
+          </Field>
+          <Field label="ราคาขาย (บาท)" error={errors.salePrice}>
+            <Num value={p.salePrice} onChange={(v) => set({ salePrice: v })} min={0} />
+          </Field>
+          <Field label="ราคาซื้อ (บาท)">
+            <Num value={p.buyPrice} onChange={(v) => set({ buyPrice: v })} min={0} />
+          </Field>
+          {p.type === "นับสต็อก" && (
+            <Field label="จำนวนขั้นต่ำ" hint="ต่ำกว่านี้ขึ้นในสินค้าใกล้หมด (0 = ไม่เตือน)">
+              <Num value={p.minQty} onChange={(v) => set({ minQty: v })} min={0} step="1" />
+            </Field>
+          )}
+        </div>
+
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <p className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">หน่วยเพิ่มเติม</p>
+            <Button variant="ghost" icon={<Plus size={14} />} onClick={() => set({ units: [...p.units, { unit: "", factor: 2 }] })}>
+              เพิ่มหน่วย
+            </Button>
+          </div>
+          {p.units.length === 0 && <p className="text-[12px] text-slate-400">ขายเป็นหน่วยหลักอย่างเดียว เช่น เพิ่ม “กล่อง = 10 {p.unit || "ชิ้น"}” เพื่อขายยกกล่อง</p>}
+          <div className="space-y-2">
+            {p.units.map((u, i) => (
+              <div key={i} className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2 text-[13px]">
+                <Txt value={u.unit} onChange={(v) => set({ units: p.units.map((x, j) => (j === i ? { ...x, unit: v } : x)) })} placeholder="ชื่อหน่วย เช่น กล่อง" />
+                <span className="text-slate-500">=</span>
+                <Num value={u.factor} onChange={(v) => set({ units: p.units.map((x, j) => (j === i ? { ...x, factor: v } : x)) })} min={2} step="1" />
+                <button type="button" aria-label="ลบหน่วย" className="text-slate-400 hover:text-rose-500" onClick={() => set({ units: p.units.filter((_, j) => j !== i) })}>
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+          {errors.units && <p className="mt-1 text-[12px] text-rose-600">{errors.units}</p>}
+        </div>
+
+        {p.type === "นับสต็อก" && (
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <p className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">ยอดยกมา</p>
+              {!openingLocked && (
+                <Button
+                  variant="ghost"
+                  icon={<Plus size={14} />}
+                  disabled={p.opening.length >= WAREHOUSES.length}
+                  onClick={() => set({ opening: [...p.opening, { warehouse: WAREHOUSES.find((w) => !p.opening.some((o) => o.warehouse === w.code))!.code, qty: 0, cost: p.buyPrice }] })}
+                >
+                  เพิ่มคลัง
+                </Button>
+              )}
+            </div>
+            {openingLocked ? (
+              <Note tone="info">
+                มีเอกสารใช้สินค้านี้แล้ว ยอดยกมา {p.opening.map((o) => \`\${warehouseOf(o.warehouse)?.name} \${o.qty.toLocaleString("th-TH")} \${p.unit} @ \${money(o.cost)}\`).join(" · ") || "ไม่มี"} — ปรับจำนวนด้วยใบปรับยอดสต๊อก
+              </Note>
+            ) : (
+              <div className="space-y-2">
+                {p.opening.length === 0 && <p className="text-[12px] text-slate-400">ยังไม่มีของในคลัง รับเข้าด้วยใบรับสินค้าได้ภายหลัง</p>}
+                {p.opening.map((o, i) => (
+                  <div key={i} className="grid grid-cols-[1.4fr_1fr_1fr_auto] items-center gap-2">
+                    <Pick value={o.warehouse} onChange={(v) => set({ opening: p.opening.map((x, j) => (j === i ? { ...x, warehouse: v } : x)) })} options={WAREHOUSES.map((w) => ({ value: w.code, label: w.name }))} />
+                    <Num value={o.qty} onChange={(v) => set({ opening: p.opening.map((x, j) => (j === i ? { ...x, qty: v } : x)) })} min={0} />
+                    <Num value={o.cost} onChange={(v) => set({ opening: p.opening.map((x, j) => (j === i ? { ...x, cost: v } : x)) })} min={0} />
+                    <button type="button" aria-label="ลบยอดยกมา" className="text-slate-400 hover:text-rose-500" onClick={() => set({ opening: p.opening.filter((_, j) => j !== i) })}>
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+                {p.opening.length > 0 && <p className="text-[11.5px] text-slate-400">คลัง · จำนวน ({p.unit || "หน่วยหลัก"}) · ต้นทุนต่อหน่วย</p>}
+              </div>
+            )}
+            {errors.opening && <p className="mt-1 text-[12px] text-rose-600">{errors.opening}</p>}
+          </div>
+        )}
+
+        <Field label="รายละเอียด">
+          <textarea className={FIELD + " w-full"} rows={2} value={p.description} onChange={(e) => set({ description: e.target.value })} placeholder="ไม่บังคับ" />
+        </Field>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button onClick={save}>{was ? "บันทึกการแก้ไข" : "เพิ่มสินค้า"}</Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+function ProductRecord({ code, open, onEdit, onCard }: { code: string; open: Open; onEdit: () => void; onCard: () => void }) {
+  useData();
+  const p = productOf(code)!;
+  const docs = usedIn(code).sort((a, b) => b.date.localeCompare(a.date));
+  return (
+    <div className="space-y-3 text-[13px]">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone={p.type === "นับสต็อก" ? "info" : p.type === "บริการ" ? "accent" : "idle"}>{p.type}</Badge>
+        {p.active === false && <Badge tone="idle">ปิดใช้งาน</Badge>}
+        <div className="ml-auto flex gap-2">
+          {p.type === "นับสต็อก" && (
+            <Button variant="secondary" onClick={onCard}>
+              ดูบัตรสต๊อก
+            </Button>
+          )}
+          <Button variant="secondary" onClick={onEdit}>
+            แก้ไข
+          </Button>
+        </div>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <dt className="text-slate-500">หมวดหมู่</dt>
+          <dd>{p.category || "—"}</dd>
+          <dt className="text-slate-500">หน่วย</dt>
+          <dd>{[p.unit, ...p.units.map((u) => \`\${u.unit} = \${u.factor} \${p.unit}\`)].join(" · ")}</dd>
+          <dt className="text-slate-500">บาร์โค้ด</dt>
+          <dd className="tabular-nums">{p.barcode || "—"}</dd>
+          <dt className="text-slate-500">ราคาขาย</dt>
+          <dd className="tabular-nums">{money(p.salePrice)}</dd>
+          <dt className="text-slate-500">ราคาซื้อ</dt>
+          <dd className="tabular-nums">{money(p.buyPrice)}</dd>
+        </dl>
+        {p.type === "นับสต็อก" ? (
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+            {WAREHOUSES.map((w) => (
+              <div key={w.code} className="contents">
+                <dt className="text-slate-500">{w.name}</dt>
+                <dd className="text-right tabular-nums">
+                  {onHand(code, w.code).toLocaleString("th-TH")} {p.unit}
+                </dd>
+              </div>
+            ))}
+            <dt className="font-semibold">คงเหลือรวม</dt>
+            <dd className="text-right font-semibold tabular-nums">
+              {onHand(code).toLocaleString("th-TH")} {p.unit}
+            </dd>
+            <dt className="text-slate-500">ต้นทุนเฉลี่ย</dt>
+            <dd className="text-right tabular-nums">{money(avgCost(code))}</dd>
+            <dt className="text-slate-500">จำนวนขั้นต่ำ</dt>
+            <dd className="text-right tabular-nums">{p.minQty ? p.minQty.toLocaleString("th-TH") : "ไม่เตือน"}</dd>
+          </dl>
+        ) : (
+          <Note tone="info">{p.type === "บริการ" ? "บริการไม่มีสต๊อก" : "สินค้านี้ไม่นับสต็อก ขายได้ไม่จำกัดจำนวน"}</Note>
+        )}
+      </div>
+      {p.description && <p className="text-slate-600 dark:text-slate-300">{p.description}</p>}
+      <p className="text-[12px] text-slate-500">เอกสารที่ใช้สินค้านี้ ({docs.length})</p>
+      <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+        {docs.length === 0 && <p className="p-3 text-slate-500">ยังไม่มี</p>}
+        {docs.slice(0, 30).map((d) => {
+          const qty = d.lines.filter((l) => l.product === code).reduce((n, l) => n + l.qty, 0);
+          const unit = d.lines.find((l) => l.product === code)?.unit;
+          return (
+            <button key={d.no} type="button" onClick={() => open({ kind: "view", no: d.no })} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50">
+              <span className="w-24 tabular-nums text-slate-500">{thaiDate(d.date)}</span>
+              <span className="w-40 font-medium tabular-nums">{d.no}</span>
+              <span className="flex-1 text-slate-500">{KIND_LABEL[d.kind]}</span>
+              <span className="tabular-nums">
+                {qty.toLocaleString("th-TH")} {unit}
+              </span>
+              {d.status === "ยกเลิก" && <Badge tone="idle">ยกเลิก</Badge>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const SHOWN = ["ทั้งหมด", ...PRODUCT_TYPES, "ปิดใช้งาน"];
+
+export function ProductsSection({ open, onCard }: { open: Open; onCard: (code: string) => void }) {
+  useData();
+  const [tab, setTab] = useState("ทั้งหมด");
+  const [q, setQ] = useState("");
+  const [form, setForm] = useState<{ code?: string } | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const live = (p: Product) => p.active !== false;
+  const inTab = (p: Product, t: string) => (t === "ทั้งหมด" ? live(p) : t === "ปิดใช้งาน" ? !live(p) : live(p) && p.type === t);
+  const needle = q.trim().toLowerCase();
+  const rows = PRODUCTS.filter((p) => inTab(p, tab)).filter((p) => !needle || [p.code, p.name, p.category, p.barcode].some((x) => x.toLowerCase().includes(needle)));
+  const setActive = (p: Product, active: boolean) => {
+    updateProduct(p.code, { ...p, active });
+    notify(active ? \`เปิดใช้งาน \${p.code} แล้ว\` : \`ปิดใช้งาน \${p.code} แล้ว — ไม่แสดงในรายการให้เลือกในเอกสารใหม่\`, active ? "ok" : "warn");
+  };
+  const columns: Column<Product>[] = [
+    { key: "code", header: "รหัสสินค้า", cell: (p) => <span className="tabular-nums text-slate-500">{p.code}</span>, sort: (a, b) => a.code.localeCompare(b.code) },
+    { key: "name", header: "ชื่อสินค้า", cell: (p) => <span className="font-medium">{p.name}</span>, sort: (a, b) => a.name.localeCompare(b.name) },
+    { key: "type", header: "ประเภท", cell: (p) => <Badge tone={p.type === "นับสต็อก" ? "info" : p.type === "บริการ" ? "accent" : "idle"}>{p.type}</Badge> },
+    { key: "cat", header: "หมวดหมู่", cell: (p) => p.category || "—" },
+    { key: "sale", header: "ราคาขาย", align: "right", cell: (p) => <span className="tabular-nums">{money(p.salePrice)}</span>, sort: (a, b) => a.salePrice - b.salePrice },
+    { key: "buy", header: "ราคาซื้อ", align: "right", cell: (p) => <span className="tabular-nums">{money(p.buyPrice)}</span> },
+    {
+      key: "stock",
+      header: "คงเหลือ",
+      align: "right",
+      cell: (p) =>
+        p.type === "นับสต็อก" ? (
+          <span className={"tabular-nums " + (p.minQty && onHand(p.code) < p.minQty ? "font-semibold text-rose-600" : "")}>
+            {onHand(p.code).toLocaleString("th-TH")} {p.unit}
+          </span>
+        ) : (
+          <span className="text-slate-400">—</span>
+        ),
+      sort: (a, b) => onHand(a.code) - onHand(b.code),
+    },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented options={SHOWN} value={tab} onChange={setTab} counts={Object.fromEntries(SHOWN.map((t) => [t, PRODUCTS.filter((p) => inTab(p, t)).length]))} />
+        <input className={FIELD + " ml-auto w-full max-w-64"} placeholder="ค้นหารหัส ชื่อ หมวด บาร์โค้ด" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Button
+          variant="secondary"
+          icon={<Download size={14} />}
+          onClick={() =>
+            downloadCsv(
+              \`สินค้าและบริการ-\${TODAY}.csv\`,
+              ["รหัสสินค้า", "ชื่อสินค้า", "ประเภท", "หมวดหมู่", "หน่วยหลัก", "บาร์โค้ด", "ราคาขาย", "ราคาซื้อ", "จำนวนขั้นต่ำ", "คงเหลือ", "ต้นทุนเฉลี่ย"],
+              rows.map((p) => [p.code, p.name, p.type, p.category, p.unit, p.barcode, p.salePrice, p.buyPrice, p.minQty, p.type === "นับสต็อก" ? onHand(p.code) : "", p.type === "นับสต็อก" ? avgCost(p.code) : ""]),
+            )
+          }
+        >
+          ส่งออก Excel
+        </Button>
+        <Button icon={<Plus size={14} />} onClick={() => setForm({})}>
+          เพิ่มสินค้า
+        </Button>
+      </div>
+      <DataTable
+        rows={rows}
+        columns={columns}
+        getId={(p) => p.code}
+        onOpen={(p) => setViewing(p.code)}
+        trailing={(p) => (
+          <ActionMenu
+            steps={[
+              { label: "ดูรายละเอียด", run: () => setViewing(p.code) },
+              { label: "แก้ไข", run: () => setForm({ code: p.code }) },
+              ...(p.type === "นับสต็อก" ? [{ label: "ดูบัตรสต๊อก", run: () => onCard(p.code) }] : []),
+              live(p) ? { label: "ปิดใช้งาน", run: () => setActive(p, false), danger: true } : { label: "เปิดใช้งาน", run: () => setActive(p, true) },
+            ]}
+          />
+        )}
+        empty="ไม่พบสินค้าที่ตรงกับเงื่อนไข"
+      />
+      {form && (
+        <ProductFormModal
+          code={form.code}
+          onClose={() => setForm(null)}
+          onSaved={(c) => {
+            setForm(null);
+            setViewing(c);
+          }}
+        />
+      )}
+      <FormModal open={viewing !== null} size="lg" title={viewing ? \`\${viewing} \${productOf(viewing)?.name ?? ""}\` : ""} onClose={() => setViewing(null)}>
+        {viewing && (
+          <ProductRecord
+            code={viewing}
+            open={(a) => {
+              setViewing(null);
+              open(a);
+            }}
+            onEdit={() => {
+              setForm({ code: viewing });
+              setViewing(null);
+            }}
+            onCard={() => {
+              const c = viewing;
+              setViewing(null);
+              onCard(c);
+            }}
+          />
+        )}
+      </FormModal>
+    </div>
+  );
+}
+`,
+
+  "iv/screen.tsx": `import { useState } from "react";
+import { AlertTriangle, ArrowLeftRight, ArrowRight, Boxes, ClipboardCheck, Package, Plus, Warehouse as WarehouseIcon } from "lucide-react";
+import { Button, Card, Donut, Note, PageHead, StatStrip, swatchFor } from "../ui";
+import { DataTable, Field, FormModal, money, notify, useData } from "../kit";
+import type { Column } from "../kit";
+import { PRODUCTS, TODAY, WAREHOUSES, createWarehouse, lowStock, productOf, stockMoves, thaiDate, warehouseOf } from "../sl/data";
+import type { Warehouse } from "../sl/data";
+import { Txt, useDesk } from "../sl/docs";
+import { stockBalance } from "./data";
+import { ProductFormModal, ProductsSection } from "./products";
+import { AdjustForm, LowStockSection, MovementsSection, StockDocs, TransferForm } from "./stock";
+
+/**
+ * สินค้าและสต๊อก — ทะเบียนสินค้าและบริการ คลังสินค้า โอนระหว่างคลัง ปรับยอดจากการตรวจนับ
+ * สินค้าใกล้หมด และบัตรสต๊อก บนสมุดเอกสารเล่มเดียวกับงานขายและงานซื้อ
+ */
+
+const TABS = ["สินค้าและบริการ", "คลังสินค้า", "โอนสินค้า", "ปรับยอดสต๊อก", "สินค้าใกล้หมด", "ความเคลื่อนไหวสต๊อก"];
+
+const valueIn = (warehouse: string) => stockBalance().reduce((n, r) => n + (r.byWarehouse[warehouse] ?? 0) * r.avgCost, 0);
+
+function WarehouseForm({ onClose }: { onClose: () => void }) {
+  const [w, setW] = useState<Warehouse>({ code: \`WH-\${String(WAREHOUSES.length + 1).padStart(2, "0")}\`, name: "", address: "" });
+  const [problem, setProblem] = useState("");
+  return (
+    <FormModal open title="เพิ่มคลังสินค้า" subtitle="ใช้ได้ทันทีในเอกสารขาย รับสินค้า และการโอน" onClose={onClose}>
+      <div className="space-y-3">
+        <div className="grid grid-cols-[8rem_1fr] gap-3">
+          <Field label="รหัสคลัง">
+            <Txt value={w.code} onChange={(v) => setW({ ...w, code: v })} />
+          </Field>
+          <Field label="ชื่อคลัง">
+            <Txt value={w.name} onChange={(v) => setW({ ...w, name: v })} placeholder="เช่น คลังสาขาเชียงใหม่" />
+          </Field>
+        </div>
+        <Field label="ที่อยู่">
+          <Txt value={w.address} onChange={(v) => setW({ ...w, address: v })} placeholder="ไม่บังคับ" />
+        </Field>
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            onClick={() => {
+              try {
+                createWarehouse({ code: w.code.trim(), name: w.name.trim(), address: w.address.trim() });
+                notify(\`เพิ่ม\${w.name.trim()}แล้ว\`);
+                onClose();
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+              }
+            }}
+          >
+            เพิ่มคลังสินค้า
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+function WarehousesSection() {
+  useData();
+  const [adding, setAdding] = useState(false);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const balance = stockBalance();
+  const columns: Column<Warehouse>[] = [
+    { key: "code", header: "รหัสคลัง", cell: (w) => <span className="tabular-nums text-slate-500">{w.code}</span> },
+    { key: "name", header: "ชื่อคลัง", cell: (w) => <span className="font-medium">{w.name}</span> },
+    { key: "addr", header: "ที่อยู่", cell: (w) => <span className="text-slate-500">{w.address || "—"}</span> },
+    { key: "items", header: "สินค้าที่มีของ", align: "right", cell: (w) => <span className="tabular-nums">{balance.filter((r) => (r.byWarehouse[w.code] ?? 0) > 0).length} รายการ</span> },
+    { key: "value", header: "มูลค่าคงเหลือ", align: "right", cell: (w) => <span className="tabular-nums">{money(valueIn(w.code))}</span>, sort: (a, b) => valueIn(a.code) - valueIn(b.code) },
+  ];
+  const shown = viewing ? warehouseOf(viewing) : undefined;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-[13px] text-slate-500">{WAREHOUSES.length} คลัง · สร้างได้สูงสุด 50 คลัง</p>
+        <Button className="ml-auto" icon={<Plus size={14} />} onClick={() => setAdding(true)}>
+          เพิ่มคลังสินค้า
+        </Button>
+      </div>
+      <DataTable rows={[...WAREHOUSES]} columns={columns} getId={(w) => w.code} onOpen={(w) => setViewing(w.code)} empty="ยังไม่มีคลังสินค้า" />
+      {adding && <WarehouseForm onClose={() => setAdding(false)} />}
+      <FormModal open={viewing !== null} size="lg" title={shown ? \`\${shown.code} \${shown.name}\` : ""} onClose={() => setViewing(null)}>
+        {shown && (
+          <div className="space-y-3 text-[13px]">
+            {shown.address && <p className="text-slate-500">{shown.address}</p>}
+            <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
+              <table className="w-full">
+                <thead className="bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium">สินค้า</th>
+                    <th className="px-3 py-2 text-right font-medium">คงเหลือ</th>
+                    <th className="px-3 py-2 text-right font-medium">ต้นทุนเฉลี่ย</th>
+                    <th className="px-3 py-2 text-right font-medium">มูลค่า</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {balance
+                    .filter((r) => (r.byWarehouse[shown.code] ?? 0) !== 0)
+                    .map((r) => (
+                      <tr key={r.product.code} className="border-t border-slate-100 dark:border-slate-800">
+                        <td className="px-3 py-1.5">
+                          <span className="text-slate-500">{r.product.code}</span> {r.product.name}
+                        </td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">
+                          {r.byWarehouse[shown.code].toLocaleString("th-TH")} {r.product.unit}
+                        </td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{money(r.avgCost)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{money(r.byWarehouse[shown.code] * r.avgCost)}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-right font-semibold">มูลค่ารวม {money(valueIn(shown.code))} บาท</p>
+          </div>
+        )}
+      </FormModal>
+    </div>
+  );
+}
+
+function Overview({ onOpenSection, act, open }: { onOpenSection?: (i: number) => void; act: (a: "transfer" | "adjust" | "product") => void; open: (no: string) => void }) {
+  useData();
+  const balance = stockBalance();
+  const value = balance.reduce((n, r) => n + r.value, 0);
+  const low = lowStock();
+  const month = TODAY.slice(0, 7);
+  const moves = stockMoves()
+    .filter((m) => m.kind !== "ยอดยกมา")
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const go = (tab: string) => onOpenSection?.(TABS.indexOf(tab));
+  return (
+    <div className="space-y-4">
+      <PageHead
+        title="สินค้าและสต๊อก"
+        meta={\`ภาพรวม ณ \${thaiDate(TODAY)} · \${PRODUCTS.filter((p) => p.active !== false).length} สินค้าและบริการ · \${WAREHOUSES.length} คลัง\`}
+        right={
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" icon={<ArrowLeftRight size={14} />} onClick={() => act("transfer")}>
+              โอนสินค้า
+            </Button>
+            <Button variant="secondary" icon={<ClipboardCheck size={14} />} onClick={() => act("adjust")}>
+              ปรับยอดสต๊อก
+            </Button>
+            <Button icon={<Plus size={14} />} onClick={() => act("product")}>
+              เพิ่มสินค้า
+            </Button>
+          </div>
+        }
+      />
+      <StatStrip
+        title="ตัวเลขสำคัญ"
+        icon={<Boxes size={15} />}
+        cells={[
+          { icon: <Package size={15} />, label: "มูลค่าสต๊อก", value: money(value), sub: "ตามต้นทุนเฉลี่ย" },
+          { icon: <Boxes size={15} />, label: "สินค้านับสต็อก", value: String(balance.length), sub: \`\${balance.filter((r) => r.total > 0).length} รายการมีของ\` },
+          { icon: <AlertTriangle size={15} />, label: "สินค้าใกล้หมด", value: String(low.length), sub: "ต่ำกว่าจำนวนขั้นต่ำ", tone: low.length ? "bad" : undefined },
+          { icon: <ArrowLeftRight size={15} />, label: "ความเคลื่อนไหวเดือนนี้", value: String(moves.filter((m) => m.date.startsWith(month)).length), sub: "รายการเข้าออก" },
+        ]}
+      />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card title="มูลค่าสต๊อกแยกคลัง" subtitle="ต้นทุนเฉลี่ย × คงเหลือ" className="lg:col-span-2">
+          <div className="p-4">
+            <Donut segments={WAREHOUSES.map((w) => ({ label: w.name, value: valueIn(w.code), swatch: swatchFor(w.code) }))} format={(n) => money(n)} center={<WarehouseIcon size={18} className="text-slate-400" />} />
+          </div>
+        </Card>
+        <Card title="สินค้าใกล้หมด" subtitle="กดเพื่อดูทั้งหมดและสั่งซื้อ">
+          <div className="space-y-2 p-4">
+            {low.length === 0 && <Note tone="ok">ไม่มีสินค้าใกล้หมด</Note>}
+            {low.slice(0, 5).map((r) => (
+              <button key={r.product.code} type="button" onClick={() => go("สินค้าใกล้หมด")} className="flex w-full items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-left text-[13px] hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50">
+                <span className="flex-1 truncate">{r.product.name}</span>
+                <span className="font-semibold tabular-nums text-rose-600">
+                  {r.onHand.toLocaleString("th-TH")}/{r.product.minQty.toLocaleString("th-TH")}
+                </span>
+                <ArrowRight size={14} className="text-slate-400" />
+              </button>
+            ))}
+          </div>
+        </Card>
+      </div>
+      <Card title="ความเคลื่อนไหวล่าสุด" subtitle="ขาย รับเข้า รับคืน โอน และปรับยอด เป็นหน่วยหลัก">
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {moves.slice(0, 8).map((m, i) => (
+            <button key={i} type="button" onClick={() => open(m.doc)} className="flex w-full items-center gap-3 px-4 py-2 text-left text-[13px] hover:bg-slate-50 dark:hover:bg-slate-800/50">
+              <span className="w-24 tabular-nums text-slate-500">{thaiDate(m.date)}</span>
+              <span className="w-40 font-medium tabular-nums">{m.doc}</span>
+              <span className="w-20 text-slate-500">{m.kind}</span>
+              <span className="flex-1 truncate">{productOf(m.product)?.name}</span>
+              <span className="w-32 truncate text-slate-500">{warehouseOf(m.warehouse)?.name}</span>
+              <span className={"w-24 text-right tabular-nums " + (m.qty < 0 ? "text-rose-600" : "text-emerald-600")}>
+                {m.qty > 0 ? "+" : ""}
+                {m.qty.toLocaleString("th-TH")} {productOf(m.product)?.unit}
+              </span>
+            </button>
+          ))}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+export default function IvScreen({ section, onOpenSection }: { section?: string; onOpenSection?: (index: number) => void }) {
+  useData();
+  const tab = section && TABS.includes(section) ? section : undefined;
+  const desk = useDesk();
+  const [dialog, setDialog] = useState<"transfer" | "adjust" | "product" | null>(null);
+  const [card, setCard] = useState<string | null>(null);
+  const done = (no: string) => {
+    setDialog(null);
+    desk.open({ kind: "view", no });
+  };
+  const doors = (
+    <div hidden data-fitt-index>
+      <button data-fitt-screen="ภาพรวมสินค้าและสต๊อก" />
+      <button data-fitt-screen="โอนสินค้า" data-fitt-modal onClick={() => setDialog("transfer")} />
+      <button data-fitt-screen="ปรับยอดสต๊อก" data-fitt-modal onClick={() => setDialog("adjust")} />
+      <button data-fitt-screen="เพิ่มสินค้า" data-fitt-modal onClick={() => setDialog("product")} />
+    </div>
+  );
+  const dialogs = (
+    <>
+      {dialog === "transfer" && <TransferForm onClose={() => setDialog(null)} onDone={done} />}
+      {dialog === "adjust" && <AdjustForm onClose={() => setDialog(null)} onDone={done} />}
+      {dialog === "product" && <ProductFormModal onClose={() => setDialog(null)} onSaved={() => setDialog(null)} />}
+      <FormModal open={card !== null} size="xl" title="บัตรสต๊อก" onClose={() => setCard(null)}>
+        {card && (
+          <MovementsSection
+            product={card}
+            open={(a) => {
+              setCard(null);
+              desk.open(a);
+            }}
+          />
+        )}
+      </FormModal>
+      {desk.panels}
+      {doors}
+    </>
+  );
+  if (!tab) {
+    return (
+      <>
+        <Overview onOpenSection={onOpenSection} act={setDialog} open={(no) => desk.open({ kind: "view", no })} />
+        {dialogs}
+      </>
+    );
+  }
+  const meta: Record<string, string> = {
+    สินค้าและบริการ: "ทะเบียนสินค้าที่เอกสารขายและซื้อเลือกใช้ ราคา หน่วย จำนวนขั้นต่ำ และยอดยกมา",
+    คลังสินค้า: "คลังที่เก็บสินค้า พร้อมสินค้าคงเหลือและมูลค่าในแต่ละคลัง",
+    โอนสินค้า: "ย้ายสินค้าระหว่างคลัง ตัดคลังต้นทางและเพิ่มคลังปลายทาง",
+    ปรับยอดสต๊อก: "ปรับยอดในระบบให้ตรงกับของจริงจากการตรวจนับ พร้อมเหตุผล",
+    สินค้าใกล้หมด: "สินค้าที่คงเหลือต่ำกว่าจำนวนขั้นต่ำ และสร้างใบสั่งซื้อเติมได้ทันที",
+    ความเคลื่อนไหวสต๊อก: "บัตรสต๊อกรายสินค้า รับเข้า จ่ายออก และคงเหลือสะสม แยกคลังได้",
+  };
+  return (
+    <div>
+      <PageHead title={tab} meta={meta[tab]} />
+      {tab === "สินค้าและบริการ" && <ProductsSection open={desk.open} onCard={setCard} />}
+      {tab === "คลังสินค้า" && <WarehousesSection />}
+      {tab === "โอนสินค้า" && <StockDocs kind="TR" open={desk.open} onNew={() => setDialog("transfer")} />}
+      {tab === "ปรับยอดสต๊อก" && <StockDocs kind="ADJ" open={desk.open} onNew={() => setDialog("adjust")} />}
+      {tab === "สินค้าใกล้หมด" && <LowStockSection open={desk.open} />}
+      {tab === "ความเคลื่อนไหวสต๊อก" && <MovementsSection open={desk.open} />}
+      {dialogs}
+    </div>
+  );
+}
+`,
+
+  "iv/stock.tsx": `import { useState } from "react";
+import { Download, Plus, Printer, ShoppingCart, Trash2 } from "lucide-react";
+import { Badge, Button, FIELD, Note, Segmented } from "../ui";
+import { DataTable, Field, FormModal, Paper, downloadCsv, money, notify, printDocument, useData } from "../kit";
+import type { Column } from "../kit";
+import { COMPANY, PRODUCTS, TODAY, WAREHOUSES, adjustStock, avgCost, docsOf, lowStock, onHand, productOf, thaiDate, transferStock, warehouseOf } from "../sl/data";
+import type { Doc, DocInput } from "../sl/data";
+import { ActionMenu, Num, Pick, Txt } from "../sl/docs";
+import type { Open } from "../sl/docs";
+import { countToAdjust, stockCard } from "./data";
+
+/**
+ * โอนสินค้า ปรับยอดสต๊อก สินค้าใกล้หมด และความเคลื่อนไหวสต๊อก — ทุกตัวเลขคิดจากเอกสาร
+ * ในสมุดเล่มเดียว จำนวนเป็นหน่วยหลักของสินค้า
+ */
+
+const countedProducts = () => PRODUCTS.filter((p) => p.type === "นับสต็อก" && p.active !== false);
+const unitOf = (code: string) => productOf(code)?.unit ?? "";
+const qty = (n: number, code: string) => \`\${n.toLocaleString("th-TH")} \${unitOf(code)}\`;
+
+type Row = { product: string; qty: number };
+
+function LinesPicker({ rows, onChange, warehouse, signed }: { rows: Row[]; onChange: (r: Row[]) => void; warehouse: string; signed?: boolean }) {
+  return (
+    <div className="space-y-2">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+        <table className="w-full min-w-[560px] text-[13px]">
+          <thead className="bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+            <tr>
+              <th className="px-2 py-2 text-left font-medium">สินค้า</th>
+              <th className="w-36 px-2 py-2 text-right font-medium">คงเหลือในคลัง</th>
+              <th className="w-36 px-2 py-2 text-right font-medium">{signed ? "ปรับ (+ เพิ่ม / − ลด)" : "จำนวน"}</th>
+              <th className="w-10" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} className="border-t border-slate-100 dark:border-slate-800">
+                <td className="px-2 py-1.5">
+                  <select className={FIELD + " w-full py-1.5"} value={r.product} onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, product: e.target.value } : x)))}>
+                    <option value="">— เลือกสินค้า —</option>
+                    {countedProducts().map((p) => (
+                      <option key={p.code} value={p.code}>
+                        {p.code} · {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td className="px-2 py-1.5 text-right tabular-nums text-slate-500">{r.product ? qty(onHand(r.product, warehouse), r.product) : "—"}</td>
+                <td className="px-2 py-1.5">
+                  <input type="number" step="any" className={FIELD + " w-full py-1.5 text-right tabular-nums"} value={r.qty} onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value) } : x)))} />
+                </td>
+                <td className="px-1 text-center">
+                  <button type="button" aria-label="ลบแถว" className="text-slate-400 hover:text-rose-500" onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+                    <Trash2 size={14} />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Button variant="ghost" icon={<Plus size={14} />} onClick={() => onChange([...rows, { product: "", qty: 0 }])}>
+        เพิ่มแถวรายการ
+      </Button>
+    </div>
+  );
+}
+
+export function TransferForm({ onClose, onDone }: { onClose: () => void; onDone: (no: string) => void }) {
+  const [date, setDate] = useState(TODAY);
+  const [from, setFrom] = useState(WAREHOUSES[0].code);
+  const [to, setTo] = useState(WAREHOUSES[1]?.code ?? "");
+  const [rows, setRows] = useState<Row[]>([{ product: "", qty: 0 }]);
+  const [note, setNote] = useState("");
+  const [problem, setProblem] = useState("");
+  return (
+    <FormModal open size="lg" title="โอนสินค้าระหว่างคลัง" subtitle="ตัดออกจากคลังต้นทางและเพิ่มเข้าคลังปลายทางในวันเดียวกัน โอนเกินของที่มีไม่ได้" onClose={onClose}>
+      <div className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="วันที่">
+            <Txt type="date" value={date} onChange={setDate} />
+          </Field>
+          <Field label="จากคลัง">
+            <Pick value={from} onChange={setFrom} options={WAREHOUSES.map((w) => ({ value: w.code, label: w.name }))} />
+          </Field>
+          <Field label="ไปคลัง">
+            <Pick value={to} onChange={setTo} options={WAREHOUSES.map((w) => ({ value: w.code, label: w.name }))} />
+          </Field>
+        </div>
+        <LinesPicker rows={rows} onChange={setRows} warehouse={from} />
+        <Field label="หมายเหตุ">
+          <Txt value={note} onChange={setNote} placeholder="เช่น เติมของหน้าร้าน" />
+        </Field>
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            onClick={() => {
+              try {
+                const d = transferStock({ date, from, to, lines: rows, note });
+                notify(\`โอนสินค้า \${d.no} แล้ว\`);
+                onDone(d.no);
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+              }
+            }}
+          >
+            บันทึกการโอน
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+export function AdjustForm({ onClose, onDone }: { onClose: () => void; onDone: (no: string) => void }) {
+  const [mode, setMode] = useState("ตรวจนับ");
+  const [date, setDate] = useState(TODAY);
+  const [warehouse, setWarehouse] = useState(WAREHOUSES[0].code);
+  const [reason, setReason] = useState("");
+  const [rows, setRows] = useState<Row[]>([{ product: "", qty: 0 }]);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [problem, setProblem] = useState("");
+  const inWarehouse = countedProducts().filter((p) => onHand(p.code, warehouse) !== 0 || counts[p.code] !== undefined);
+  const counted = mode === "ตรวจนับ" ? countToAdjust(warehouse, Object.entries(counts).map(([product, n]) => ({ product, counted: n }))) : rows;
+  return (
+    <FormModal open size="lg" title="ปรับยอดสต๊อก" subtitle="ใส่ยอดที่นับได้ ระบบคำนวณส่วนต่างให้ หรือใส่จำนวนที่ต้องการเพิ่มหรือลดเอง" onClose={onClose}>
+      <div className="space-y-3">
+        <Segmented options={["ตรวจนับ", "ปรับจำนวน"]} value={mode} onChange={setMode} />
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="วันที่">
+            <Txt type="date" value={date} onChange={setDate} />
+          </Field>
+          <Field label="คลังสินค้า">
+            <Pick
+              value={warehouse}
+              onChange={(v) => {
+                setWarehouse(v);
+                setCounts({});
+              }}
+              options={WAREHOUSES.map((w) => ({ value: w.code, label: w.name }))}
+            />
+          </Field>
+          <Field label="เหตุผล">
+            <Txt value={reason} onChange={setReason} placeholder="เช่น ตรวจนับประจำเดือน" />
+          </Field>
+        </div>
+        {mode === "ตรวจนับ" ? (
+          <div className="max-h-80 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700">
+            <table className="w-full text-[13px]">
+              <thead className="sticky top-0 bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium">สินค้า</th>
+                  <th className="w-32 px-3 py-2 text-right font-medium">ในระบบ</th>
+                  <th className="w-36 px-3 py-2 text-right font-medium">นับได้</th>
+                  <th className="w-28 px-3 py-2 text-right font-medium">ส่วนต่าง</th>
+                </tr>
+              </thead>
+              <tbody>
+                {inWarehouse.map((p) => {
+                  const system = onHand(p.code, warehouse);
+                  const n = counts[p.code];
+                  const diff = n === undefined ? 0 : Math.round((n - system) * 100) / 100;
+                  return (
+                    <tr key={p.code} className="border-t border-slate-100 dark:border-slate-800">
+                      <td className="px-3 py-1.5">
+                        {p.code} · {p.name}
+                      </td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{qty(system, p.code)}</td>
+                      <td className="px-3 py-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          placeholder={String(system)}
+                          className={FIELD + " w-full py-1.5 text-right tabular-nums"}
+                          value={n ?? ""}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setCounts((c) => {
+                              const next = { ...c };
+                              if (v === "") delete next[p.code];
+                              else next[p.code] = Number(v);
+                              return next;
+                            });
+                          }}
+                        />
+                      </td>
+                      <td className={"px-3 py-1.5 text-right tabular-nums " + (diff < 0 ? "text-rose-600" : diff > 0 ? "text-emerald-600" : "text-slate-400")}>{diff > 0 ? \`+\${diff}\` : diff}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <LinesPicker rows={rows} onChange={setRows} warehouse={warehouse} signed />
+        )}
+        <Note tone="info">
+          {counted.filter((l) => l.product && l.qty).length
+            ? \`จะปรับ \${counted.filter((l) => l.product && l.qty).length} รายการ: \${counted
+                .filter((l) => l.product && l.qty)
+                .map((l) => \`\${productOf(l.product)?.name} \${l.qty > 0 ? "+" : ""}\${l.qty}\`)
+                .join(" · ")}\`
+            : "ยังไม่มีรายการที่ต้องปรับ — ช่องที่เว้นว่างถือว่าตรงกับในระบบ"}
+        </Note>
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            onClick={() => {
+              try {
+                const d = adjustStock({ date, warehouse, reason, lines: counted });
+                notify(\`ปรับยอดสต๊อก \${d.no} แล้ว\`);
+                onDone(d.no);
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+              }
+            }}
+          >
+            บันทึกการปรับยอด
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+/** รายการใบโอนหรือใบปรับยอด */
+export function StockDocs({ kind, open, onNew }: { kind: "TR" | "ADJ"; open: Open; onNew: () => void }) {
+  useData();
+  const [tab, setTab] = useState("ใช้งานอยู่");
+  const all = docsOf(kind);
+  const rows = all.filter((d) => (tab === "ทั้งหมด" ? true : tab === "ยกเลิก" ? d.status === "ยกเลิก" : d.status !== "ยกเลิก")).sort((a, b) => (a.date === b.date ? b.no.localeCompare(a.no) : b.date.localeCompare(a.date)));
+  const where = (d: Doc) => (kind === "TR" ? \`\${warehouseOf(d.warehouse)?.name} → \${warehouseOf(d.toWarehouse ?? "")?.name}\` : warehouseOf(d.warehouse)?.name);
+  const columns: Column<Doc>[] = [
+    { key: "date", header: "วันที่", cell: (d) => thaiDate(d.date), sort: (a, b) => a.date.localeCompare(b.date) },
+    { key: "no", header: "เลขที่เอกสาร", cell: (d) => <span className="font-medium tabular-nums">{d.no}</span> },
+    { key: "where", header: kind === "TR" ? "จากคลัง → ไปคลัง" : "คลังสินค้า", cell: where },
+    { key: "items", header: "รายการ", cell: (d) => d.lines.map((l) => \`\${l.name} \${l.qty > 0 && kind === "ADJ" ? "+" : ""}\${l.qty.toLocaleString("th-TH")} \${l.unit}\`).join(" · ") },
+    { key: "note", header: kind === "TR" ? "หมายเหตุ" : "เหตุผล", cell: (d) => <span className="text-slate-500">{d.note || "—"}</span> },
+    { key: "status", header: "สถานะ", cell: (d) => <Badge tone={d.status === "ยกเลิก" ? "idle" : "ok"} dot>{d.status === "ยกเลิก" ? "ยกเลิก" : "ดำเนินการแล้ว"}</Badge> },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented
+          options={["ใช้งานอยู่", "ยกเลิก", "ทั้งหมด"]}
+          value={tab}
+          onChange={setTab}
+          counts={{ ใช้งานอยู่: all.filter((d) => d.status !== "ยกเลิก").length, ยกเลิก: all.filter((d) => d.status === "ยกเลิก").length, ทั้งหมด: all.length }}
+        />
+        <Button
+          className="ml-auto"
+          variant="secondary"
+          icon={<Download size={14} />}
+          onClick={() =>
+            downloadCsv(
+              \`\${kind === "TR" ? "โอนสินค้า" : "ปรับยอดสต๊อก"}-\${TODAY}.csv\`,
+              ["วันที่", "เลขที่เอกสาร", "คลัง", "รหัสสินค้า", "ชื่อสินค้า", "จำนวน", "หน่วย", kind === "TR" ? "หมายเหตุ" : "เหตุผล", "สถานะ"],
+              rows.flatMap((d) => d.lines.map((l) => [d.date, d.no, where(d) ?? "", l.product, l.name, l.qty, l.unit, d.note, d.status])),
+            )
+          }
+        >
+          ส่งออก Excel
+        </Button>
+        <Button icon={<Plus size={14} />} onClick={onNew}>
+          {kind === "TR" ? "โอนสินค้า" : "ปรับยอดสต๊อก"}
+        </Button>
+      </div>
+      <DataTable
+        rows={rows}
+        columns={columns}
+        getId={(d) => d.no}
+        onOpen={(d) => open({ kind: "view", no: d.no })}
+        trailing={(d) => (
+          <ActionMenu
+            steps={[
+              { label: "ดูรายละเอียด", run: () => open({ kind: "view", no: d.no }) },
+              { label: "พิมพ์", run: () => open({ kind: "print", no: d.no }) },
+              ...(d.status !== "ยกเลิก" ? [{ label: "ยกเลิกเอกสาร", run: () => open({ kind: "void", no: d.no }), danger: true }] : []),
+            ]}
+          />
+        )}
+        empty={kind === "TR" ? "ยังไม่มีการโอนสินค้า" : "ยังไม่มีการปรับยอดสต๊อก"}
+      />
+    </div>
+  );
+}
+
+export function LowStockSection({ open }: { open: Open }) {
+  useData();
+  const rows = lowStock();
+  /** สั่งให้กลับไปเท่ากับสองเท่าของจำนวนขั้นต่ำ */
+  const suggest = (code: string, min: number) => Math.max(0, Math.ceil(min * 2 - onHand(code)));
+  const order = () => {
+    const initial: DocInput = {
+      kind: "PO", date: TODAY, contact: "", creditDays: 0, salesperson: "", project: "", reference: "", warehouse: WAREHOUSES[0].code,
+      priceMode: "ไม่รวมภาษี", vat: true, discount: { type: "%", value: 0 }, whtRate: 0, note: "เติมสินค้าใกล้หมด",
+      lines: rows.map((r) => ({ product: r.product.code, name: r.product.name, qty: suggest(r.product.code, r.product.minQty), unit: r.product.unit, price: r.product.buyPrice })),
+    };
+    open({ kind: "form", docKind: "PO", initial });
+  };
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-[13px] text-slate-500">สินค้าที่คงเหลือรวมทุกคลังต่ำกว่าจำนวนขั้นต่ำที่ตั้งไว้ · จำนวนที่แนะนำเติมให้กลับไปที่สองเท่าของขั้นต่ำ</p>
+        {rows.length > 0 && (
+          <Button className="ml-auto" icon={<ShoppingCart size={14} />} onClick={order}>
+            สร้างใบสั่งซื้อจากรายการนี้
+          </Button>
+        )}
+      </div>
+      {rows.length === 0 ? (
+        <Note tone="ok">ไม่มีสินค้าใกล้หมด ทุกตัวคงเหลือไม่ต่ำกว่าจำนวนขั้นต่ำ</Note>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+          <table className="w-full text-[13px]">
+            <thead className="bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+              <tr>
+                <th className="px-3 py-2 text-left font-medium">สินค้า</th>
+                {WAREHOUSES.map((w) => (
+                  <th key={w.code} className="px-3 py-2 text-right font-medium">
+                    {w.name}
+                  </th>
+                ))}
+                <th className="px-3 py-2 text-right font-medium">คงเหลือรวม</th>
+                <th className="px-3 py-2 text-right font-medium">ขั้นต่ำ</th>
+                <th className="px-3 py-2 text-right font-medium">แนะนำสั่งเพิ่ม</th>
+                <th className="px-3 py-2 text-right font-medium">มูลค่าโดยประมาณ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.product.code} className="border-t border-slate-100 dark:border-slate-800">
+                  <td className="px-3 py-2">
+                    <span className="text-slate-500">{r.product.code}</span> {r.product.name}
+                  </td>
+                  {WAREHOUSES.map((w) => (
+                    <td key={w.code} className="px-3 py-2 text-right tabular-nums">
+                      {onHand(r.product.code, w.code).toLocaleString("th-TH")}
+                    </td>
+                  ))}
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums text-rose-600">{qty(r.onHand, r.product.code)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{r.product.minQty.toLocaleString("th-TH")}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{qty(suggest(r.product.code, r.product.minQty), r.product.code)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{money(suggest(r.product.code, r.product.minQty) * r.product.buyPrice)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function MovementsSection({ open, product: start }: { open: Open; product?: string }) {
+  useData();
+  const products = PRODUCTS.filter((p) => p.type === "นับสต็อก");
+  const [product, setProduct] = useState(start ?? products[0]?.code ?? "");
+  const [warehouse, setWarehouse] = useState("");
+  const [printing, setPrinting] = useState(false);
+  const p = productOf(product);
+  const rows = product ? stockCard(product, warehouse || undefined) : [];
+  const whName = warehouse ? warehouseOf(warehouse)?.name : "ทุกคลัง";
+  const table = (paper: boolean) => (
+    <table className={"w-full border-collapse " + (paper ? "text-[11.5px]" : "text-[13px]")}>
+      <thead className={paper ? "bg-slate-100 text-slate-600" : "bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400"}>
+        <tr>
+          <th className="px-3 py-2 text-left font-medium">วันที่</th>
+          <th className="px-3 py-2 text-left font-medium">เอกสาร</th>
+          <th className="px-3 py-2 text-left font-medium">รายการ</th>
+          {!warehouse && <th className="px-3 py-2 text-left font-medium">คลัง</th>}
+          <th className="px-3 py-2 text-right font-medium">รับเข้า</th>
+          <th className="px-3 py-2 text-right font-medium">จ่ายออก</th>
+          <th className="px-3 py-2 text-right font-medium">คงเหลือ</th>
+          <th className="px-3 py-2 text-right font-medium">ต้นทุนต่อหน่วย</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i} className="border-t border-slate-100 dark:border-slate-800">
+            <td className="px-3 py-1.5 tabular-nums">{r.date ? thaiDate(r.date) : "—"}</td>
+            <td className="px-3 py-1.5 tabular-nums">
+              {r.doc !== "ยอดยกมา" && !paper ? (
+                <button type="button" className="text-sky-600 hover:underline" onClick={() => open({ kind: "view", no: r.doc })}>
+                  {r.doc}
+                </button>
+              ) : (
+                r.doc
+              )}
+            </td>
+            <td className="px-3 py-1.5">{r.kind}</td>
+            {!warehouse && <td className="px-3 py-1.5">{warehouseOf(r.warehouse)?.name}</td>}
+            <td className="px-3 py-1.5 text-right tabular-nums">{r.in ? r.in.toLocaleString("th-TH") : ""}</td>
+            <td className="px-3 py-1.5 text-right tabular-nums">{r.out ? r.out.toLocaleString("th-TH") : ""}</td>
+            <td className="px-3 py-1.5 text-right font-medium tabular-nums">{r.balance.toLocaleString("th-TH")}</td>
+            <td className="px-3 py-1.5 text-right tabular-nums text-slate-500">{r.cost !== undefined ? money(r.cost) : ""}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-80">
+          <Pick value={product} onChange={setProduct} options={products.map((x) => ({ value: x.code, label: \`\${x.code} · \${x.name}\` }))} />
+        </div>
+        <div className="w-48">
+          <Pick value={warehouse} onChange={setWarehouse} options={[{ value: "", label: "ทุกคลัง" }, ...WAREHOUSES.map((w) => ({ value: w.code, label: w.name }))]} />
+        </div>
+        <Button
+          className="ml-auto"
+          variant="secondary"
+          icon={<Download size={14} />}
+          disabled={!p}
+          onClick={() =>
+            downloadCsv(
+              \`บัตรสต๊อก-\${product}-\${TODAY}.csv\`,
+              ["วันที่", "เอกสาร", "รายการ", "คลัง", "รับเข้า", "จ่ายออก", "คงเหลือ", "ต้นทุนต่อหน่วย"],
+              rows.map((r) => [r.date, r.doc, r.kind, warehouseOf(r.warehouse)?.name ?? "", r.in, r.out, r.balance, r.cost ?? ""]),
+            )
+          }
+        >
+          ส่งออก Excel
+        </Button>
+        <Button variant="secondary" icon={<Printer size={14} />} disabled={!p} onClick={() => setPrinting(true)}>
+          พิมพ์บัตรสต๊อก
+        </Button>
+      </div>
+      {p && (
+        <div className="flex flex-wrap gap-6 rounded-xl border border-slate-200 px-4 py-3 text-[13px] dark:border-slate-700">
+          <span>
+            คงเหลือ{whName} <span className="font-semibold tabular-nums">{qty(onHand(product, warehouse || undefined), product)}</span>
+          </span>
+          <span>
+            ต้นทุนเฉลี่ย <span className="font-semibold tabular-nums">{money(avgCost(product))}</span>
+          </span>
+          <span>
+            มูลค่าคงเหลือ <span className="font-semibold tabular-nums">{money(onHand(product, warehouse || undefined) * avgCost(product))}</span>
+          </span>
+        </div>
+      )}
+      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">{table(false)}</div>
+      <FormModal open={printing} size="lg" title={\`พิมพ์บัตรสต๊อก \${product}\`} onClose={() => setPrinting(false)}>
+        <div className="mb-3 flex justify-end">
+          <Button icon={<Printer size={14} />} onClick={printDocument}>
+            พิมพ์ / บันทึกเป็น PDF
+          </Button>
+        </div>
+        <Paper>
+          <div className="flex items-start justify-between">
+            <div>
+              <p className="font-semibold">{COMPANY.name}</p>
+              <p className="text-slate-500">พิมพ์เมื่อ {thaiDate(TODAY)}</p>
+            </div>
+            <div className="text-right">
+              <p className="text-[16px] font-bold">บัตรสต๊อก</p>
+              <p>
+                {p?.code} {p?.name}
+              </p>
+              <p className="text-slate-500">
+                {whName} · หน่วย {p?.unit}
+              </p>
+            </div>
+          </div>
+          <div className="mt-4">{table(true)}</div>
+        </Paper>
+      </FormModal>
+    </div>
+  );
+}
+`,
+
   "kit.tsx": `import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -50054,12 +51249,30 @@ export function dependantsOf(no: string): string[] {
 }
 
 /** ยกเลิกเอกสาร — ไม่ได้ถ้ามีใบอื่นที่ยังใช้งานอยู่อ้างถึง */
+/** สินค้าที่เอกสารนี้นำเข้าคลังถูกขายหรือโอนต่อไปแล้ว — ยกเลิกแล้วคลังจะติดลบ */
+function assertVoidKeepsStock(no: string) {
+  const added = new Map<string, number>();
+  for (const m of stockMoves().filter((x) => x.doc === no && x.qty > 0)) {
+    const key = \`\${m.product}|\${m.warehouse}\`;
+    added.set(key, (added.get(key) ?? 0) + m.qty);
+  }
+  for (const [key, qty] of added) {
+    const [code, warehouse] = key.split("|");
+    const after = round2(onHand(code, warehouse) - qty);
+    if (after < 0) {
+      const p = productOf(code)!;
+      throw new Error(\`ยกเลิกไม่ได้: \${p.name} ใน\${warehouseOf(warehouse)?.name ?? warehouse} จะเหลือ \${after.toLocaleString("th-TH")} \${p.unit} ติดลบ เพราะของชุดนี้ถูกขายหรือโอนต่อไปแล้ว\`);
+    }
+  }
+}
+
 export function voidDoc(no: string, reason: string): Doc {
   const d = docOf(no);
   if (!live(d)) throw new Error(\`\${no} ยกเลิกไปแล้ว\`);
   if (!reason.trim()) throw new Error("ใส่เหตุผลที่ยกเลิก");
   const deps = dependantsOf(no);
   if (deps.length) throw new Error(\`ยกเลิกไม่ได้: \${deps.join(", ")} อ้างถึง \${no} ให้ยกเลิกใบนั้นก่อน\`);
+  assertVoidKeepsStock(no);
   return commit(() => {
     d.reason = reason.trim();
     setStatus(d, "ยกเลิก", \`ยกเลิก: \${reason.trim()}\`);
@@ -50282,7 +51495,7 @@ function seed() {
   P({ code: "P-1005", name: "จอมอนิเตอร์ 24 นิ้ว", type: "นับสต็อก", category: "คอมพิวเตอร์", unit: "เครื่อง", units: [], salePrice: 4590, buyPrice: 3600, minQty: 5, opening: [{ warehouse: "WH-01", qty: 15, cost: 3600 }] });
   P({ code: "P-1006", name: "เมาส์ไร้สาย", type: "นับสต็อก", category: "อุปกรณ์เสริม", unit: "ชิ้น", units: [{ unit: "กล่อง", factor: 20 }], salePrice: 390, buyPrice: 220, minQty: 40, opening: [{ warehouse: "WH-01", qty: 150, cost: 220 }, { warehouse: "WH-02", qty: 30, cost: 220 }] });
   P({ code: "P-1007", name: "คีย์บอร์ดไร้สาย", type: "นับสต็อก", category: "อุปกรณ์เสริม", unit: "ชิ้น", units: [], salePrice: 690, buyPrice: 450, minQty: 20, opening: [{ warehouse: "WH-01", qty: 60, cost: 450 }, { warehouse: "WH-02", qty: 10, cost: 450 }] });
-  P({ code: "P-1008", name: "เก้าอี้สำนักงานพนักพิงสูง", type: "นับสต็อก", category: "เฟอร์นิเจอร์", unit: "ตัว", units: [], salePrice: 3900, buyPrice: 2800, minQty: 4, opening: [{ warehouse: "WH-01", qty: 6, cost: 2800 }] });
+  P({ code: "P-1008", name: "เก้าอี้สำนักงานพนักพิงสูง", type: "นับสต็อก", category: "เฟอร์นิเจอร์", unit: "ตัว", units: [], salePrice: 3900, buyPrice: 2800, minQty: 8, opening: [{ warehouse: "WH-01", qty: 6, cost: 2800 }] });
   P({ code: "N-3001", name: "แฟ้มเอกสารสันกว้าง", type: "ไม่นับสต็อก", category: "เครื่องเขียน", unit: "โหล", units: [], salePrice: 450, buyPrice: 300, minQty: 0, opening: [] });
   P({ code: "S-2001", name: "ค่าบริการติดตั้งและตั้งค่าระบบ", type: "บริการ", category: "บริการ", unit: "งาน", units: [], salePrice: 1500, buyPrice: 0, minQty: 0, opening: [] });
   P({ code: "S-2002", name: "สัญญาบำรุงรักษาอุปกรณ์รายปี", type: "บริการ", category: "บริการ", unit: "ปี", units: [], salePrice: 12000, buyPrice: 0, minQty: 0, opening: [] });

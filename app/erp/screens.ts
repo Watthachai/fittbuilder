@@ -20,6 +20,7 @@ import IatfScreen from "@/demo/modules/iatf/screen";
 import TpmScreen from "@/demo/modules/tpm/screen";
 import SlScreen from "@/demo/modules/sl/screen";
 import PuScreen from "@/demo/modules/pu/screen";
+import IvScreen from "@/demo/modules/iv/screen";
 
 /** The same components the WebContainer build gets as text. */
 /** What a screen may be handed: which capability to show, and a way to move to another. */
@@ -51,4 +52,5 @@ export const SCREENS: Record<string, ComponentType<ScreenProps>> = {
   tpm: TpmScreen,
   sl: SlScreen,
   pu: PuScreen,
+  iv: IvScreen,
 };

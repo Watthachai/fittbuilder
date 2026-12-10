@@ -20,6 +20,7 @@ import { IATF } from "./automotive/iatf";
 import { TPM } from "./automotive/tpm";
 import { SL } from "./trade/sl";
 import { PU } from "./trade/pu";
+import { IV } from "./trade/iv";
 
 /**
  * Every module, in catalogue order. Mirrors `lib/skills/registry.ts` — modules are
@@ -32,7 +33,7 @@ import { PU } from "./trade/pu";
  */
 // Catalogue order follows how an HR team grows into the system: records first,
 // then the structure around them, then what people do with their time, then pay.
-export const MODULES: Module[] = [PA, OM, TM, PY, MM, PP, SD, WM, FI, CO, EX, EXA, IMS, QM, EM, CT, IATF, TPM, SL, PU];
+export const MODULES: Module[] = [PA, OM, TM, PY, MM, PP, SD, WM, FI, CO, EX, EXA, IMS, QM, EM, CT, IATF, TPM, SL, PU, IV];
 
 /** Buyer-facing name for each family, in catalogue order. */
 export const FAMILIES: { id: Module["family"]; name: string; blurb: string }[] = [

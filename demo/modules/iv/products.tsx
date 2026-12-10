@@ -55,7 +55,7 @@ export function ProductFormModal({ code, onClose, onSaved }: { code?: string; on
   return (
     <FormModal open size="lg" title={was ? `แก้ไขสินค้า ${was.code}` : "เพิ่มสินค้าหรือบริการ"} subtitle="สินค้าที่นับสต็อกตัดและเพิ่มตามเอกสารขาย รับเข้า โอน และปรับยอด" onClose={onClose}>
       <div className="space-y-4">
-        <Field label="ประเภท">
+        <Field label="ประเภท" error={errors.type}>
           <Segmented
             options={PRODUCT_TYPES}
             value={p.type}

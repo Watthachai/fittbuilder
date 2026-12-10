@@ -161,6 +161,11 @@ export function productErrors(p: Product, editing?: string): Record<string, stri
   if (p.units.some((u) => !u.unit.trim() || !(u.factor > 1))) e.units = "หน่วยเพิ่มต้องมีชื่อและตัวคูณมากกว่า 1";
   if (p.opening.some((o) => !(o.qty > 0) || o.cost < 0 || !warehouseOf(o.warehouse))) e.opening = "ยอดยกมาต้องระบุคลัง จำนวนมากกว่า 0 และต้นทุน";
   if (p.type !== "นับสต็อก" && p.opening.length) e.opening = "ยอดยกมาใช้กับสินค้านับสต็อกเท่านั้น";
+  // ประเภทและหน่วยหลักกำหนดว่าเอกสารเก่าตัดสต๊อกอย่างไร เปลี่ยนหลังมีเอกสารใช้แล้วประวัติจะไม่ตรง
+  const was = editing ? productOf(editing) : undefined;
+  if (was && (p.type !== was.type || p.unit !== was.unit) && DOCS.some((d) => d.lines.some((l) => l.product === editing))) {
+    e.type = `สินค้านี้มีเอกสารใช้แล้ว เปลี่ยนประเภทหรือหน่วยหลักไม่ได้ — สร้างรหัสใหม่แทน`;
+  }
   return e;
 }
 

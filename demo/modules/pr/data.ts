@@ -251,7 +251,8 @@ function compute(run: Pick<Run, "kind" | "month">, line: RunLine): Slip {
   const regular = round2(base + sum(adds.filter((a) => a.item.tax === "40(1)" && a.item.regular)) - lowers);
   const irregular = sum(adds.filter((a) => a.item.tax === "40(1)" && !a.item.regular));
   const ssoWage = round2(base + sum(adds.filter((a) => a.item.sso)) - lowers);
-  const sso = e.sso ? ssoOf(ssoWage) : 0;
+  // ไม่มีค่าจ้างก็ไม่มีเงินสมทบ — ขั้นต่ำ 1,650 ใช้กับค่าจ้างที่จ่ายจริงเท่านั้น
+  const sso = e.sso && ssoWage > 0 ? ssoOf(ssoWage) : 0;
   const pvd = e.pvdRate ? round2((base * e.pvdRate) / 100) : 0;
   const welfareOn = !e.pvdRate && dateOf(run.month, 1) >= SETTINGS.welfareStart;
   const welfare = welfareOn ? round2((ssoWage * SETTINGS.welfareRate) / 100) : 0;
@@ -416,7 +417,8 @@ export function approveRun(id: string): Run {
   const bad = slips.find((s) => s.net < 0);
   if (bad) throw new Error(`${fullName(employeeOf(bad.employee)!)} ได้รับสุทธิติดลบ ${bad.net.toLocaleString("th-TH")} บาท — ลดรายการหักก่อนอนุมัติ`);
   return commit(() => {
-    run.slips = slips;
+    // คนที่ไม่ได้รับเงินเลยในรอบ (เช่น รายวันที่ไม่มีวันทำงาน) ไม่ออกสลิป ไม่โอนเงิน ไม่อยู่ในแบบยื่น
+    run.slips = slips.filter((s) => s.gross !== 0 || s.net !== 0);
     run.status = "อนุมัติแล้ว";
     run.approvedAt = TODAY;
     run.history.push({ date: TODAY, text: "อนุมัติรอบ" });

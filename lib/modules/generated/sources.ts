@@ -19029,7 +19029,7 @@ export function ProductFormModal({ code, onClose, onSaved }: { code?: string; on
   return (
     <FormModal open size="lg" title={was ? \`แก้ไขสินค้า \${was.code}\` : "เพิ่มสินค้าหรือบริการ"} subtitle="สินค้าที่นับสต็อกตัดและเพิ่มตามเอกสารขาย รับเข้า โอน และปรับยอด" onClose={onClose}>
       <div className="space-y-4">
-        <Field label="ประเภท">
+        <Field label="ประเภท" error={errors.type}>
           <Segmented
             options={PRODUCT_TYPES}
             value={p.type}
@@ -39725,7 +39725,8 @@ function compute(run: Pick<Run, "kind" | "month">, line: RunLine): Slip {
   const regular = round2(base + sum(adds.filter((a) => a.item.tax === "40(1)" && a.item.regular)) - lowers);
   const irregular = sum(adds.filter((a) => a.item.tax === "40(1)" && !a.item.regular));
   const ssoWage = round2(base + sum(adds.filter((a) => a.item.sso)) - lowers);
-  const sso = e.sso ? ssoOf(ssoWage) : 0;
+  // ไม่มีค่าจ้างก็ไม่มีเงินสมทบ — ขั้นต่ำ 1,650 ใช้กับค่าจ้างที่จ่ายจริงเท่านั้น
+  const sso = e.sso && ssoWage > 0 ? ssoOf(ssoWage) : 0;
   const pvd = e.pvdRate ? round2((base * e.pvdRate) / 100) : 0;
   const welfareOn = !e.pvdRate && dateOf(run.month, 1) >= SETTINGS.welfareStart;
   const welfare = welfareOn ? round2((ssoWage * SETTINGS.welfareRate) / 100) : 0;
@@ -39890,7 +39891,8 @@ export function approveRun(id: string): Run {
   const bad = slips.find((s) => s.net < 0);
   if (bad) throw new Error(\`\${fullName(employeeOf(bad.employee)!)} ได้รับสุทธิติดลบ \${bad.net.toLocaleString("th-TH")} บาท — ลดรายการหักก่อนอนุมัติ\`);
   return commit(() => {
-    run.slips = slips;
+    // คนที่ไม่ได้รับเงินเลยในรอบ (เช่น รายวันที่ไม่มีวันทำงาน) ไม่ออกสลิป ไม่โอนเงิน ไม่อยู่ในแบบยื่น
+    run.slips = slips.filter((s) => s.gross !== 0 || s.net !== 0);
     run.status = "อนุมัติแล้ว";
     run.approvedAt = TODAY;
     run.history.push({ date: TODAY, text: "อนุมัติรอบ" });
@@ -54644,6 +54646,11 @@ export function productErrors(p: Product, editing?: string): Record<string, stri
   if (p.units.some((u) => !u.unit.trim() || !(u.factor > 1))) e.units = "หน่วยเพิ่มต้องมีชื่อและตัวคูณมากกว่า 1";
   if (p.opening.some((o) => !(o.qty > 0) || o.cost < 0 || !warehouseOf(o.warehouse))) e.opening = "ยอดยกมาต้องระบุคลัง จำนวนมากกว่า 0 และต้นทุน";
   if (p.type !== "นับสต็อก" && p.opening.length) e.opening = "ยอดยกมาใช้กับสินค้านับสต็อกเท่านั้น";
+  // ประเภทและหน่วยหลักกำหนดว่าเอกสารเก่าตัดสต๊อกอย่างไร เปลี่ยนหลังมีเอกสารใช้แล้วประวัติจะไม่ตรง
+  const was = editing ? productOf(editing) : undefined;
+  if (was && (p.type !== was.type || p.unit !== was.unit) && DOCS.some((d) => d.lines.some((l) => l.product === editing))) {
+    e.type = \`สินค้านี้มีเอกสารใช้แล้ว เปลี่ยนประเภทหรือหน่วยหลักไม่ได้ — สร้างรหัสใหม่แทน\`;
+  }
   return e;
 }
 

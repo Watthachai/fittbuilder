@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adjustStock, avgCost, createDoc, createProduct, onHand, transferStock, voidDoc } from "../../demo/modules/sl/data";
+import { adjustStock, avgCost, createDoc, createProduct, onHand, productOf, transferStock, updateProduct, voidDoc } from "../../demo/modules/sl/data";
 import type { DocKind, LineInput } from "../../demo/modules/sl/data";
 import { countToAdjust, nextProductCode, stockBalance, stockCard } from "../../demo/modules/iv/data";
 
@@ -104,5 +104,14 @@ describe("a new product's code", () => {
     expect(nextProductCode("นับสต็อก")).toBe("P-1009");
     expect(nextProductCode("ไม่นับสต็อก")).toBe("N-3002");
     expect(nextProductCode("บริการ")).toBe("S-2004");
+  });
+});
+
+describe("a product already used in documents", () => {
+  it("keeps its type and base unit, so its stock history still adds up", () => {
+    const p = productOf("T-1")!;
+    expect(() => updateProduct("T-1", { ...p, type: "บริการ", opening: [] })).toThrow(/มีเอกสารใช้แล้ว/);
+    expect(() => updateProduct("T-1", { ...p, unit: "โหล" })).toThrow(/มีเอกสารใช้แล้ว/);
+    expect(updateProduct("T-1", { ...p, salePrice: 25 }).salePrice).toBe(25);
   });
 });

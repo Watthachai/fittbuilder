@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { adjustSalary, hireEmployee } from "../../demo/modules/pe/data";
 import type { EmployeeInput } from "../../demo/modules/pe/data";
 import {
-  ITEMS, RUNS, annualTax, approveRun, cert50, createRun, deleteRun, payRun, pnd1, runOf, setDays, setItem, slipOf, sso110, ssoOf, unapproveRun,
+  ITEMS, RUNS, annualTax, approveRun, bankFile, cert50, createRun, deleteRun, payRun, pnd1, runOf, setDays, setItem, slipOf, slipsOf, sso110, ssoOf, unapproveRun,
 } from "../../demo/modules/pr/data";
 
 /**
@@ -100,6 +100,19 @@ describe("a daily run", () => {
     expect(slipOf(d.id, DAILY.code)).toMatchObject({ base: 9240, sso: 462, tax: 0, net: 8778 });
     deleteRun(d.id);
     expect(runOf(d.id)).toBeUndefined();
+  });
+});
+
+describe("a daily-paid person who did not work in the month", () => {
+  it("pays no SSO and no tax, can be approved, and is left off the slips, the bank file and the forms", () => {
+    const d = createRun({ kind: "รายวัน", month: "2026-11", payDate: "2026-11-30" });
+    setDays(d.id, DAILY.code, 0);
+    expect(slipOf(d.id, DAILY.code)).toMatchObject({ base: 0, sso: 0, ssoEmployer: 0, tax: 0, net: 0 });
+    approveRun(d.id);
+    expect(slipsOf(d.id).some((s) => s.employee === DAILY.code)).toBe(false);
+    expect(bankFile(d.id).some((b) => b.employee === DAILY.code)).toBe(false);
+    expect(sso110("2026-11").some((r) => r.employee === DAILY.code)).toBe(false);
+    expect(pnd1("2026-11").some((r) => r.employee === DAILY.code)).toBe(false);
   });
 });
 

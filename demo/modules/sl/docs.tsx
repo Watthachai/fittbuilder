@@ -382,12 +382,12 @@ function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: L
   return (
     <div>
       <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
-        <table className="w-full min-w-[760px] text-[13px]">
+        <table className="w-full min-w-[860px] text-[13px]">
           <thead className="bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
             <tr>
               <th className="w-10 px-2 py-2 text-center font-medium">ลำดับ</th>
               {!expense && <th className="w-44 px-2 py-2 text-left font-medium">สินค้า/บริการ</th>}
-              <th className="px-2 py-2 text-left font-medium">{expense ? "รายละเอียด" : "ชื่อสินค้า/รายละเอียด"}</th>
+              <th className="min-w-48 px-2 py-2 text-left font-medium">{expense ? "รายละเอียด" : "ชื่อสินค้า/รายละเอียด"}</th>
               {expense && <th className="w-52 px-2 py-2 text-left font-medium">หมวดหมู่</th>}
               <th className="w-24 px-2 py-2 text-right font-medium">จำนวน</th>
               <th className="w-24 px-2 py-2 text-left font-medium">หน่วย</th>
@@ -1198,7 +1198,7 @@ export function NoteDialog({ invoice, noteKind, onClose, onDone }: { invoice: st
     }
   };
   return (
-    <FormModal open size="lg" title={`${KIND_LABEL[noteKind]}ของ ${invoice}`} subtitle={`${contactOf(iv.contact)?.name} · ยอดเดิม ${money(docTotals(iv).total)} บาท`} onClose={onClose}>
+    <FormModal open size="xl" title={`${KIND_LABEL[noteKind]}ของ ${invoice}`} subtitle={`${contactOf(iv.contact)?.name} · ยอดเดิม ${money(docTotals(iv).total)} บาท`} onClose={onClose}>
       <div className="space-y-3">
         <Field label={noteKind === "CN" ? "เหตุผลที่ลดหนี้" : "เหตุผลที่เพิ่มหนี้"}>
           <Txt value={reason} onChange={setReason} placeholder={noteKind === "CN" ? "เช่น รับคืนสินค้าชำรุด ลดราคา" : "เช่น ค่าขนส่งเพิ่มเติม"} />

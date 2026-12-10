@@ -135,6 +135,25 @@ describe("approving and paying a run", () => {
   });
 });
 
+describe("the next month's run", () => {
+  it("carries the recurring items forward and leaves the one-off ones behind", () => {
+    // ค่าตำแหน่ง and กยศ. repeat every month; เบี้ยขยัน is earned month by month, so it starts again empty
+    const oct = createRun({ kind: "รายเดือน", month: "2026-12", payDate: "2026-12-25" });
+    setItem(oct.id, A.code, "A007", 3000);
+    setItem(oct.id, A.code, "A006", 500);
+    setItem(oct.id, A.code, "D006", 1200);
+    const next = createRun({ kind: "รายเดือน", month: "2027-01", payDate: "2027-01-25" });
+    expect(runOf(next.id)!.lines.find((l) => l.employee === A.code)!.items).toEqual([
+      { code: "A007", amount: 3000 },
+      { code: "D006", amount: 1200 },
+    ]);
+  });
+
+  it("says plainly that the month already has a run", () => {
+    expect(() => createRun({ kind: "รายเดือน", month: "2026-12", payDate: "2026-12-25" })).toThrow("รอบเงินเดือน ธันวาคม 2569 มีแล้ว");
+  });
+});
+
 describe("the monthly and yearly forms", () => {
   it("ภ.ง.ด.1 lists the month's income and tax per person", () => {
     const rows = pnd1("2026-10");

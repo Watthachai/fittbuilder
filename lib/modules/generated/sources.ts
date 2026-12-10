@@ -39531,11 +39531,15 @@ export type PayItem = {
   regular: boolean;
   /** รายการหักที่ลดค่าจ้าง (ขาด สาย ลาไม่รับค่าจ้าง) — ลดทั้งเงินได้ที่คิดภาษีและประกันสังคม */
   reducesPay: boolean;
+  /** ยกยอดไปรอบถัดไปเอง เช่น ค่าตำแหน่ง กยศ. — รายการที่เปลี่ยนทุกเดือน (โอที คอมมิชชั่น ขาดงาน) เริ่มใหม่ว่าง ๆ */
+  recurring: boolean;
   active: boolean;
 };
 
-const add = (code: string, name: string, tax: PayItem["tax"], sso: boolean, regular = true): PayItem => ({ code, name, kind: "เงินได้", tax, sso, regular, reducesPay: false, active: true });
-const ded = (code: string, name: string, reducesPay = false): PayItem => ({ code, name, kind: "รายการหัก", tax: "40(1)", sso: reducesPay, regular: true, reducesPay, active: true });
+/** รายการที่ยกยอดทุกเดือน */
+const RECURRING = new Set(["A007", "A008", "A009", "A010", "A012", "A013", "A014", "A015", "A016", "D004", "D006", "D007", "D010", "D011"]);
+const add = (code: string, name: string, tax: PayItem["tax"], sso: boolean, regular = true): PayItem => ({ code, name, kind: "เงินได้", tax, sso, regular, reducesPay: false, recurring: RECURRING.has(code), active: true });
+const ded = (code: string, name: string, reducesPay = false): PayItem => ({ code, name, kind: "รายการหัก", tax: "40(1)", sso: reducesPay, regular: true, reducesPay, recurring: RECURRING.has(code), active: true });
 
 export const ITEMS: PayItem[] = [
   add("A001", "ค่าล่วงเวลา 1.5 เท่า", "40(1)", true),
@@ -39581,7 +39585,7 @@ export const ITEMS: PayItem[] = [
 
 export const itemOf = (code: string) => ITEMS.find((i) => i.code === code);
 
-export function updateItem(code: string, patch: Partial<Pick<PayItem, "name" | "tax" | "sso" | "regular" | "active">>): PayItem {
+export function updateItem(code: string, patch: Partial<Pick<PayItem, "name" | "tax" | "sso" | "regular" | "recurring" | "active">>): PayItem {
   const it = itemOf(code);
   if (!it) throw new Error(\`ไม่พบรายการ \${code}\`);
   if (patch.name !== undefined && !patch.name.trim()) throw new Error("ใส่ชื่อรายการ");
@@ -39814,9 +39818,13 @@ export function createRun(input: { kind: RunKind; month: string; payDate: string
   if (!/^\\d{4}-\\d{2}$/.test(input.month)) throw new Error("เลือกเดือน");
   if (!input.payDate) throw new Error("ใส่วันจ่าย");
   const id = \`PR-\${input.month}-\${input.kind === "รายเดือน" ? "M" : "D"}\`;
-  if (runOf(id)) throw new Error(\`รอบ\${runName(input)}มีแล้ว\`);
+  if (runOf(id)) throw new Error(\`รอบ\${runName(input)} มีแล้ว\`);
   const people = EMPLOYEES.filter((e) => fits(e, input.kind, input.month));
   if (!people.length) throw new Error(\`ไม่มีพนักงาน\${input.kind}ในเดือนนี้\`);
+  // รอบก่อนหน้าของประเภทเดียวกัน — ยกยอดรายการประจำของแต่ละคนมาเป็นค่าเริ่มต้น
+  const prev = RUNS.filter((r) => r.kind === input.kind && r.month < input.month).sort((a, b) => b.month.localeCompare(a.month))[0];
+  const carried = (employee: string) =>
+    (prev?.lines.find((l) => l.employee === employee)?.items ?? []).filter((i) => itemOf(i.code)?.recurring && itemOf(i.code)?.active).map((i) => ({ ...i }));
   return commit(() => {
     const run: Run = {
       id,
@@ -39826,8 +39834,8 @@ export function createRun(input: { kind: RunKind; month: string; payDate: string
       to: dateOf(input.month, lastDay(input.month)),
       payDate: input.payDate,
       status: "ร่าง",
-      lines: people.map((e) => ({ employee: e.code, days: daysEmployed(e, input.month), items: [] })),
-      history: [{ date: TODAY, text: \`สร้างรอบ \${people.length} คน\` }],
+      lines: people.map((e) => ({ employee: e.code, days: daysEmployed(e, input.month), items: carried(e.code) })),
+      history: [{ date: TODAY, text: \`สร้างรอบ \${people.length} คน\${prev ? \` · ยกยอดรายการประจำจาก\${runName(prev)}\` : ""}\` }],
     };
     RUNS.push(run);
     return run;
@@ -40532,13 +40540,23 @@ export function SlipsModal({ id, employee, onClose }: { id: string; employee?: s
 
 export function NewRunDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
   const [kind, setKind] = useState<RunKind>("รายเดือน");
-  const next = (() => {
-    const [y, m] = TODAY.slice(0, 7).split("-").map(Number);
-    return \`\${y}-\${String(m).padStart(2, "0")}\`;
-  })();
-  const [month, setMonth] = useState(next);
-  const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
-  const [payDate, setPayDate] = useState(\`\${next}-\${String(SETTINGS.payDay).padStart(2, "0")}\`);
+  /** เดือนแรกตั้งแต่เดือนนี้ที่ยังไม่มีรอบของประเภทนั้น */
+  const openMonth = (k: RunKind) => {
+    let [y, m] = TODAY.slice(0, 7).split("-").map(Number);
+    for (;;) {
+      const ym = \`\${y}-\${String(m).padStart(2, "0")}\`;
+      if (!RUNS.some((r) => r.kind === k && r.month === ym)) return ym;
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+  };
+  const lastOf = (ym: string) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
+  const payOf = (k: RunKind, ym: string) => \`\${ym}-\${String(k === "รายเดือน" ? Math.min(SETTINGS.payDay, lastOf(ym)) : lastOf(ym)).padStart(2, "0")}\`;
+  const [month, setMonth] = useState(openMonth("รายเดือน"));
+  const [payDate, setPayDate] = useState(payOf("รายเดือน", openMonth("รายเดือน")));
   const [problem, setProblem] = useState("");
   return (
     <FormModal open title="สร้างรอบเงินเดือน/ค่าจ้าง" subtitle="ดึงพนักงานตามประเภทค่าจ้างที่ทำงานอยู่ในเดือนนั้น คนที่เข้าหรือออกกลางเดือนคิดตามวัน" onClose={onClose}>
@@ -40547,8 +40565,11 @@ export function NewRunDialog({ onClose, onDone }: { onClose: () => void; onDone:
           options={["รายเดือน", "รายวัน"]}
           value={kind}
           onChange={(v) => {
-            setKind(v as RunKind);
-            setPayDate(\`\${month}-\${v === "รายเดือน" ? String(SETTINGS.payDay).padStart(2, "0") : String(last).padStart(2, "0")}\`);
+            const k = v as RunKind;
+            const ym = openMonth(k);
+            setKind(k);
+            setMonth(ym);
+            setPayDate(payOf(k, ym));
           }}
         />
         <div className="grid grid-cols-2 gap-3">
@@ -40559,8 +40580,7 @@ export function NewRunDialog({ onClose, onDone }: { onClose: () => void; onDone:
               value={month}
               onChange={(e) => {
                 setMonth(e.target.value);
-                const l = new Date(Date.UTC(Number(e.target.value.slice(0, 4)), Number(e.target.value.slice(5, 7)), 0)).getUTCDate();
-                setPayDate(\`\${e.target.value}-\${kind === "รายเดือน" ? String(Math.min(SETTINGS.payDay, l)).padStart(2, "0") : String(l).padStart(2, "0")}\`);
+                setPayDate(payOf(kind, e.target.value));
               }}
             />
           </Field>
@@ -40568,6 +40588,7 @@ export function NewRunDialog({ onClose, onDone }: { onClose: () => void; onDone:
             <Txt type="date" value={payDate} onChange={setPayDate} />
           </Field>
         </div>
+        <Note tone="info">รายการประจำ เช่น ค่าตำแหน่ง กยศ. ยกยอดจากรอบก่อนให้เอง ตั้งได้ที่ปรับเพิ่ม/ปรับลด</Note>
         {problem && <Note tone="bad">{problem}</Note>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
@@ -41127,7 +41148,7 @@ import type { PayItem } from "./data";
 
 function ItemForm({ code, onClose }: { code: string; onClose: () => void }) {
   const it = ITEMS.find((i) => i.code === code)!;
-  const [f, setF] = useState({ name: it.name, tax: it.tax, sso: it.sso, regular: it.regular, active: it.active });
+  const [f, setF] = useState({ name: it.name, tax: it.tax, sso: it.sso, regular: it.regular, recurring: it.recurring, active: it.active });
   const [problem, setProblem] = useState("");
   return (
     <FormModal open title={\`แก้ไข \${it.code}\`} subtitle={it.kind} onClose={onClose}>
@@ -41145,6 +41166,7 @@ function ItemForm({ code, onClose }: { code: string; onClose: () => void }) {
           </>
         )}
         {it.reducesPay && <Note tone="info">รายการนี้ลดค่าจ้าง จึงลดทั้งเงินได้ที่คิดภาษีและค่าจ้างที่คิดประกันสังคม</Note>}
+        <Check checked={f.recurring} onChange={(v) => setF({ ...f, recurring: v })} label="ยกยอดไปรอบถัดไปเอง (เช่น ค่าตำแหน่ง กยศ.) — ไม่ติ๊ก = ใส่ใหม่ทุกรอบ" />
         <Check checked={f.active} onChange={(v) => setF({ ...f, active: v })} label="ใช้งาน (ไม่ติ๊ก = ซ่อนจากรายการให้เลือกในรอบใหม่)" />
         {problem && <Note tone="bad">{problem}</Note>}
         <div className="flex justify-end gap-2">
@@ -41185,6 +41207,7 @@ export function ItemsSection() {
           { key: "regular", header: "ลักษณะ", cell: (i: PayItem) => (i.regular ? "ประจำ" : "ไม่ประจำ") },
         ]
       : [{ key: "type", header: "ผลต่อการคำนวณ", cell: (i: PayItem) => (i.reducesPay ? "ลดค่าจ้าง (ลดภาษีและประกันสังคม)" : "หักหลังภาษี") }]),
+    { key: "recurring", header: "ยกยอดทุกเดือน", cell: (i) => (i.recurring ? "ยกยอด" : "—") },
     { key: "active", header: "สถานะ", cell: (i) => <Badge tone={i.active ? "ok" : "idle"} dot>{i.active ? "ใช้งาน" : "ปิดใช้งาน"}</Badge> },
   ];
   return (
@@ -56055,12 +56078,12 @@ function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: L
   return (
     <div>
       <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
-        <table className="w-full min-w-[760px] text-[13px]">
+        <table className="w-full min-w-[860px] text-[13px]">
           <thead className="bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
             <tr>
               <th className="w-10 px-2 py-2 text-center font-medium">ลำดับ</th>
               {!expense && <th className="w-44 px-2 py-2 text-left font-medium">สินค้า/บริการ</th>}
-              <th className="px-2 py-2 text-left font-medium">{expense ? "รายละเอียด" : "ชื่อสินค้า/รายละเอียด"}</th>
+              <th className="min-w-48 px-2 py-2 text-left font-medium">{expense ? "รายละเอียด" : "ชื่อสินค้า/รายละเอียด"}</th>
               {expense && <th className="w-52 px-2 py-2 text-left font-medium">หมวดหมู่</th>}
               <th className="w-24 px-2 py-2 text-right font-medium">จำนวน</th>
               <th className="w-24 px-2 py-2 text-left font-medium">หน่วย</th>
@@ -56871,7 +56894,7 @@ export function NoteDialog({ invoice, noteKind, onClose, onDone }: { invoice: st
     }
   };
   return (
-    <FormModal open size="lg" title={\`\${KIND_LABEL[noteKind]}ของ \${invoice}\`} subtitle={\`\${contactOf(iv.contact)?.name} · ยอดเดิม \${money(docTotals(iv).total)} บาท\`} onClose={onClose}>
+    <FormModal open size="xl" title={\`\${KIND_LABEL[noteKind]}ของ \${invoice}\`} subtitle={\`\${contactOf(iv.contact)?.name} · ยอดเดิม \${money(docTotals(iv).total)} บาท\`} onClose={onClose}>
       <div className="space-y-3">
         <Field label={noteKind === "CN" ? "เหตุผลที่ลดหนี้" : "เหตุผลที่เพิ่มหนี้"}>
           <Txt value={reason} onChange={setReason} placeholder={noteKind === "CN" ? "เช่น รับคืนสินค้าชำรุด ลดราคา" : "เช่น ค่าขนส่งเพิ่มเติม"} />

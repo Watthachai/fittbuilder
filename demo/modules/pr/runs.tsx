@@ -131,13 +131,23 @@ export function SlipsModal({ id, employee, onClose }: { id: string; employee?: s
 
 export function NewRunDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
   const [kind, setKind] = useState<RunKind>("รายเดือน");
-  const next = (() => {
-    const [y, m] = TODAY.slice(0, 7).split("-").map(Number);
-    return `${y}-${String(m).padStart(2, "0")}`;
-  })();
-  const [month, setMonth] = useState(next);
-  const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
-  const [payDate, setPayDate] = useState(`${next}-${String(SETTINGS.payDay).padStart(2, "0")}`);
+  /** เดือนแรกตั้งแต่เดือนนี้ที่ยังไม่มีรอบของประเภทนั้น */
+  const openMonth = (k: RunKind) => {
+    let [y, m] = TODAY.slice(0, 7).split("-").map(Number);
+    for (;;) {
+      const ym = `${y}-${String(m).padStart(2, "0")}`;
+      if (!RUNS.some((r) => r.kind === k && r.month === ym)) return ym;
+      m += 1;
+      if (m > 12) {
+        m = 1;
+        y += 1;
+      }
+    }
+  };
+  const lastOf = (ym: string) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
+  const payOf = (k: RunKind, ym: string) => `${ym}-${String(k === "รายเดือน" ? Math.min(SETTINGS.payDay, lastOf(ym)) : lastOf(ym)).padStart(2, "0")}`;
+  const [month, setMonth] = useState(openMonth("รายเดือน"));
+  const [payDate, setPayDate] = useState(payOf("รายเดือน", openMonth("รายเดือน")));
   const [problem, setProblem] = useState("");
   return (
     <FormModal open title="สร้างรอบเงินเดือน/ค่าจ้าง" subtitle="ดึงพนักงานตามประเภทค่าจ้างที่ทำงานอยู่ในเดือนนั้น คนที่เข้าหรือออกกลางเดือนคิดตามวัน" onClose={onClose}>
@@ -146,8 +156,11 @@ export function NewRunDialog({ onClose, onDone }: { onClose: () => void; onDone:
           options={["รายเดือน", "รายวัน"]}
           value={kind}
           onChange={(v) => {
-            setKind(v as RunKind);
-            setPayDate(`${month}-${v === "รายเดือน" ? String(SETTINGS.payDay).padStart(2, "0") : String(last).padStart(2, "0")}`);
+            const k = v as RunKind;
+            const ym = openMonth(k);
+            setKind(k);
+            setMonth(ym);
+            setPayDate(payOf(k, ym));
           }}
         />
         <div className="grid grid-cols-2 gap-3">
@@ -158,8 +171,7 @@ export function NewRunDialog({ onClose, onDone }: { onClose: () => void; onDone:
               value={month}
               onChange={(e) => {
                 setMonth(e.target.value);
-                const l = new Date(Date.UTC(Number(e.target.value.slice(0, 4)), Number(e.target.value.slice(5, 7)), 0)).getUTCDate();
-                setPayDate(`${e.target.value}-${kind === "รายเดือน" ? String(Math.min(SETTINGS.payDay, l)).padStart(2, "0") : String(l).padStart(2, "0")}`);
+                setPayDate(payOf(kind, e.target.value));
               }}
             />
           </Field>
@@ -167,6 +179,7 @@ export function NewRunDialog({ onClose, onDone }: { onClose: () => void; onDone:
             <Txt type="date" value={payDate} onChange={setPayDate} />
           </Field>
         </div>
+        <Note tone="info">รายการประจำ เช่น ค่าตำแหน่ง กยศ. ยกยอดจากรอบก่อนให้เอง ตั้งได้ที่ปรับเพิ่ม/ปรับลด</Note>
         {problem && <Note tone="bad">{problem}</Note>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>

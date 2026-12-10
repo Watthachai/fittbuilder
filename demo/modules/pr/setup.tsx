@@ -16,7 +16,7 @@ import type { PayItem } from "./data";
 
 function ItemForm({ code, onClose }: { code: string; onClose: () => void }) {
   const it = ITEMS.find((i) => i.code === code)!;
-  const [f, setF] = useState({ name: it.name, tax: it.tax, sso: it.sso, regular: it.regular, active: it.active });
+  const [f, setF] = useState({ name: it.name, tax: it.tax, sso: it.sso, regular: it.regular, recurring: it.recurring, active: it.active });
   const [problem, setProblem] = useState("");
   return (
     <FormModal open title={`แก้ไข ${it.code}`} subtitle={it.kind} onClose={onClose}>
@@ -34,6 +34,7 @@ function ItemForm({ code, onClose }: { code: string; onClose: () => void }) {
           </>
         )}
         {it.reducesPay && <Note tone="info">รายการนี้ลดค่าจ้าง จึงลดทั้งเงินได้ที่คิดภาษีและค่าจ้างที่คิดประกันสังคม</Note>}
+        <Check checked={f.recurring} onChange={(v) => setF({ ...f, recurring: v })} label="ยกยอดไปรอบถัดไปเอง (เช่น ค่าตำแหน่ง กยศ.) — ไม่ติ๊ก = ใส่ใหม่ทุกรอบ" />
         <Check checked={f.active} onChange={(v) => setF({ ...f, active: v })} label="ใช้งาน (ไม่ติ๊ก = ซ่อนจากรายการให้เลือกในรอบใหม่)" />
         {problem && <Note tone="bad">{problem}</Note>}
         <div className="flex justify-end gap-2">
@@ -74,6 +75,7 @@ export function ItemsSection() {
           { key: "regular", header: "ลักษณะ", cell: (i: PayItem) => (i.regular ? "ประจำ" : "ไม่ประจำ") },
         ]
       : [{ key: "type", header: "ผลต่อการคำนวณ", cell: (i: PayItem) => (i.reducesPay ? "ลดค่าจ้าง (ลดภาษีและประกันสังคม)" : "หักหลังภาษี") }]),
+    { key: "recurring", header: "ยกยอดทุกเดือน", cell: (i) => (i.recurring ? "ยกยอด" : "—") },
     { key: "active", header: "สถานะ", cell: (i) => <Badge tone={i.active ? "ok" : "idle"} dot>{i.active ? "ใช้งาน" : "ปิดใช้งาน"}</Badge> },
   ];
   return (

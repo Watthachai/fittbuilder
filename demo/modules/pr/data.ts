@@ -57,11 +57,15 @@ export type PayItem = {
   regular: boolean;
   /** รายการหักที่ลดค่าจ้าง (ขาด สาย ลาไม่รับค่าจ้าง) — ลดทั้งเงินได้ที่คิดภาษีและประกันสังคม */
   reducesPay: boolean;
+  /** ยกยอดไปรอบถัดไปเอง เช่น ค่าตำแหน่ง กยศ. — รายการที่เปลี่ยนทุกเดือน (โอที คอมมิชชั่น ขาดงาน) เริ่มใหม่ว่าง ๆ */
+  recurring: boolean;
   active: boolean;
 };
 
-const add = (code: string, name: string, tax: PayItem["tax"], sso: boolean, regular = true): PayItem => ({ code, name, kind: "เงินได้", tax, sso, regular, reducesPay: false, active: true });
-const ded = (code: string, name: string, reducesPay = false): PayItem => ({ code, name, kind: "รายการหัก", tax: "40(1)", sso: reducesPay, regular: true, reducesPay, active: true });
+/** รายการที่ยกยอดทุกเดือน */
+const RECURRING = new Set(["A007", "A008", "A009", "A010", "A012", "A013", "A014", "A015", "A016", "D004", "D006", "D007", "D010", "D011"]);
+const add = (code: string, name: string, tax: PayItem["tax"], sso: boolean, regular = true): PayItem => ({ code, name, kind: "เงินได้", tax, sso, regular, reducesPay: false, recurring: RECURRING.has(code), active: true });
+const ded = (code: string, name: string, reducesPay = false): PayItem => ({ code, name, kind: "รายการหัก", tax: "40(1)", sso: reducesPay, regular: true, reducesPay, recurring: RECURRING.has(code), active: true });
 
 export const ITEMS: PayItem[] = [
   add("A001", "ค่าล่วงเวลา 1.5 เท่า", "40(1)", true),
@@ -107,7 +111,7 @@ export const ITEMS: PayItem[] = [
 
 export const itemOf = (code: string) => ITEMS.find((i) => i.code === code);
 
-export function updateItem(code: string, patch: Partial<Pick<PayItem, "name" | "tax" | "sso" | "regular" | "active">>): PayItem {
+export function updateItem(code: string, patch: Partial<Pick<PayItem, "name" | "tax" | "sso" | "regular" | "recurring" | "active">>): PayItem {
   const it = itemOf(code);
   if (!it) throw new Error(`ไม่พบรายการ ${code}`);
   if (patch.name !== undefined && !patch.name.trim()) throw new Error("ใส่ชื่อรายการ");
@@ -340,9 +344,13 @@ export function createRun(input: { kind: RunKind; month: string; payDate: string
   if (!/^\d{4}-\d{2}$/.test(input.month)) throw new Error("เลือกเดือน");
   if (!input.payDate) throw new Error("ใส่วันจ่าย");
   const id = `PR-${input.month}-${input.kind === "รายเดือน" ? "M" : "D"}`;
-  if (runOf(id)) throw new Error(`รอบ${runName(input)}มีแล้ว`);
+  if (runOf(id)) throw new Error(`รอบ${runName(input)} มีแล้ว`);
   const people = EMPLOYEES.filter((e) => fits(e, input.kind, input.month));
   if (!people.length) throw new Error(`ไม่มีพนักงาน${input.kind}ในเดือนนี้`);
+  // รอบก่อนหน้าของประเภทเดียวกัน — ยกยอดรายการประจำของแต่ละคนมาเป็นค่าเริ่มต้น
+  const prev = RUNS.filter((r) => r.kind === input.kind && r.month < input.month).sort((a, b) => b.month.localeCompare(a.month))[0];
+  const carried = (employee: string) =>
+    (prev?.lines.find((l) => l.employee === employee)?.items ?? []).filter((i) => itemOf(i.code)?.recurring && itemOf(i.code)?.active).map((i) => ({ ...i }));
   return commit(() => {
     const run: Run = {
       id,
@@ -352,8 +360,8 @@ export function createRun(input: { kind: RunKind; month: string; payDate: string
       to: dateOf(input.month, lastDay(input.month)),
       payDate: input.payDate,
       status: "ร่าง",
-      lines: people.map((e) => ({ employee: e.code, days: daysEmployed(e, input.month), items: [] })),
-      history: [{ date: TODAY, text: `สร้างรอบ ${people.length} คน` }],
+      lines: people.map((e) => ({ employee: e.code, days: daysEmployed(e, input.month), items: carried(e.code) })),
+      history: [{ date: TODAY, text: `สร้างรอบ ${people.length} คน${prev ? ` · ยกยอดรายการประจำจาก${runName(prev)}` : ""}` }],
     };
     RUNS.push(run);
     return run;

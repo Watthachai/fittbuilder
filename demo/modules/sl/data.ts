@@ -1073,6 +1073,7 @@ function seed() {
     { code: "V-004", kind: "ผู้จำหน่าย", entity: "นิติบุคคล", name: "บจก. ออฟฟิศเฟอร์นิเจอร์ไทย", taxId: tid("010555700456"), branch: "สำนักงานใหญ่", address: "120 ถนนรามอินทรา แขวงคันนายาว เขตคันนายาว กรุงเทพมหานคร 10230", contactName: "คุณศักดิ์", phone: "02-943-5500", email: "", creditDays: 30 },
     { code: "V-005", kind: "ผู้จำหน่าย", entity: "นิติบุคคล", name: "การไฟฟ้านครหลวง", taxId: tid("099400016700"), branch: "สำนักงานใหญ่", address: "30 ซอยชิดลม ถนนเพลินจิต แขวงลุมพินี เขตปทุมวัน กรุงเทพมหานคร 10330", contactName: "", phone: "1130", email: "", creditDays: 0 },
     { code: "V-006", kind: "ผู้จำหน่าย", entity: "บุคคลธรรมดา", name: "ร้านอาหารครัวไทยบ้านสวน", taxId: tid("310120045678"), branch: "สำนักงานใหญ่", address: "22 ถนนรัชดาภิเษก แขวงดินแดง เขตดินแดง กรุงเทพมหานคร 10400", contactName: "คุณป้าแดง", phone: "02-277-4545", email: "", creditDays: 0 },
+    { code: "V-007", kind: "ผู้จำหน่าย", entity: "บุคคลธรรมดา", name: "นายประเสริฐ ช่างไฟฟ้า", taxId: tid("310050078123"), branch: "สำนักงานใหญ่", address: "45/7 ซอยลาดพร้าว 101 แขวงคลองจั่น เขตบางกะปิ กรุงเทพมหานคร 10240", contactName: "", phone: "086-402-7788", email: "", creditDays: 7, bank: "ไทยพาณิชย์ 405-6-78901-2" },
   ];
   contacts.forEach(createContact);
 
@@ -1094,7 +1095,7 @@ function seed() {
   const unit = (code: string) => productOf(code)!.unit;
   const L = (code: string, qty: number, price?: number, u?: string): LineInput => ({ product: code, name: name(code), qty, unit: u ?? unit(code), price: price ?? productOf(code)!.salePrice });
   const base = (kind: DocKind, date: string, contact: string, lines: LineInput[], over: Partial<DocInput> = {}): DocInput => ({
-    kind, date, contact, creditDays: contactOf(contact)?.creditDays ?? 0, salesperson: SALESPEOPLE[0], project: "", reference: "", warehouse: "WH-01",
+    kind, date, contact, creditDays: contactOf(contact)?.creditDays ?? 0, salesperson: PURCHASE_KINDS.includes(kind) ? "" : SALESPEOPLE[0], project: "", reference: "", warehouse: "WH-01",
     priceMode: "ไม่รวมภาษี", vat: true, discount: { type: "%", value: 0 }, whtRate: 0, lines, note: "", ...over,
   });
   const cash = (date: string): Payment => ({ date, method: "เงินสด", account: "เงินสด", fee: 0 });
@@ -1147,6 +1148,11 @@ function seed() {
   createDoc(base("EXP", "2026-09-05", "V-003", [{ product: "", name: "ค่าขนส่งสินค้าไปลูกค้าต่างจังหวัด", qty: 1, unit: "เที่ยว", price: 1800, category: "ค่าขนส่งสินค้า/ลอจิสติกส์" }], { whtRate: 1, payment: transfer("2026-09-05") }));
   createDoc(base("EXP", "2026-09-10", "V-005", [{ product: "", name: "ค่าไฟฟ้าเดือนสิงหาคม", qty: 1, unit: "เดือน", price: 3250, category: "ค่าไฟ" }], { payment: transfer("2026-09-10") }));
   createDoc(base("EXP", "2026-09-16", "V-001", [{ product: "", name: "คอมพิวเตอร์ตั้งโต๊ะสำหรับฝ่ายบัญชี", qty: 1, unit: "เครื่อง", price: 25000, category: "คอมพิวเตอร์/อุปกรณ์ไอที" }]));
+  createDoc(base("EXP", "2026-07-25", "V-003", [{ product: "", name: "ค่าขนส่งสินค้าไปภาคเหนือ", qty: 1, unit: "เที่ยว", price: 2400, category: "ค่าขนส่งสินค้า/ลอจิสติกส์" }], { whtRate: 1, payment: transfer("2026-07-25") }));
+  createDoc(base("EXP", "2026-08-10", "V-005", [{ product: "", name: "ค่าไฟฟ้าเดือนกรกฎาคม", qty: 1, unit: "เดือน", price: 3480, category: "ค่าไฟ" }], { payment: transfer("2026-08-10") }));
+  createDoc(base("EXP", "2026-08-15", "V-007", [{ product: "", name: "ล้างและเติมน้ำยาแอร์สำนักงาน", qty: 4, unit: "เครื่อง", price: 800, category: "ซ่อมแซมบำรุงรักษา" }], { vat: false, whtRate: 3, payment: transfer("2026-08-15") }));
+  createDoc(base("EXP", "2026-09-12", "V-001", [{ product: "", name: "ค่าบริการดูแลระบบเครือข่ายรายเดือน", qty: 1, unit: "เดือน", price: 8000, category: "ค่าจ้าง/บริการ" }], { whtRate: 3, payment: transfer("2026-09-12") }));
+  createDoc(base("EXP", "2026-09-19", "V-007", [{ product: "", name: "ซ่อมระบบไฟฟ้าหน้าร้าน", qty: 1, unit: "งาน", price: 5500, category: "ซ่อมแซมบำรุงรักษา" }], { vat: false, whtRate: 3 }));
   createDoc(base("EXP", "2026-09-20", "V-006", [{ product: "", name: "เลี้ยงรับรองลูกค้า", qty: 1, unit: "ครั้ง", price: 1200, category: "รับรอง/เลี้ยงลูกค้า" }], { vat: false, creditDays: 0 }));
 
   // ---- stock

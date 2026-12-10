@@ -28,7 +28,7 @@ export const ROLES: Role[] = [
     name: "สมชาย รักดี",
     title: "ผู้ดูแลระบบ",
     email: "admin@demo.co.th",
-    modules: ["pa", "om", "tm", "py", "mm", "pp", "sd", "wm", "fi", "co", "ex", "exa", "ims", "qm", "em", "ct", "iatf", "tpm", "sl"],
+    modules: ["pa", "om", "tm", "py", "mm", "pp", "sd", "wm", "fi", "co", "ex", "exa", "ims", "qm", "em", "ct", "iatf", "tpm", "sl", "pu"],
   },
   {
     id: "hr",
@@ -51,7 +51,7 @@ export const ROLES: Role[] = [
     name: "ธีรศักดิ์ พูลทรัพย์",
     title: "ฝ่ายปฏิบัติการ",
     email: "ops@demo.co.th",
-    modules: ["mm", "pp", "sd", "wm", "tpm", "ex", "sl"],
+    modules: ["mm", "pp", "sd", "wm", "tpm", "ex", "sl", "pu"],
   },
   {
     id: "acct",
@@ -59,7 +59,7 @@ export const ROLES: Role[] = [
     title: "ฝ่ายบัญชี",
     email: "acct@demo.co.th",
     // Everyone files expense claims; accounting is also the one that approves them.
-    modules: ["fi", "co", "mm", "sd", "ex", "exa", "sl"],
+    modules: ["fi", "co", "mm", "sd", "ex", "exa", "sl", "pu"],
   },
   {
     id: "qa",

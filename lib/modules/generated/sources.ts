@@ -19324,7 +19324,8 @@ export function FormModal({
   subtitle?: ReactNode;
   onClose: () => void;
   children: ReactNode;
-  size?: "sm" | "md" | "lg";
+  /** xl fits a document with a full line table (date, item, qty, unit, price, total) without scrolling. */
+  size?: "sm" | "md" | "lg" | "xl";
 }) {
   const isTop = useLayer(open);
   useEffect(() => {
@@ -19336,7 +19337,7 @@ export function FormModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose, isTop]);
 
-  const width = size === "lg" ? "max-w-3xl" : size === "sm" ? "max-w-md" : "max-w-xl";
+  const width = size === "xl" ? "max-w-5xl" : size === "lg" ? "max-w-3xl" : size === "sm" ? "max-w-md" : "max-w-xl";
 
   return (
     <Overlay>
@@ -36111,6 +36112,1541 @@ function OrderRecord({ order, onAct }: { order: ProductionOrder; onAct: (a: Act)
 }
 `,
 
+  "pu/assets.tsx": `import { useState } from "react";
+import { CalendarCheck, Plus } from "lucide-react";
+import { Badge, Button, Note, Segmented } from "../ui";
+import { ConfirmDialog, DataTable, Field, FormModal, money, notify, useData } from "../kit";
+import type { Column } from "../kit";
+import { DOCS, TODAY, categoryGroup, docTotals, thaiDate } from "../sl/data";
+import { ActionMenu, Num, Pick, Txt } from "../sl/docs";
+import type { Open } from "../sl/docs";
+import {
+  ASSETS, ASSET_CATEGORIES, DEPRECIATION_RUNS, accumulated, bookValue, depreciationFor, disposeAsset, monthlyDepreciation,
+  nextDepreciationMonth, postDepreciation, registerAsset, setAssetStatus,
+} from "./data";
+import type { Asset } from "./data";
+
+/**
+ * ทะเบียนสินทรัพย์ — สินทรัพย์ที่ซื้อมาใช้งาน ราคาทุน ค่าเสื่อมราคาสะสม และมูลค่าตามบัญชี
+ * บันทึกค่าเสื่อมราคาเดือนละครั้ง ขึ้นทะเบียนจากเอกสารค่าใช้จ่ายหมวดสินทรัพย์ได้ทันที
+ */
+
+const lineKey = (doc: string, i: number) => \`\${doc}#\${i}\`;
+
+function AssetForm({ from, onClose }: { from?: { doc: string; name: string; cost: number; date: string }; onClose: () => void }) {
+  const [name, setName] = useState(from?.name ?? "");
+  const [category, setCategory] = useState(ASSET_CATEGORIES[0].name);
+  const [acquired, setAcquired] = useState(from?.date ?? TODAY);
+  const [cost, setCost] = useState(from?.cost ?? 0);
+  const [salvage, setSalvage] = useState(1);
+  const [problem, setProblem] = useState("");
+  const life = ASSET_CATEGORIES.find((c) => c.name === category)?.lifeYears ?? 5;
+  return (
+    <FormModal open title={from ? \`ขึ้นทะเบียนสินทรัพย์จาก \${from.doc}\` : "เพิ่มสินทรัพย์"} subtitle="คิดค่าเสื่อมราคาแบบเส้นตรงตามอายุการใช้งานของหมวด" onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="ชื่อสินทรัพย์">
+          <Txt value={name} onChange={setName} placeholder="เช่น คอมพิวเตอร์ฝ่ายบัญชี" />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="หมวดหมู่สินทรัพย์" hint={\`อายุการใช้งาน \${life} ปี\`}>
+            <Pick value={category} onChange={setCategory} options={ASSET_CATEGORIES.map((c) => ({ value: c.name, label: c.name }))} />
+          </Field>
+          <Field label="วันที่เริ่มใช้งาน">
+            <Txt type="date" value={acquired} onChange={setAcquired} />
+          </Field>
+          <Field label="ราคาทุน (บาท)">
+            <Num value={cost} onChange={setCost} min={0} />
+          </Field>
+          <Field label="มูลค่าซาก (บาท)" hint="นิยมตั้ง 1 บาท">
+            <Num value={salvage} onChange={setSalvage} min={0} />
+          </Field>
+        </div>
+        {cost > salvage && <Note tone="info">ค่าเสื่อมราคาเดือนละ {money((cost - salvage) / (life * 12))} บาท</Note>}
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            onClick={() => {
+              try {
+                const a = registerAsset({ name, category, acquired, cost, salvage, source: from?.doc ?? "" });
+                notify(\`ขึ้นทะเบียน \${a.code} \${a.name} แล้ว\`);
+                onClose();
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+              }
+            }}
+          >
+            บันทึกสินทรัพย์
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+function PostDialog({ onClose }: { onClose: () => void }) {
+  const next = nextDepreciationMonth();
+  const month = next <= TODAY.slice(0, 7) ? next : "";
+  const [problem, setProblem] = useState("");
+  const preview = ASSETS.filter((a) => a.status !== "พักการใช้งาน").map((a) => ({ a, amount: month ? depreciationFor(a, month) : 0 })).filter((x) => x.amount > 0);
+  return (
+    <FormModal open title="บันทึกค่าเสื่อมราคา" subtitle="เดือนละครั้ง ต่อจากเดือนล่าสุดที่บันทึก" onClose={onClose}>
+      <div className="space-y-3">
+        {month ? (
+          <Note tone="info">เดือน {month} — บันทึกทีละเดือนต่อจากเดือนล่าสุดที่บันทึก</Note>
+        ) : (
+          <Note tone="ok">บันทึกค่าเสื่อมราคาครบถึงเดือนปัจจุบันแล้ว</Note>
+        )}
+        {preview.length > 0 && (
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-[13px] dark:divide-slate-800 dark:border-slate-700">
+            {preview.map(({ a, amount }) => (
+              <div key={a.code} className="flex justify-between px-3 py-2">
+                <span>
+                  {a.code} · {a.name}
+                </span>
+                <span className="tabular-nums">{money(amount)}</span>
+              </div>
+            ))}
+            <div className="flex justify-between px-3 py-2 font-semibold">
+              <span>รวม</span>
+              <span className="tabular-nums">{money(preview.reduce((n, x) => n + x.amount, 0))}</span>
+            </div>
+          </div>
+        )}
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            disabled={!month}
+            onClick={() => {
+              try {
+                const run = postDepreciation(month);
+                notify(\`บันทึกค่าเสื่อมราคาเดือน \${month} \${run.lines.length} รายการแล้ว\`);
+                onClose();
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+              }
+            }}
+          >
+            บันทึกค่าเสื่อมราคา
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+function AssetRecord({ a, open }: { a: Asset; open: Open }) {
+  const runs = DEPRECIATION_RUNS.map((r) => ({ month: r.month, amount: r.lines.find((l) => l.asset === a.code)?.amount ?? 0 })).filter((x) => x.amount > 0);
+  return (
+    <div className="space-y-3 text-[13px]">
+      <div className="grid gap-2 sm:grid-cols-2">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <dt className="text-slate-500">หมวด</dt>
+          <dd>{a.category}</dd>
+          <dt className="text-slate-500">เริ่มใช้งาน</dt>
+          <dd>{thaiDate(a.acquired)}</dd>
+          <dt className="text-slate-500">สถานะ</dt>
+          <dd>{a.status}</dd>
+          {a.source && (
+            <>
+              <dt className="text-slate-500">ซื้อตาม</dt>
+              <dd>
+                <button type="button" className="text-sky-600 hover:underline" onClick={() => open({ kind: "view", no: a.source })}>
+                  {a.source}
+                </button>
+              </dd>
+            </>
+          )}
+          {a.disposedAt && (
+            <>
+              <dt className="text-slate-500">เลิกใช้</dt>
+              <dd>
+                {thaiDate(a.disposedAt)} · {a.disposeReason}
+              </dd>
+            </>
+          )}
+        </dl>
+        <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <dt className="text-slate-500">ราคาทุน</dt>
+          <dd className="text-right tabular-nums">{money(a.cost)}</dd>
+          <dt className="text-slate-500">ค่าเสื่อมต่อเดือน</dt>
+          <dd className="text-right tabular-nums">{money(monthlyDepreciation(a))}</dd>
+          <dt className="text-slate-500">ค่าเสื่อมสะสมยกมา</dt>
+          <dd className="text-right tabular-nums">{money(a.openingAccumulated)}</dd>
+          <dt className="text-slate-500">ค่าเสื่อมสะสม</dt>
+          <dd className="text-right tabular-nums">{money(accumulated(a.code))}</dd>
+          <dt className="font-semibold">มูลค่าตามบัญชี</dt>
+          <dd className="text-right font-semibold tabular-nums">{money(bookValue(a.code))}</dd>
+        </dl>
+      </div>
+      <p className="text-[12px] text-slate-500">ค่าเสื่อมราคาที่บันทึกในระบบ</p>
+      <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+        {runs.length === 0 && <p className="p-3 text-slate-500">ยังไม่มี</p>}
+        {runs.map((r) => (
+          <div key={r.month} className="flex justify-between px-3 py-2">
+            <span>{r.month}</span>
+            <span className="tabular-nums">{money(r.amount)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function AssetsSection({ open }: { open: Open }) {
+  useData();
+  const [tab, setTab] = useState("ทั้งหมด");
+  const [form, setForm] = useState<{ from?: { doc: string; name: string; cost: number; date: string } } | null>(null);
+  const [posting, setPosting] = useState(false);
+  const [viewing, setViewing] = useState<Asset | null>(null);
+  const [disposing, setDisposing] = useState<Asset | null>(null);
+  const [reason, setReason] = useState("");
+  const rows = ASSETS.filter((a) => tab === "ทั้งหมด" || a.status === tab);
+  const registered = new Set(ASSETS.map((a) => \`\${a.source}|\${a.name}\`));
+  const unregistered = DOCS.filter((d) => d.kind === "EXP" && d.status !== "ยกเลิก").flatMap((d) =>
+    d.lines
+      .map((l, i) => ({ d, l, i }))
+      .filter(({ l }) => categoryGroup(l.category ?? "") === "สินทรัพย์" && !registered.has(\`\${d.no}|\${l.name}\`)),
+  );
+  const columns: Column<Asset>[] = [
+    { key: "code", header: "รหัส", cell: (a) => <span className="tabular-nums text-slate-500">{a.code}</span> },
+    { key: "name", header: "ชื่อสินทรัพย์", cell: (a) => <span className="font-medium">{a.name}</span>, sort: (x, y) => x.name.localeCompare(y.name) },
+    { key: "cat", header: "หมวดหมู่", cell: (a) => a.category },
+    { key: "date", header: "วันที่เริ่มใช้งาน", cell: (a) => thaiDate(a.acquired), sort: (x, y) => x.acquired.localeCompare(y.acquired) },
+    { key: "cost", header: "ราคาซื้อ", align: "right", cell: (a) => <span className="tabular-nums">{money(a.cost)}</span>, sort: (x, y) => x.cost - y.cost },
+    { key: "acc", header: "ค่าเสื่อมสะสม", align: "right", cell: (a) => <span className="tabular-nums">{money(accumulated(a.code))}</span> },
+    { key: "book", header: "มูลค่าตามบัญชี", align: "right", cell: (a) => <span className="tabular-nums">{money(bookValue(a.code))}</span>, sort: (x, y) => bookValue(x.code) - bookValue(y.code) },
+    { key: "status", header: "สถานะ", cell: (a) => <Badge tone={a.status === "ใช้งานอยู่" ? "ok" : a.status === "พักการใช้งาน" ? "warn" : "idle"} dot>{a.status}</Badge> },
+  ];
+  const total = (f: (a: Asset) => number) => rows.reduce((n, a) => n + f(a), 0);
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented options={["ทั้งหมด", "ใช้งานอยู่", "พักการใช้งาน", "เลิกใช้แล้ว"]} value={tab} onChange={setTab} counts={{ ทั้งหมด: ASSETS.length, ใช้งานอยู่: ASSETS.filter((a) => a.status === "ใช้งานอยู่").length, พักการใช้งาน: ASSETS.filter((a) => a.status === "พักการใช้งาน").length, เลิกใช้แล้ว: ASSETS.filter((a) => a.status === "เลิกใช้แล้ว").length }} />
+        <Button className="ml-auto" variant="secondary" icon={<CalendarCheck size={14} />} onClick={() => setPosting(true)}>
+          บันทึกค่าเสื่อมราคา
+        </Button>
+        <Button icon={<Plus size={14} />} onClick={() => setForm({})}>
+          เพิ่มสินทรัพย์
+        </Button>
+      </div>
+      {unregistered.length > 0 && (
+        <Note tone="warn">
+          <span className="mr-2">ค่าใช้จ่ายหมวดสินทรัพย์ที่ยังไม่ขึ้นทะเบียน:</span>
+          {unregistered.map(({ d, l, i }) => (
+            <button
+              key={lineKey(d.no, i)}
+              type="button"
+              className="mr-3 font-medium underline"
+              onClick={() => setForm({ from: { doc: d.no, name: l.name, cost: Math.round(l.qty * l.price * (docTotals(d).vatBase / (docTotals(d).subtotal || 1)) * 100) / 100, date: d.date } })}
+            >
+              {d.no} {l.name}
+            </button>
+          ))}
+        </Note>
+      )}
+      <DataTable
+        rows={rows}
+        columns={columns}
+        getId={(a) => a.code}
+        onOpen={setViewing}
+        trailing={(a) => (
+          <ActionMenu
+            steps={[
+              { label: "ดูรายละเอียด", run: () => setViewing(a) },
+              ...(a.status === "ใช้งานอยู่" ? [{ label: "พักการใช้งาน", run: () => { setAssetStatus(a.code, "พักการใช้งาน"); notify(\`พักการใช้งาน \${a.code} แล้ว\`); } }] : []),
+              ...(a.status === "พักการใช้งาน" ? [{ label: "กลับมาใช้งาน", run: () => { setAssetStatus(a.code, "ใช้งานอยู่"); notify(\`\${a.code} กลับมาใช้งานแล้ว\`); } }] : []),
+              ...(a.status !== "เลิกใช้แล้ว" ? [{ label: "เลิกใช้/จำหน่าย", run: () => { setReason(""); setDisposing(a); }, danger: true }] : []),
+            ]}
+          />
+        )}
+        empty="ไม่มีสินทรัพย์ในสถานะนี้"
+      />
+      <div className="flex justify-end gap-6 text-[13px]">
+        <span>
+          ราคาทุนรวม <span className="font-semibold tabular-nums">{money(total((a) => a.cost))}</span>
+        </span>
+        <span>
+          มูลค่าตามบัญชีรวม <span className="font-semibold tabular-nums">{money(total((a) => bookValue(a.code)))}</span>
+        </span>
+      </div>
+      {form && <AssetForm from={form.from} onClose={() => setForm(null)} />}
+      {posting && <PostDialog onClose={() => setPosting(false)} />}
+      <FormModal open={viewing !== null} size="lg" title={viewing ? \`\${viewing.code} \${viewing.name}\` : ""} onClose={() => setViewing(null)}>
+        {viewing && (
+          <AssetRecord
+            a={viewing}
+            open={(x) => {
+              setViewing(null);
+              open(x);
+            }}
+          />
+        )}
+      </FormModal>
+      {disposing && (
+        <ConfirmDialog
+          open
+          title={\`เลิกใช้ \${disposing.code} \${disposing.name}\`}
+          body={\`หยุดคิดค่าเสื่อมราคาหลังวันนี้ มูลค่าตามบัญชีปัจจุบัน \${money(bookValue(disposing.code))} บาท\`}
+          fields={<Txt value={reason} onChange={setReason} placeholder="เหตุผล เช่น ชำรุด ขายต่อ" />}
+          confirmLabel="เลิกใช้สินทรัพย์"
+          disabled={!reason.trim()}
+          onConfirm={() => {
+            disposeAsset(disposing.code, TODAY, reason);
+            notify(\`เลิกใช้ \${disposing.code} แล้ว\`, "warn");
+            setDisposing(null);
+          }}
+          onCancel={() => setDisposing(null)}
+        />
+      )}
+    </div>
+  );
+}
+`,
+
+  "pu/data.ts": `import { commit } from "../kit";
+import { DOCS, TODAY, contactOf, docTotals, findDoc } from "../sl/data";
+
+/**
+ * ซื้อและค่าใช้จ่าย — ของที่งานซื้อเป็นเจ้าของเอง บนสมุดเอกสารเล่มเดียวของงานขาย:
+ * หนังสือรับรองการหักภาษี ณ ที่จ่าย (50 ทวิ) และทะเบียนสินทรัพย์กับค่าเสื่อมราคา
+ *
+ * ใบสั่งซื้อ ใบรับสินค้า ค่าใช้จ่าย และใบสำคัญจ่ายอยู่ในสมุดเอกสาร (../sl/data)
+ * เพราะใบรับสินค้าเพิ่มสต๊อกที่งานขายต้องตรวจก่อนขาย
+ */
+
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/* ------------------------------------------------------ withholding tax */
+
+export const INCOME_TYPES = ["ค่าจ้างทำของ", "ค่าบริการ", "ค่าขนส่ง", "ค่าเช่า", "ค่าโฆษณา", "ค่าวิชาชีพอิสระ", "ค่านายหน้า", "เงินได้อื่น"];
+
+export type WhtForm = "ภ.ง.ด.3" | "ภ.ง.ด.53";
+
+export type WhtCert = {
+  no: string;
+  date: string;
+  contact: string;
+  /** ภ.ง.ด.53 เมื่อผู้ถูกหักเป็นนิติบุคคล ภ.ง.ด.3 เมื่อเป็นบุคคลธรรมดา */
+  form: WhtForm;
+  /** เอกสารซื้อที่หักภาษีไว้ */
+  source: string;
+  income: string;
+  rate: number;
+  base: number;
+  tax: number;
+  status: "ออกแล้ว" | "ยกเลิก";
+};
+
+export const WHT_CERTS: WhtCert[] = [];
+
+/** ทำไมเอกสารนี้ออกหนังสือรับรองไม่ได้ หรือ null เมื่อออกได้ */
+export function whtCertErrors(source: string): string | null {
+  const d = findDoc(source);
+  if (!d || !["RI", "EXP"].includes(d.kind) || d.status === "ยกเลิก") return \`\${source} ไม่ใช่ใบรับสินค้าหรือค่าใช้จ่ายที่ใช้งานอยู่\`;
+  if (!d.whtRate) return \`\${source} ไม่ได้หัก ณ ที่จ่าย\`;
+  if (WHT_CERTS.some((c) => c.source === source && c.status !== "ยกเลิก")) return \`หนังสือรับรองของ \${source} ออกแล้ว\`;
+  return null;
+}
+
+const certNo = (date: string) => {
+  const head = "WT" + date.replaceAll("-", "");
+  return head + String(WHT_CERTS.filter((c) => c.no.startsWith(head)).length + 1).padStart(4, "0");
+};
+
+export function issueWhtCert(input: { source: string; income: string; date: string }): WhtCert {
+  const problem = whtCertErrors(input.source);
+  if (problem) throw new Error(problem);
+  if (!INCOME_TYPES.includes(input.income)) throw new Error("เลือกประเภทเงินได้");
+  const d = findDoc(input.source)!;
+  const t = docTotals(d);
+  const c = contactOf(d.contact)!;
+  return commit(() => {
+    const cert: WhtCert = {
+      no: certNo(input.date),
+      date: input.date,
+      contact: d.contact,
+      form: c.entity === "นิติบุคคล" ? "ภ.ง.ด.53" : "ภ.ง.ด.3",
+      source: d.no,
+      income: input.income,
+      rate: d.whtRate,
+      base: t.vatBase,
+      tax: t.wht,
+      status: "ออกแล้ว",
+    };
+    WHT_CERTS.push(cert);
+    return cert;
+  });
+}
+
+export function voidWhtCert(no: string): WhtCert {
+  const c = WHT_CERTS.find((x) => x.no === no);
+  if (!c || c.status === "ยกเลิก") throw new Error(\`\${no} ยกเลิกไม่ได้\`);
+  return commit(() => {
+    c.status = "ยกเลิก";
+    return c;
+  });
+}
+
+/** เอกสารซื้อที่หักภาษีไว้แต่ยังไม่ได้ออกหนังสือรับรอง */
+export const pendingWht = () => DOCS.filter((d) => (d.kind === "RI" || d.kind === "EXP") && d.whtRate > 0 && d.status !== "ยกเลิก" && whtCertErrors(d.no) === null);
+
+/** ยอดรวมของเดือนแยกตามแบบ — ตัวเลขที่ยื่น ภ.ง.ด.3 และ ภ.ง.ด.53 */
+export function whtSummary(month: string): { form: WhtForm; count: number; base: number; tax: number }[] {
+  const live = WHT_CERTS.filter((c) => c.status !== "ยกเลิก" && c.date.startsWith(month));
+  return (["ภ.ง.ด.3", "ภ.ง.ด.53"] as WhtForm[]).map((form) => {
+    const rows = live.filter((c) => c.form === form);
+    return { form, count: rows.length, base: round2(rows.reduce((n, c) => n + c.base, 0)), tax: round2(rows.reduce((n, c) => n + c.tax, 0)) };
+  });
+}
+
+/* -------------------------------------------------------------- assets */
+
+export const ASSET_CATEGORIES: { name: string; lifeYears: number }[] = [
+  { name: "คอมพิวเตอร์และอุปกรณ์ไอที", lifeYears: 3 },
+  { name: "ซอฟต์แวร์คอมพิวเตอร์", lifeYears: 3 },
+  { name: "เครื่องใช้สำนักงาน", lifeYears: 5 },
+  { name: "เฟอร์นิเจอร์และเครื่องตกแต่ง", lifeYears: 5 },
+  { name: "ยานพาหนะ", lifeYears: 5 },
+  { name: "อาคารและส่วนปรับปรุง", lifeYears: 20 },
+];
+
+export type AssetStatus = "ใช้งานอยู่" | "พักการใช้งาน" | "เลิกใช้แล้ว";
+
+export type Asset = {
+  code: string;
+  name: string;
+  category: string;
+  acquired: string;
+  cost: number;
+  /** มูลค่าซาก — คิดค่าเสื่อมจนเหลือเท่านี้ */
+  salvage: number;
+  /** เอกสารค่าใช้จ่ายที่ซื้อมา (ถ้ามี) */
+  source: string;
+  status: AssetStatus;
+  /** ค่าเสื่อมราคาสะสมก่อนเริ่มใช้ระบบ */
+  openingAccumulated: number;
+  disposedAt?: string;
+  disposeReason?: string;
+};
+
+export const ASSETS: Asset[] = [];
+
+export type DepreciationRun = { month: string; postedAt: string; lines: { asset: string; amount: number }[] };
+export const DEPRECIATION_RUNS: DepreciationRun[] = [];
+
+const lifeOf = (a: Asset) => ASSET_CATEGORIES.find((c) => c.name === a.category)?.lifeYears ?? 5;
+const daysIn = (ym: string) => {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+};
+
+const nextMonth = (ym: string) => {
+  const [y, m] = ym.split("-").map(Number);
+  return m === 12 ? \`\${y + 1}-01\` : \`\${y}-\${String(m + 1).padStart(2, "0")}\`;
+};
+
+/** ทุกเดือนตั้งแต่ from ถึง to (รวมทั้งสองเดือน) */
+const monthsBetween = (from: string, to: string) => {
+  const out: string[] = [];
+  for (let ym = from; ym <= to; ym = nextMonth(ym)) out.push(ym);
+  return out;
+};
+
+const lastPosted = () => DEPRECIATION_RUNS.map((r) => r.month).sort().at(-1);
+
+/** เดือนที่บันทึกค่าเสื่อมได้ถัดไป — ต่อจากเดือนล่าสุดที่บันทึก */
+export const nextDepreciationMonth = () => {
+  const last = lastPosted();
+  return last ? nextMonth(last) : TODAY.slice(0, 7);
+};
+
+/** ค่าเสื่อมต่อเดือนแบบเส้นตรง */
+export const monthlyDepreciation = (a: Asset) => round2((a.cost - a.salvage) / (lifeOf(a) * 12));
+
+/** ค่าเสื่อมของเดือนหนึ่ง: เดือนแรกและเดือนที่เลิกใช้คิดตามวันที่ใช้งานจริง ไม่เกินอายุการใช้งาน */
+export function depreciationFor(a: Asset, ym: string): number {
+  const start = a.acquired.slice(0, 7);
+  if (ym < start) return 0;
+  if (a.disposedAt && ym > a.disposedAt.slice(0, 7)) return 0;
+  const [sy, sm] = start.split("-").map(Number);
+  const [y, m] = ym.split("-").map(Number);
+  if ((y - sy) * 12 + (m - sm) >= lifeOf(a) * 12 + 1) return 0;
+  const days = daysIn(ym);
+  let used = days;
+  if (ym === start) used = days - Number(a.acquired.slice(8, 10)) + 1;
+  if (a.disposedAt && ym === a.disposedAt.slice(0, 7)) used = Math.min(used, Number(a.disposedAt.slice(8, 10)));
+  return round2((monthlyDepreciation(a) * used) / days);
+}
+
+export const accumulated = (code: string) => {
+  const a = ASSETS.find((x) => x.code === code);
+  if (!a) return 0;
+  return round2(a.openingAccumulated + DEPRECIATION_RUNS.reduce((n, r) => n + r.lines.filter((l) => l.asset === code).reduce((m, l) => m + l.amount, 0), 0));
+};
+
+export const bookValue = (code: string) => {
+  const a = ASSETS.find((x) => x.code === code)!;
+  return round2(a.cost - accumulated(code));
+};
+
+export function registerAsset(input: { name: string; category: string; acquired: string; cost: number; salvage: number; source: string; openingAccumulated?: number }): Asset {
+  if (!input.name.trim()) throw new Error("ใส่ชื่อสินทรัพย์");
+  if (!ASSET_CATEGORIES.some((c) => c.name === input.category)) throw new Error("เลือกหมวดหมู่สินทรัพย์");
+  if (!(input.cost > 0)) throw new Error("ราคาทุนต้องมากกว่า 0");
+  if (input.salvage < 0 || input.salvage >= input.cost) throw new Error("มูลค่าซากต้องไม่ติดลบและน้อยกว่าราคาทุน");
+  if (!input.acquired) throw new Error("ใส่วันที่เริ่มใช้งาน");
+  if (input.source && ASSETS.some((a) => a.source === input.source && a.name === input.name.trim())) throw new Error("ขึ้นทะเบียนรายการนี้แล้ว");
+  const last = lastPosted();
+  const probe: Asset = { ...input, code: "", name: input.name.trim(), status: "ใช้งานอยู่", openingAccumulated: 0 };
+  // เดือนที่ปิดไปแล้วก่อนขึ้นทะเบียน นับเป็นค่าเสื่อมสะสมยกมา จะได้ไม่ขาดหายไป
+  const closed = last ? round2(monthsBetween(input.acquired.slice(0, 7), last).reduce((n, ym) => n + depreciationFor(probe, ym), 0)) : 0;
+  return commit(() => {
+    const a: Asset = {
+      code: \`AS-\${String(ASSETS.length + 1).padStart(4, "0")}\`,
+      name: input.name.trim(),
+      category: input.category,
+      acquired: input.acquired,
+      cost: round2(input.cost),
+      salvage: round2(input.salvage),
+      source: input.source,
+      status: "ใช้งานอยู่",
+      openingAccumulated: round2(input.openingAccumulated ?? closed),
+    };
+    ASSETS.push(a);
+    return a;
+  });
+}
+
+export function setAssetStatus(code: string, status: "ใช้งานอยู่" | "พักการใช้งาน"): Asset {
+  const a = ASSETS.find((x) => x.code === code);
+  if (!a || a.status === "เลิกใช้แล้ว") throw new Error("เปลี่ยนสถานะไม่ได้");
+  return commit(() => {
+    a.status = status;
+    return a;
+  });
+}
+
+export function disposeAsset(code: string, date: string, reason: string): Asset {
+  const a = ASSETS.find((x) => x.code === code);
+  if (!a || a.status === "เลิกใช้แล้ว") throw new Error("เลิกใช้ไม่ได้");
+  if (!reason.trim()) throw new Error("ใส่เหตุผลที่เลิกใช้");
+  if (date < a.acquired) throw new Error("วันที่เลิกใช้ต้องไม่ก่อนวันที่เริ่มใช้");
+  return commit(() => {
+    a.status = "เลิกใช้แล้ว";
+    a.disposedAt = date;
+    a.disposeReason = reason.trim();
+    return a;
+  });
+}
+
+/** บันทึกค่าเสื่อมราคาของเดือน — เดือนละครั้ง ทุกสินทรัพย์ที่ยังคิดค่าเสื่อม */
+export function postDepreciation(ym: string): DepreciationRun {
+  if (DEPRECIATION_RUNS.some((r) => r.month === ym)) throw new Error(\`ค่าเสื่อมราคาเดือน \${ym} บันทึกแล้ว\`);
+  const last = lastPosted();
+  if (last && ym !== nextMonth(last)) throw new Error(\`บันทึกค่าเสื่อมราคาได้ทีละเดือนต่อจากเดือน \${last}\`);
+  const lines = ASSETS.filter((a) => a.status !== "พักการใช้งาน")
+    .map((a) => ({ asset: a.code, amount: depreciationFor(a, ym) }))
+    .filter((l) => l.amount > 0);
+  if (!lines.length) throw new Error("ไม่มีสินทรัพย์ที่ต้องคิดค่าเสื่อมเดือนนี้");
+  return commit(() => {
+    const run = { month: ym, postedAt: TODAY, lines };
+    DEPRECIATION_RUNS.push(run);
+    return run;
+  });
+}
+
+/* -------------------------------------------------------------- reports */
+
+/** ค่าใช้จ่ายก่อนภาษีแยกหมวด จากเอกสารค่าใช้จ่ายที่ใช้งานอยู่ในช่วง */
+export function expensesByCategory(from: string, to: string): { category: string; amount: number; count: number }[] {
+  const m = new Map<string, { amount: number; count: number }>();
+  for (const d of DOCS) {
+    if (d.kind !== "EXP" || d.status === "ยกเลิก" || d.date < from || d.date > to) continue;
+    const t = docTotals(d);
+    const share = t.subtotal ? t.vatBase / t.subtotal : 0;
+    for (const l of d.lines) {
+      const key = l.category || "ไม่ระบุหมวด";
+      const row = m.get(key) ?? { amount: 0, count: 0 };
+      row.amount = round2(row.amount + l.qty * l.price * share);
+      row.count += 1;
+      m.set(key, row);
+    }
+  }
+  return [...m.entries()].map(([category, v]) => ({ category, ...v })).sort((a, b) => b.amount - a.amount);
+}
+
+/* ------------------------------------------------------- sample records */
+
+function seed() {
+  /** ค่าเสื่อมสะสมก่อนใช้ระบบ: ทุกเดือนตั้งแต่เริ่มใช้ถึงมิถุนายน 2569 */
+  const opening = (input: Omit<Asset, "code" | "status" | "openingAccumulated">) => {
+    const probe = { ...input, code: "", status: "ใช้งานอยู่" as const, openingAccumulated: 0 };
+    return round2(monthsBetween(input.acquired.slice(0, 7), "2026-06").reduce((n, ym) => n + depreciationFor(probe, ym), 0));
+  };
+  const old = [
+    { name: "เครื่องถ่ายเอกสารมัลติฟังก์ชัน", category: "เครื่องใช้สำนักงาน", acquired: "2025-06-01", cost: 85000, salvage: 1, source: "" },
+    { name: "รถกระบะส่งสินค้า", category: "ยานพาหนะ", acquired: "2024-03-01", cost: 650000, salvage: 1, source: "" },
+    { name: "ชุดโต๊ะประชุม 10 ที่นั่ง", category: "เฟอร์นิเจอร์และเครื่องตกแต่ง", acquired: "2025-01-10", cost: 32000, salvage: 1, source: "" },
+  ];
+  for (const a of old) registerAsset({ ...a, openingAccumulated: opening(a) });
+  const pc = DOCS.find((d) => d.kind === "EXP" && d.lines[0]?.category === "คอมพิวเตอร์/อุปกรณ์ไอที");
+  if (pc) registerAsset({ name: pc.lines[0].name, category: "คอมพิวเตอร์และอุปกรณ์ไอที", acquired: pc.date, cost: docTotals(pc).vatBase, salvage: 1, source: pc.no });
+  postDepreciation("2026-07");
+  postDepreciation("2026-08");
+
+  // หนังสือรับรองของค่าใช้จ่ายที่จ่ายแล้ว ใบที่ยังไม่จ่ายรอออกตอนจ่าย
+  const incomeOf = (category = "") => (category.startsWith("ค่าขนส่ง") ? "ค่าขนส่ง" : category === "ซ่อมแซมบำรุงรักษา" ? "ค่าจ้างทำของ" : "ค่าบริการ");
+  for (const d of DOCS.filter((x) => x.kind === "EXP" && x.whtRate > 0 && x.payment)) issueWhtCert({ source: d.no, income: incomeOf(d.lines[0]?.category), date: d.payment!.date });
+}
+
+seed();
+`,
+
+  "pu/screen.tsx": `import { useState } from "react";
+import {
+  AlarmClock,
+  ArrowRight,
+  Banknote,
+  ClipboardList,
+  Plus,
+  Receipt,
+  Wallet,
+} from "lucide-react";
+import {
+  Button,
+  Card,
+  Donut,
+  Note,
+  PageHead,
+  Segmented,
+  Select,
+  StatStrip,
+  swatchFor,
+} from "../ui";
+import { money, useData } from "../kit";
+import {
+  CONTACTS,
+  DOCS,
+  KIND_LABEL,
+  TODAY,
+  aging,
+  contactOf,
+  docTotals,
+  docsOf,
+  outstanding,
+  payState,
+  productOf,
+  thaiDate,
+  vatReport,
+} from "../sl/data";
+import type { Doc, DocKind } from "../sl/data";
+import {
+  DocList,
+  NewButton,
+  StatusBadge,
+  shownStatus,
+  useDesk,
+} from "../sl/docs";
+import type { Open } from "../sl/docs";
+import { PERIODS, ReportTable, periodOf } from "../sl/reports";
+import type { Period } from "../sl/reports";
+import { WHT_CERTS, expensesByCategory, pendingWht } from "./data";
+import { WhtSection } from "./wht";
+import { AssetsSection } from "./assets";
+
+/**
+ * ซื้อและค่าใช้จ่าย — ใบสั่งซื้อ → ใบรับสินค้า → ใบสำคัญจ่าย, บันทึกค่าใช้จ่ายตามหมวด,
+ * หัก ณ ที่จ่ายพร้อมหนังสือรับรอง 50 ทวิ, ทะเบียนสินทรัพย์ และรายงานซื้อและภาษี
+ */
+
+const TABS = [
+  "ใบสั่งซื้อ",
+  "ใบรับสินค้า",
+  "ค่าใช้จ่าย",
+  "หัก ณ ที่จ่าย",
+  "ใบสำคัญจ่าย",
+  "ทะเบียนสินทรัพย์",
+  "รายงานซื้อและภาษี",
+];
+const KIND_OF: Record<string, DocKind> = {
+  ใบสั่งซื้อ: "PO",
+  ใบรับสินค้า: "RI",
+  ค่าใช้จ่าย: "EXP",
+  ใบสำคัญจ่าย: "PAY",
+};
+
+const name = (code: string) => contactOf(code)?.name ?? "—";
+const sum = (rows: (string | number)[][], i: number) =>
+  rows.reduce(
+    (n, r) => n + (typeof r[i] === "number" ? (r[i] as number) : 0),
+    0,
+  );
+const within = (d: Doc, p: Period) => d.date >= p.from && d.date <= p.to;
+
+const REPORTS = [
+  "ใบสั่งซื้อ",
+  "ใบรับสินค้า",
+  "ใบรับสินค้าตามสินค้า",
+  "สรุปค่าใช้จ่าย",
+  "การชำระเงิน",
+  "เจ้าหนี้ตามเอกสาร",
+  "ภาษีซื้อ",
+  "ภาษีหัก ณ ที่จ่าย",
+];
+
+function reportTable(report: string, p: Period) {
+  if (report === "ใบสั่งซื้อ" || report === "ใบรับสินค้า") {
+    const kind: DocKind = report === "ใบสั่งซื้อ" ? "PO" : "RI";
+    const docs = docsOf(kind).filter((d) => within(d, p));
+    const rows = docs.map((d) => [
+      thaiDate(d.date),
+      d.no,
+      name(d.contact),
+      thaiDate(d.dueDate),
+      docTotals(d).total,
+      shownStatus(d),
+    ]);
+    return {
+      head: ["วันที่", "เลขที่เอกสาร", "ผู้จำหน่าย", "ครบกำหนด", "ยอดรวมสุทธิ", "สถานะ"],
+      rows,
+      right: [4],
+      total: ["รวม", "", "", "", sum(rows, 4), ""],
+      open: docs.map((d) => d.no),
+    };
+  }
+  if (report === "ใบรับสินค้าตามสินค้า") {
+    const m = new Map<string, { qty: number; amount: number; unit: string }>();
+    for (const d of docsOf("RI").filter(
+      (x) => x.status !== "ยกเลิก" && within(x, p),
+    )) {
+      for (const l of d.lines) {
+        const key = l.product ? (productOf(l.product)?.name ?? l.name) : l.name;
+        const row = m.get(key) ?? { qty: 0, amount: 0, unit: l.unit };
+        row.qty += l.qty;
+        row.amount += l.qty * l.price;
+        m.set(key, row);
+      }
+    }
+    const rows = [...m.entries()].map(([k, v]) => [
+      k,
+      \`\${v.qty.toLocaleString("th-TH")} \${v.unit}\`,
+      v.amount,
+    ]);
+    return {
+      head: ["สินค้า", "จำนวนรับ", "มูลค่าก่อนภาษี"],
+      rows,
+      right: [2],
+      total: ["รวม", "", sum(rows, 2)],
+    };
+  }
+  if (report === "สรุปค่าใช้จ่าย") {
+    const rows = expensesByCategory(p.from, p.to).map((r) => [
+      r.category,
+      r.count,
+      r.amount,
+    ]);
+    return {
+      head: ["หมวดหมู่", "จำนวนรายการ", "ยอดก่อนภาษี"],
+      rows: rows.map((r) => [r[0], String(r[1]), r[2]]),
+      right: [1, 2],
+      total: ["รวม", "", sum(rows, 2)],
+    };
+  }
+  if (report === "การชำระเงิน") {
+    const docs = DOCS.filter(
+      (d) =>
+        d.status !== "ยกเลิก" &&
+        d.payment &&
+        (d.kind === "PAY" || d.kind === "EXP") &&
+        d.payment.date >= p.from &&
+        d.payment.date <= p.to,
+    );
+    const rows = docs.map((d) => [
+      thaiDate(d.payment!.date),
+      d.no,
+      name(d.contact),
+      d.payment!.method,
+      d.payment!.account,
+      d.kind === "PAY"
+        ? d.refs.reduce((n, r) => n + r.amount, 0)
+        : docTotals(d).payable,
+    ]);
+    return {
+      head: ["วันที่จ่าย", "เลขที่เอกสาร", "ผู้รับเงิน", "ช่องทาง", "บัญชี", "ยอดจ่าย"],
+      rows,
+      right: [5],
+      total: ["รวม", "", "", "", "", sum(rows, 5)],
+      open: docs.map((d) => d.no),
+    };
+  }
+  if (report === "เจ้าหนี้ตามเอกสาร") {
+    const rows = aging(["RI", "EXP"]).map((a) => [
+      name(a.contact),
+      a.current,
+      a.d30,
+      a.d60,
+      a.d90,
+      a.over,
+      a.total,
+    ]);
+    return {
+      head: [
+        "ผู้จำหน่าย",
+        "ยังไม่ครบกำหนด",
+        "เกิน 1–30 วัน",
+        "31–60 วัน",
+        "61–90 วัน",
+        "เกิน 90 วัน",
+        "รวมค้างจ่าย",
+      ],
+      rows,
+      right: [1, 2, 3, 4, 5, 6],
+      total: [
+        "รวม",
+        sum(rows, 1),
+        sum(rows, 2),
+        sum(rows, 3),
+        sum(rows, 4),
+        sum(rows, 5),
+        sum(rows, 6),
+      ],
+    };
+  }
+  if (report === "ภาษีซื้อ") {
+    const data = vatReport(["RI", "EXP"], p.from, p.to).sort((a, b) =>
+      a.doc.date.localeCompare(b.doc.date),
+    );
+    const rows = data.map((v) => [
+      thaiDate(v.doc.date),
+      v.doc.no,
+      name(v.doc.contact),
+      contactOf(v.doc.contact)?.taxId ?? "",
+      contactOf(v.doc.contact)?.branch ?? "",
+      v.base,
+      v.vat,
+    ]);
+    return {
+      head: [
+        "วันที่",
+        "เลขที่เอกสาร",
+        "ผู้ขาย",
+        "เลขประจำตัวผู้เสียภาษี",
+        "สาขา",
+        "มูลค่าสินค้าหรือบริการ",
+        "ภาษีมูลค่าเพิ่ม",
+      ],
+      rows,
+      right: [5, 6],
+      total: ["รวม", "", "", "", "", sum(rows, 5), sum(rows, 6)],
+      open: data.map((v) => v.doc.no),
+    };
+  }
+  const certs = WHT_CERTS.filter(
+    (c) => c.status !== "ยกเลิก" && c.date >= p.from && c.date <= p.to,
+  );
+  const rows = certs.map((c) => [
+    thaiDate(c.date),
+    c.no,
+    name(c.contact),
+    c.form,
+    \`\${c.income} \${c.rate}%\`,
+    c.base,
+    c.tax,
+  ]);
+  return {
+    head: ["วันที่", "เลขที่", "ผู้ถูกหัก", "แบบ", "ประเภทเงินได้", "เงินได้ที่จ่าย", "ภาษีที่หัก"],
+    rows,
+    right: [5, 6],
+    total: ["รวม", "", "", "", "", sum(rows, 5), sum(rows, 6)],
+  };
+}
+
+function PurchaseReports({ open }: { open: Open }) {
+  useData();
+  const [report, setReport] = useState(REPORTS[0]);
+  const [period, setPeriod] = useState(PERIODS[0].label);
+  const p = periodOf(period);
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented options={REPORTS} value={report} onChange={setReport} />
+        <Select
+          className="ml-auto w-44"
+          value={period}
+          onChange={setPeriod}
+          options={PERIODS.map((x) => x.label)}
+        />
+      </div>
+      <ReportTable
+        title={\`รายงาน\${report}\`}
+        period={p}
+        table={reportTable(report, p)}
+        open={open}
+      />
+    </div>
+  );
+}
+
+function Overview({
+  open,
+  onOpenSection,
+}: {
+  open: Open;
+  onOpenSection?: (i: number) => void;
+}) {
+  useData();
+  const month = PERIODS[0];
+  const byCat = expensesByCategory(month.from, month.to);
+  const spent = byCat.reduce((n, r) => n + r.amount, 0);
+  const paidOut = DOCS.filter(
+    (d) =>
+      d.status !== "ยกเลิก" &&
+      d.payment &&
+      (d.kind === "PAY" || d.kind === "EXP") &&
+      d.payment.date >= month.from &&
+      d.payment.date <= month.to,
+  ).reduce(
+    (n, d) =>
+      n +
+      (d.kind === "PAY"
+        ? d.refs.reduce((m, r) => m + r.amount, 0)
+        : docTotals(d).payable),
+    0,
+  );
+  const owing = DOCS.filter(
+    (d) => (d.kind === "RI" || d.kind === "EXP") && d.status !== "ยกเลิก",
+  );
+  const payable = owing.reduce((n, d) => n + outstanding(d.no), 0);
+  const late = owing.filter((d) => payState(d.no) === "เกินกำหนด");
+  const go = (tab: string) => onOpenSection?.(TABS.indexOf(tab));
+  const todo = [
+    {
+      label: "ใบสั่งซื้อรออนุมัติ",
+      count: docsOf("PO").filter((d) => d.status === "รออนุมัติ").length,
+      tab: "ใบสั่งซื้อ",
+    },
+    {
+      label: "ใบสั่งซื้อรอรับสินค้า",
+      count: docsOf("PO").filter((d) => d.status === "อนุมัติแล้ว").length,
+      tab: "ใบสั่งซื้อ",
+    },
+    {
+      label: "ใบสำคัญจ่ายรอจ่ายเงิน",
+      count: docsOf("PAY").filter((d) => d.status === "รอดำเนินการ").length,
+      tab: "ใบสำคัญจ่าย",
+    },
+    {
+      label: "หัก ณ ที่จ่ายรอออกหนังสือรับรอง",
+      count: pendingWht().length,
+      tab: "หัก ณ ที่จ่าย",
+    },
+  ];
+  return (
+    <div className="space-y-4">
+      <PageHead
+        title="ซื้อและค่าใช้จ่าย"
+        meta={\`ภาพรวม ณ \${thaiDate(TODAY)} · \${CONTACTS.filter((c) => c.kind !== "ลูกค้า").length} ผู้จำหน่าย\`}
+        right={
+          <div className="flex flex-wrap gap-2">
+            <NewButton kind="PO" open={open} />
+            <NewButton kind="EXP" open={open} label="บันทึกค่าใช้จ่าย" />
+          </div>
+        }
+      />
+      <StatStrip
+        title="ตัวเลขสำคัญ"
+        icon={<Banknote size={15} />}
+        cells={[
+          {
+            icon: <Receipt size={15} />,
+            label: "ค่าใช้จ่ายเดือนนี้",
+            value: money(spent),
+            sub: "ก่อนภาษี",
+          },
+          {
+            icon: <Wallet size={15} />,
+            label: "จ่ายเงินเดือนนี้",
+            value: money(paidOut),
+            sub: "ใบสำคัญจ่ายและค่าใช้จ่าย",
+          },
+          {
+            icon: <ClipboardList size={15} />,
+            label: "ยอดค้างจ่าย",
+            value: money(payable),
+            sub: \`\${owing.filter((d) => outstanding(d.no) > 0).length} เอกสาร\`,
+          },
+          {
+            icon: <AlarmClock size={15} />,
+            label: "เกินกำหนดชำระ",
+            value: money(late.reduce((n, d) => n + outstanding(d.no), 0)),
+            sub: \`\${late.length} เอกสาร\`,
+            tone: late.length ? "bad" : undefined,
+          },
+        ]}
+      />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card
+          title="ค่าใช้จ่ายตามหมวดหมู่"
+          subtitle="เดือนนี้ ก่อนภาษี"
+          className="lg:col-span-2"
+        >
+          <div className="p-4">
+            {byCat.length ? (
+              <Donut
+                segments={byCat
+                  .slice(0, 6)
+                  .map((r) => ({
+                    label: r.category,
+                    value: r.amount,
+                    swatch: swatchFor(r.category),
+                  }))}
+                format={(n) => money(n)}
+                center={
+                  <span className="text-[12px] text-slate-500">
+                    {money(spent)}
+                  </span>
+                }
+              />
+            ) : (
+              <Note tone="info">ยังไม่มีค่าใช้จ่ายเดือนนี้</Note>
+            )}
+          </div>
+        </Card>
+        <Card title="งานที่ต้องทำ" subtitle="กดเพื่อเปิดเมนูนั้น">
+          <div className="space-y-2 p-4">
+            {todo.map((t) => (
+              <button
+                key={t.label}
+                type="button"
+                onClick={() => go(t.tab)}
+                className="flex w-full items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-left text-[13px] hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50"
+              >
+                <span className="flex-1">{t.label}</span>
+                <span className="font-semibold tabular-nums">{t.count}</span>
+                <ArrowRight size={14} className="text-slate-400" />
+              </button>
+            ))}
+          </div>
+        </Card>
+      </div>
+      <Card
+        title="เจ้าหนี้ที่ต้องจ่าย"
+        subtitle="ใบรับสินค้าและค่าใช้จ่ายที่ยังค้าง เรียงตามครบกำหนด"
+        action={
+          <Button
+            variant="ghost"
+            icon={<Plus size={14} />}
+            onClick={() => open({ kind: "voucher" })}
+          >
+            สร้างใบสำคัญจ่าย
+          </Button>
+        }
+      >
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {owing
+            .filter((d) => outstanding(d.no) > 0)
+            .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+            .slice(0, 8)
+            .map((d) => (
+              <button
+                key={d.no}
+                type="button"
+                onClick={() => open({ kind: "view", no: d.no })}
+                className="flex w-full items-center gap-3 px-4 py-2 text-left text-[13px] hover:bg-slate-50 dark:hover:bg-slate-800/50"
+              >
+                <span className="w-28 tabular-nums text-slate-500">
+                  ครบ {thaiDate(d.dueDate)}
+                </span>
+                <span className="w-40 font-medium tabular-nums">{d.no}</span>
+                <span className="flex-1 truncate">{name(d.contact)}</span>
+                <span className="tabular-nums">{money(outstanding(d.no))}</span>
+                <StatusBadge d={d} />
+              </button>
+            ))}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+export default function PuScreen({
+  section,
+  onOpenSection,
+}: {
+  section?: string;
+  onOpenSection?: (index: number) => void;
+}) {
+  useData();
+  const tab = section && TABS.includes(section) ? section : undefined;
+  const desk = useDesk();
+  const open = desk.open;
+  const kind = tab ? KIND_OF[tab] : undefined;
+  const firstPo = docsOf("PO")[0];
+  const doors = (
+    <div hidden data-fitt-index>
+      <button data-fitt-screen="ภาพรวมซื้อและค่าใช้จ่าย" />
+      <button
+        data-fitt-screen="สร้างใบสั่งซื้อ"
+        data-fitt-modal
+        onClick={() => open({ kind: "form", docKind: "PO" })}
+      />
+      <button
+        data-fitt-screen="บันทึกค่าใช้จ่าย"
+        data-fitt-modal
+        onClick={() => open({ kind: "form", docKind: "EXP" })}
+      />
+      <button
+        data-fitt-screen="สร้างใบสำคัญจ่าย"
+        data-fitt-modal
+        onClick={() => open({ kind: "voucher" })}
+      />
+      {firstPo && (
+        <button
+          data-fitt-screen="ใบสั่งซื้อ (เอกสาร)"
+          data-fitt-modal
+          onClick={() => open({ kind: "view", no: firstPo.no })}
+        />
+      )}
+    </div>
+  );
+  if (!tab) {
+    return (
+      <>
+        <Overview open={open} onOpenSection={onOpenSection} />
+        {desk.panels}
+        {doors}
+      </>
+    );
+  }
+  const create =
+    kind === "PAY" ? (
+      <Button
+        icon={<Plus size={14} />}
+        onClick={() => open({ kind: "voucher" })}
+      >
+        สร้างใบสำคัญจ่าย
+      </Button>
+    ) : kind ? (
+      <NewButton
+        kind={kind}
+        open={open}
+        label={kind === "EXP" ? "บันทึกค่าใช้จ่าย" : undefined}
+      />
+    ) : null;
+  const docs = kind ? docsOf(kind).filter((d) => d.status !== "ยกเลิก") : [];
+  return (
+    <div>
+      <PageHead
+        title={tab}
+        meta={
+          kind
+            ? \`\${docs.length} ใบที่ใช้งานอยู่ · ยอดรวม \${money(docs.reduce((n, d) => n + docTotals(d).total, 0))} บาท\${kind === "RI" || kind === "EXP" ? \` · ค้างจ่าย \${money(docs.reduce((n, d) => n + outstanding(d.no), 0))} บาท\` : ""}\`
+            : tab === "หัก ณ ที่จ่าย"
+              ? "หนังสือรับรองการหักภาษี ณ ที่จ่าย (50 ทวิ) และยอดยื่น ภ.ง.ด.3 / ภ.ง.ด.53"
+              : tab === "ทะเบียนสินทรัพย์"
+                ? "สินทรัพย์ ค่าเสื่อมราคาแบบเส้นตรง และมูลค่าตามบัญชี"
+                : \`รายงานจากเอกสารซื้อที่ออกจริง · \${KIND_LABEL.PO} \${KIND_LABEL.RI} \${KIND_LABEL.EXP}\`
+        }
+      />
+      {kind && <DocList kind={kind} open={open} extra={create} />}
+      {tab === "หัก ณ ที่จ่าย" && <WhtSection open={open} />}
+      {tab === "ทะเบียนสินทรัพย์" && <AssetsSection open={open} />}
+      {tab === "รายงานซื้อและภาษี" && <PurchaseReports open={open} />}
+      {desk.panels}
+      {doors}
+    </div>
+  );
+}
+`,
+
+  "pu/wht.tsx": `import { useState } from "react";
+import { Plus, Printer } from "lucide-react";
+import { Badge, Button, Card, Note, Select } from "../ui";
+import {
+  ConfirmDialog,
+  DataTable,
+  Field,
+  FormModal,
+  Paper,
+  bahtText,
+  money,
+  notify,
+  printDocument,
+  useData,
+} from "../kit";
+import type { Column } from "../kit";
+import {
+  COMPANY,
+  KIND_LABEL,
+  TODAY,
+  contactOf,
+  docTotals,
+  thaiDate,
+} from "../sl/data";
+import { ActionMenu, Pick, Txt } from "../sl/docs";
+import type { Open } from "../sl/docs";
+import {
+  INCOME_TYPES,
+  WHT_CERTS,
+  issueWhtCert,
+  pendingWht,
+  voidWhtCert,
+  whtSummary,
+} from "./data";
+import type { WhtCert } from "./data";
+
+/**
+ * หัก ณ ที่จ่าย — หนังสือรับรองการหักภาษี ณ ที่จ่าย (50 ทวิ) ที่ออกให้ผู้จำหน่าย
+ * จากใบรับสินค้าหรือค่าใช้จ่ายที่หักภาษีไว้ และยอดรวมรายเดือนของ ภ.ง.ด.3 / ภ.ง.ด.53
+ */
+
+function IssueDialog({
+  onClose,
+  onDone,
+}: {
+  onClose: () => void;
+  onDone: (no: string) => void;
+}) {
+  const docs = pendingWht();
+  const [source, setSource] = useState(docs[0]?.no ?? "");
+  const [income, setIncome] = useState(INCOME_TYPES[1]);
+  const [date, setDate] = useState(TODAY);
+  const [problem, setProblem] = useState("");
+  const d = docs.find((x) => x.no === source);
+  return (
+    <FormModal
+      open
+      title="ออกหนังสือรับรองการหักภาษี ณ ที่จ่าย"
+      subtitle="เลือกเอกสารซื้อที่หักภาษีไว้ แบบภาษีเลือกจากประเภทผู้ถูกหัก"
+      onClose={onClose}
+    >
+      <div className="space-y-3">
+        {docs.length === 0 ? (
+          <Note tone="info">ไม่มีเอกสารที่หัก ณ ที่จ่ายแล้วยังไม่ได้ออกหนังสือรับรอง</Note>
+        ) : (
+          <>
+            <Field label="เอกสาร">
+              <Pick
+                value={source}
+                onChange={setSource}
+                options={docs.map((x) => ({
+                  value: x.no,
+                  label: \`\${x.no} · \${contactOf(x.contact)?.name} · หัก \${x.whtRate}% = \${money(docTotals(x).wht)}\`,
+                }))}
+              />
+            </Field>
+            {d && (
+              <Note tone="info">
+                {KIND_LABEL[d.kind]} {d.no} · ฐานภาษี{" "}
+                {money(docTotals(d).vatBase)} บาท · ภาษีที่หัก{" "}
+                {money(docTotals(d).wht)} บาท · ยื่น{" "}
+                {contactOf(d.contact)?.entity === "นิติบุคคล"
+                  ? "ภ.ง.ด.53"
+                  : "ภ.ง.ด.3"}
+              </Note>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="ประเภทเงินได้">
+                <Pick
+                  value={income}
+                  onChange={setIncome}
+                  options={INCOME_TYPES.map((t) => ({ value: t, label: t }))}
+                />
+              </Field>
+              <Field label="วันที่จ่าย">
+                <Txt type="date" value={date} onChange={setDate} />
+              </Field>
+            </div>
+          </>
+        )}
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            disabled={!d}
+            onClick={() => {
+              try {
+                const c = issueWhtCert({ source, income, date });
+                notify(\`ออกหนังสือรับรอง \${c.no} แล้ว\`);
+                onDone(c.no);
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "ออกไม่สำเร็จ");
+              }
+            }}
+          >
+            ออกหนังสือรับรอง
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+/** หนังสือรับรองการหักภาษี ณ ที่จ่าย ตามมาตรา 50 ทวิ แห่งประมวลรัษฎากร */
+export function CertPaper({ c }: { c: WhtCert }) {
+  const payee = contactOf(c.contact);
+  return (
+    <Paper>
+      <p className="text-center text-[16px] font-bold">
+        หนังสือรับรองการหักภาษี ณ ที่จ่าย
+      </p>
+      <p className="text-center text-slate-600">
+        ตามมาตรา 50 ทวิ แห่งประมวลรัษฎากร
+      </p>
+      <p className="mt-1 text-right text-slate-500">เลขที่ {c.no}</p>
+      <div className="mt-4 space-y-3">
+        <div className="rounded-md border border-slate-300 p-3">
+          <p className="text-[11px] text-slate-500">ผู้มีหน้าที่หักภาษี ณ ที่จ่าย</p>
+          <p className="font-semibold">{COMPANY.name}</p>
+          <p className="text-slate-600">{COMPANY.address}</p>
+          <p className="text-slate-600">
+            เลขประจำตัวผู้เสียภาษีอากร {COMPANY.taxId}
+          </p>
+        </div>
+        <div className="rounded-md border border-slate-300 p-3">
+          <p className="text-[11px] text-slate-500">ผู้ถูกหักภาษี ณ ที่จ่าย</p>
+          <p className="font-semibold">{payee?.name}</p>
+          <p className="text-slate-600">{payee?.address}</p>
+          <p className="text-slate-600">
+            เลขประจำตัวผู้เสียภาษีอากร {payee?.taxId || "—"}
+          </p>
+        </div>
+        <p>
+          ลำดับที่ในแบบ: <span className="font-semibold">{c.form}</span>
+        </p>
+        <table className="w-full border-collapse">
+          <thead>
+            <tr className="bg-slate-100 text-[11.5px] text-slate-600">
+              <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">
+                ประเภทเงินได้พึงประเมินที่จ่าย
+              </th>
+              <th className="border border-slate-300 px-2 py-1.5 font-medium">
+                วันเดือนปีที่จ่าย
+              </th>
+              <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">
+                จำนวนเงินที่จ่าย
+              </th>
+              <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">
+                ภาษีที่หักและนำส่งไว้
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="border border-slate-300 px-2 py-1.5">
+                {c.income} (อัตรา {c.rate}%) · อ้างอิง {c.source}
+              </td>
+              <td className="border border-slate-300 px-2 py-1.5 text-center tabular-nums">
+                {thaiDate(c.date)}
+              </td>
+              <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">
+                {money(c.base)}
+              </td>
+              <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">
+                {money(c.tax)}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p className="rounded-md bg-slate-100 px-3 py-2">
+          ภาษีที่หักนำส่ง (ตัวอักษร) ({bahtText(c.tax)})
+        </p>
+        <p className="text-slate-600">ผู้จ่ายเงิน: (✓) หัก ณ ที่จ่าย</p>
+      </div>
+      <div className="mt-12 text-center">
+        <div className="mx-auto h-10 w-56 border-b border-dotted border-slate-500" />
+        <p className="mt-1.5 text-slate-600">ผู้มีหน้าที่หักภาษี ณ ที่จ่าย</p>
+        <p className="text-[11px] text-slate-400">วันที่ {thaiDate(c.date)}</p>
+      </div>
+    </Paper>
+  );
+}
+
+export function WhtSection({ open }: { open: Open }) {
+  useData();
+  const [issuing, setIssuing] = useState(false);
+  const [printing, setPrinting] = useState<WhtCert | null>(null);
+  const [voiding, setVoiding] = useState<WhtCert | null>(null);
+  const months = [
+    ...new Set([
+      TODAY.slice(0, 7),
+      ...WHT_CERTS.map((c) => c.date.slice(0, 7)),
+    ]),
+  ]
+    .sort()
+    .reverse();
+  const [month, setMonth] = useState(months[0]);
+  const rows = [...WHT_CERTS].sort((a, b) => b.no.localeCompare(a.no));
+  const columns: Column<WhtCert>[] = [
+    {
+      key: "date",
+      header: "วันที่",
+      cell: (c) => thaiDate(c.date),
+      sort: (a, b) => a.date.localeCompare(b.date),
+    },
+    {
+      key: "no",
+      header: "เลขที่เอกสาร",
+      cell: (c) => <span className="font-medium tabular-nums">{c.no}</span>,
+    },
+    {
+      key: "who",
+      header: "ผู้ถูกหักภาษี ณ ที่จ่าย",
+      cell: (c) => contactOf(c.contact)?.name,
+    },
+    { key: "form", header: "แบบภาษี", cell: (c) => \`\${c.form} · \${c.rate}%\` },
+    {
+      key: "base",
+      header: "ยอดที่จ่าย",
+      align: "right",
+      cell: (c) => <span className="tabular-nums">{money(c.base)}</span>,
+    },
+    {
+      key: "tax",
+      header: "ภาษีที่หัก",
+      align: "right",
+      cell: (c) => <span className="tabular-nums">{money(c.tax)}</span>,
+    },
+    {
+      key: "status",
+      header: "สถานะ",
+      cell: (c) => (
+        <Badge tone={c.status === "ยกเลิก" ? "idle" : "ok"} dot>
+          {c.status === "ยกเลิก" ? "ยกเลิก" : "ดำเนินการแล้ว"}
+        </Badge>
+      ),
+    },
+  ];
+  const sum = whtSummary(month);
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[13px] text-slate-500">
+              {rows.length} หนังสือรับรอง · รอออก {pendingWht().length} ใบ
+            </p>
+            <Button
+              className="ml-auto"
+              icon={<Plus size={14} />}
+              onClick={() => setIssuing(true)}
+            >
+              ออกหนังสือรับรอง
+            </Button>
+          </div>
+          <DataTable
+            rows={rows}
+            columns={columns}
+            getId={(c) => c.no}
+            onOpen={(c) => setPrinting(c)}
+            trailing={(c) => (
+              <ActionMenu
+                steps={[
+                  { label: "พิมพ์ 50 ทวิ", run: () => setPrinting(c) },
+                  {
+                    label: "เปิดเอกสารต้นทาง",
+                    run: () => open({ kind: "view", no: c.source }),
+                  },
+                  ...(c.status !== "ยกเลิก"
+                    ? [
+                        {
+                          label: "ยกเลิก",
+                          run: () => setVoiding(c),
+                          danger: true,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            )}
+            empty="ยังไม่มีหนังสือรับรอง"
+          />
+        </div>
+        <Card
+          title="ยอดยื่นรายเดือน"
+          subtitle="รวมจากหนังสือรับรองที่ออกในเดือน"
+          action={
+            <Select
+              className="w-32"
+              value={month}
+              onChange={setMonth}
+              options={months}
+            />
+          }
+        >
+          <div className="space-y-3 p-4 text-[13px]">
+            {sum.map((s) => (
+              <div
+                key={s.form}
+                className="rounded-lg border border-slate-200 p-3 dark:border-slate-700"
+              >
+                <p className="font-semibold">{s.form}</p>
+                <p className="text-slate-500">{s.count} ราย</p>
+                <div className="mt-1 flex justify-between">
+                  <span>เงินได้ที่จ่าย</span>
+                  <span className="tabular-nums">{money(s.base)}</span>
+                </div>
+                <div className="flex justify-between font-medium">
+                  <span>ภาษีที่นำส่ง</span>
+                  <span className="tabular-nums">{money(s.tax)}</span>
+                </div>
+              </div>
+            ))}
+            <Note tone="info">
+              ยื่นภายในวันที่ 7 ของเดือนถัดไป (ยื่นออนไลน์ได้ถึงวันที่ 15)
+            </Note>
+          </div>
+        </Card>
+      </div>
+      {issuing && (
+        <IssueDialog
+          onClose={() => setIssuing(false)}
+          onDone={(no) => {
+            setIssuing(false);
+            setPrinting(WHT_CERTS.find((c) => c.no === no) ?? null);
+          }}
+        />
+      )}
+      <FormModal
+        open={printing !== null}
+        size="lg"
+        title={printing ? \`หนังสือรับรอง \${printing.no}\` : ""}
+        onClose={() => setPrinting(null)}
+      >
+        <div className="mb-3 flex justify-end">
+          <Button icon={<Printer size={14} />} onClick={printDocument}>
+            พิมพ์ / บันทึกเป็น PDF
+          </Button>
+        </div>
+        {printing && <CertPaper c={printing} />}
+      </FormModal>
+      {voiding && (
+        <ConfirmDialog
+          open
+          title={\`ยกเลิก \${voiding.no}\`}
+          body="หนังสือรับรองที่ยกเลิกไม่นับในยอดยื่นรายเดือน ออกใบใหม่จากเอกสารเดิมได้"
+          confirmLabel="ยกเลิกหนังสือรับรอง"
+          onConfirm={() => {
+            voidWhtCert(voiding.no);
+            notify(\`ยกเลิก \${voiding.no} แล้ว\`, "warn");
+            setVoiding(null);
+          }}
+          onCancel={() => setVoiding(null)}
+        />
+      )}
+    </div>
+  );
+}
+`,
+
   "py/data.ts": `import { COMPANY as EMPLOYER, EMPLOYEES, TODAY } from "../pa/data";
 import type { Employee } from "../pa/data";
 import { commit } from "../kit";
@@ -48734,6 +50270,7 @@ function seed() {
     { code: "V-004", kind: "ผู้จำหน่าย", entity: "นิติบุคคล", name: "บจก. ออฟฟิศเฟอร์นิเจอร์ไทย", taxId: tid("010555700456"), branch: "สำนักงานใหญ่", address: "120 ถนนรามอินทรา แขวงคันนายาว เขตคันนายาว กรุงเทพมหานคร 10230", contactName: "คุณศักดิ์", phone: "02-943-5500", email: "", creditDays: 30 },
     { code: "V-005", kind: "ผู้จำหน่าย", entity: "นิติบุคคล", name: "การไฟฟ้านครหลวง", taxId: tid("099400016700"), branch: "สำนักงานใหญ่", address: "30 ซอยชิดลม ถนนเพลินจิต แขวงลุมพินี เขตปทุมวัน กรุงเทพมหานคร 10330", contactName: "", phone: "1130", email: "", creditDays: 0 },
     { code: "V-006", kind: "ผู้จำหน่าย", entity: "บุคคลธรรมดา", name: "ร้านอาหารครัวไทยบ้านสวน", taxId: tid("310120045678"), branch: "สำนักงานใหญ่", address: "22 ถนนรัชดาภิเษก แขวงดินแดง เขตดินแดง กรุงเทพมหานคร 10400", contactName: "คุณป้าแดง", phone: "02-277-4545", email: "", creditDays: 0 },
+    { code: "V-007", kind: "ผู้จำหน่าย", entity: "บุคคลธรรมดา", name: "นายประเสริฐ ช่างไฟฟ้า", taxId: tid("310050078123"), branch: "สำนักงานใหญ่", address: "45/7 ซอยลาดพร้าว 101 แขวงคลองจั่น เขตบางกะปิ กรุงเทพมหานคร 10240", contactName: "", phone: "086-402-7788", email: "", creditDays: 7, bank: "ไทยพาณิชย์ 405-6-78901-2" },
   ];
   contacts.forEach(createContact);
 
@@ -48755,7 +50292,7 @@ function seed() {
   const unit = (code: string) => productOf(code)!.unit;
   const L = (code: string, qty: number, price?: number, u?: string): LineInput => ({ product: code, name: name(code), qty, unit: u ?? unit(code), price: price ?? productOf(code)!.salePrice });
   const base = (kind: DocKind, date: string, contact: string, lines: LineInput[], over: Partial<DocInput> = {}): DocInput => ({
-    kind, date, contact, creditDays: contactOf(contact)?.creditDays ?? 0, salesperson: SALESPEOPLE[0], project: "", reference: "", warehouse: "WH-01",
+    kind, date, contact, creditDays: contactOf(contact)?.creditDays ?? 0, salesperson: PURCHASE_KINDS.includes(kind) ? "" : SALESPEOPLE[0], project: "", reference: "", warehouse: "WH-01",
     priceMode: "ไม่รวมภาษี", vat: true, discount: { type: "%", value: 0 }, whtRate: 0, lines, note: "", ...over,
   });
   const cash = (date: string): Payment => ({ date, method: "เงินสด", account: "เงินสด", fee: 0 });
@@ -48808,6 +50345,11 @@ function seed() {
   createDoc(base("EXP", "2026-09-05", "V-003", [{ product: "", name: "ค่าขนส่งสินค้าไปลูกค้าต่างจังหวัด", qty: 1, unit: "เที่ยว", price: 1800, category: "ค่าขนส่งสินค้า/ลอจิสติกส์" }], { whtRate: 1, payment: transfer("2026-09-05") }));
   createDoc(base("EXP", "2026-09-10", "V-005", [{ product: "", name: "ค่าไฟฟ้าเดือนสิงหาคม", qty: 1, unit: "เดือน", price: 3250, category: "ค่าไฟ" }], { payment: transfer("2026-09-10") }));
   createDoc(base("EXP", "2026-09-16", "V-001", [{ product: "", name: "คอมพิวเตอร์ตั้งโต๊ะสำหรับฝ่ายบัญชี", qty: 1, unit: "เครื่อง", price: 25000, category: "คอมพิวเตอร์/อุปกรณ์ไอที" }]));
+  createDoc(base("EXP", "2026-07-25", "V-003", [{ product: "", name: "ค่าขนส่งสินค้าไปภาคเหนือ", qty: 1, unit: "เที่ยว", price: 2400, category: "ค่าขนส่งสินค้า/ลอจิสติกส์" }], { whtRate: 1, payment: transfer("2026-07-25") }));
+  createDoc(base("EXP", "2026-08-10", "V-005", [{ product: "", name: "ค่าไฟฟ้าเดือนกรกฎาคม", qty: 1, unit: "เดือน", price: 3480, category: "ค่าไฟ" }], { payment: transfer("2026-08-10") }));
+  createDoc(base("EXP", "2026-08-15", "V-007", [{ product: "", name: "ล้างและเติมน้ำยาแอร์สำนักงาน", qty: 4, unit: "เครื่อง", price: 800, category: "ซ่อมแซมบำรุงรักษา" }], { vat: false, whtRate: 3, payment: transfer("2026-08-15") }));
+  createDoc(base("EXP", "2026-09-12", "V-001", [{ product: "", name: "ค่าบริการดูแลระบบเครือข่ายรายเดือน", qty: 1, unit: "เดือน", price: 8000, category: "ค่าจ้าง/บริการ" }], { whtRate: 3, payment: transfer("2026-09-12") }));
+  createDoc(base("EXP", "2026-09-19", "V-007", [{ product: "", name: "ซ่อมระบบไฟฟ้าหน้าร้าน", qty: 1, unit: "งาน", price: 5500, category: "ซ่อมแซมบำรุงรักษา" }], { vat: false, whtRate: 3 }));
   createDoc(base("EXP", "2026-09-20", "V-006", [{ product: "", name: "เลี้ยงรับรองลูกค้า", qty: 1, unit: "ครั้ง", price: 1200, category: "รับรอง/เลี้ยงลูกค้า" }], { vat: false, creditDays: 0 }));
 
   // ---- stock
@@ -48843,11 +50385,14 @@ import type { Doc, DocInput, DocKind, LineInput, PayMethod, Payment } from "./da
 
 /* --------------------------------------------------------------- inputs */
 
+/** The shared field style, stretched to fill its cell or column. */
+const INPUT = FIELD + " w-full";
+
 export function Txt({ value, onChange, placeholder, error, type = "text" }: { value: string; onChange: (v: string) => void; placeholder?: string; error?: boolean; type?: string }) {
   return (
     <input
       type={type}
-      className={FIELD + (error ? " border-rose-400 dark:border-rose-500" : "")}
+      className={INPUT + (error ? " border-rose-400 dark:border-rose-500" : "")}
       value={value}
       placeholder={placeholder}
       onChange={(e) => onChange(e.target.value)}
@@ -48861,7 +50406,7 @@ export function Num({ value, onChange, error, step = "any", min }: { value: numb
       type="number"
       step={step}
       min={min}
-      className={FIELD + " text-right tabular-nums" + (error ? " border-rose-400 dark:border-rose-500" : "")}
+      className={INPUT + " text-right tabular-nums" + (error ? " border-rose-400 dark:border-rose-500" : "")}
       value={Number.isFinite(value) ? value : 0}
       onChange={(e) => onChange(Number(e.target.value))}
     />
@@ -48870,7 +50415,7 @@ export function Num({ value, onChange, error, step = "any", min }: { value: numb
 
 export function Pick({ value, onChange, options, error }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; error?: boolean }) {
   return (
-    <select className={FIELD + (error ? " border-rose-400 dark:border-rose-500" : "")} value={value} onChange={(e) => onChange(e.target.value)}>
+    <select className={INPUT + (error ? " border-rose-400 dark:border-rose-500" : "")} value={value} onChange={(e) => onChange(e.target.value)}>
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
@@ -48881,7 +50426,7 @@ export function Pick({ value, onChange, options, error }: { value: string; onCha
 }
 
 export function Area({ value, onChange, placeholder, rows = 3 }: { value: string; onChange: (v: string) => void; placeholder?: string; rows?: number }) {
-  return <textarea className={FIELD} rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+  return <textarea className={INPUT} rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
 }
 
 export const has = (e: Record<string, string>) => Object.keys(e).length > 0;
@@ -49144,7 +50689,7 @@ export function DocList({ kind, open, extra }: { kind: DocKind; open: Open; extr
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <Segmented options={["ทั้งหมด", ...STATUS_OPTIONS[kind]]} value={state} onChange={setState} counts={{ ทั้งหมด: all.length, ...counts }} />
-        <input className={FIELD + " ml-auto max-w-64"} placeholder="ค้นหาเลขที่ ชื่อ โปรเจ็ค" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className={INPUT + " ml-auto max-w-64"} placeholder="ค้นหาเลขที่ ชื่อ โปรเจ็ค" value={q} onChange={(e) => setQ(e.target.value)} />
         <Button variant="secondary" icon={<Download size={14} />} onClick={exportCsv}>
           ส่งออก Excel
         </Button>
@@ -49222,7 +50767,7 @@ function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: L
                   <td className="px-2 py-1.5 text-center tabular-nums text-slate-400">{i + 1}</td>
                   {!expense && (
                     <td className="px-2 py-1.5">
-                      <select className={FIELD + " py-1.5"} value={l.product} onChange={(e) => pickProduct(i, e.target.value)}>
+                      <select className={INPUT + " py-1.5"} value={l.product} onChange={(e) => pickProduct(i, e.target.value)}>
                         <option value="">— พิมพ์เอง —</option>
                         {PRODUCTS.filter((x) => x.active !== false).map((x) => (
                           <option key={x.code} value={x.code}>
@@ -49233,11 +50778,11 @@ function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: L
                     </td>
                   )}
                   <td className="px-2 py-1.5">
-                    <input className={FIELD + " py-1.5"} value={l.name} placeholder="รายละเอียด" onChange={(e) => set(i, { name: e.target.value })} />
+                    <input className={INPUT + " py-1.5"} value={l.name} placeholder="รายละเอียด" onChange={(e) => set(i, { name: e.target.value })} />
                   </td>
                   {expense && (
                     <td className="px-2 py-1.5">
-                      <select className={FIELD + " py-1.5"} value={l.category ?? ""} onChange={(e) => set(i, { category: e.target.value })}>
+                      <select className={INPUT + " py-1.5"} value={l.category ?? ""} onChange={(e) => set(i, { category: e.target.value })}>
                         <option value="">— เลือกหมวดหมู่ —</option>
                         {(["ค่าใช้จ่าย", "ต้นทุน", "สินทรัพย์"] as const).map((g) => (
                           <optgroup key={g} label={g}>
@@ -49252,11 +50797,11 @@ function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: L
                     </td>
                   )}
                   <td className="px-2 py-1.5">
-                    <input type="number" step="any" className={FIELD + " py-1.5 text-right tabular-nums"} value={l.qty} onChange={(e) => set(i, { qty: Number(e.target.value) })} />
+                    <input type="number" step="any" className={INPUT + " py-1.5 text-right tabular-nums"} value={l.qty} onChange={(e) => set(i, { qty: Number(e.target.value) })} />
                   </td>
                   <td className="px-2 py-1.5">
                     {units.length > 1 ? (
-                      <select className={FIELD + " py-1.5"} value={l.unit} onChange={(e) => set(i, { unit: e.target.value, price: p ? (purchase ? p.buyPrice : p.salePrice) * unitFactor(p.code, e.target.value) : l.price })}>
+                      <select className={INPUT + " py-1.5"} value={l.unit} onChange={(e) => set(i, { unit: e.target.value, price: p ? (purchase ? p.buyPrice : p.salePrice) * unitFactor(p.code, e.target.value) : l.price })}>
                         {units.map((u) => (
                           <option key={u} value={u}>
                             {u}
@@ -49264,11 +50809,11 @@ function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: L
                         ))}
                       </select>
                     ) : (
-                      <input className={FIELD + " py-1.5"} value={l.unit} onChange={(e) => set(i, { unit: e.target.value })} />
+                      <input className={INPUT + " py-1.5"} value={l.unit} onChange={(e) => set(i, { unit: e.target.value })} />
                     )}
                   </td>
                   <td className="px-2 py-1.5">
-                    <input type="number" step="any" className={FIELD + " py-1.5 text-right tabular-nums"} value={l.price} onChange={(e) => set(i, { price: Number(e.target.value) })} />
+                    <input type="number" step="any" className={INPUT + " py-1.5 text-right tabular-nums"} value={l.price} onChange={(e) => set(i, { price: Number(e.target.value) })} />
                   </td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{money(l.qty * l.price)}</td>
                   <td className="px-1 py-1.5 text-center">
@@ -49365,7 +50910,7 @@ export function DocFormModal({ docKind, no, initial, onClose, onSaved }: { docKi
   };
 
   return (
-    <FormModal open size="lg" title={was ? \`แก้ไข\${KIND_LABEL[docKind]} \${was.no}\` : \`สร้าง\${KIND_LABEL[docKind]}\`} subtitle={was ? undefined : "เลขที่เอกสารออกให้เมื่อบันทึก"} onClose={onClose}>
+    <FormModal open size="xl" title={was ? \`แก้ไข\${KIND_LABEL[docKind]} \${was.no}\` : \`สร้าง\${KIND_LABEL[docKind]}\`} subtitle={was ? undefined : "เลขที่เอกสารออกให้เมื่อบันทึก"} onClose={onClose}>
       <div className="space-y-4">
         <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
           <div className="space-y-3">
@@ -49432,7 +50977,7 @@ export function DocFormModal({ docKind, no, initial, onClose, onSaved }: { docKi
               <Field label="ส่วนลดทั้งเอกสาร" error={errors.discount}>
                 <div className="flex gap-2">
                   <Num value={f.discount.value} onChange={(v) => set({ discount: { ...f.discount, value: v } })} min={0} />
-                  <select className={FIELD + " w-20"} value={f.discount.type} onChange={(e) => set({ discount: { ...f.discount, type: e.target.value as "%" | "บาท" } })}>
+                  <select className={INPUT + " w-20"} value={f.discount.type} onChange={(e) => set({ discount: { ...f.discount, type: e.target.value as "%" | "บาท" } })}>
                     <option value="%">%</option>
                     <option value="บาท">บาท</option>
                   </select>
@@ -50459,10 +52004,49 @@ export function SalesReports({ open, extra }: { open: Open; extra?: ReactNode })
 `,
 
   "sl/screen.tsx": `import { useState } from "react";
-import { AlarmClock, ArrowRight, Banknote, ClipboardList, FileText, HandCoins, Plus, Receipt, ShoppingCart, Wallet } from "lucide-react";
-import { Button, Card, ColumnChart, Donut, Note, PageHead, StatStrip, swatchFor } from "../ui";
+import {
+  AlarmClock,
+  ArrowRight,
+  Banknote,
+  ClipboardList,
+  FileText,
+  HandCoins,
+  Plus,
+  Receipt,
+  ShoppingCart,
+  Wallet,
+} from "lucide-react";
+import {
+  Button,
+  Card,
+  ColumnChart,
+  Donut,
+  Note,
+  PageHead,
+  StatStrip,
+  swatchFor,
+} from "../ui";
 import { Field, FormModal, money, notify, useData } from "../kit";
-import { CONTACTS, DOCS, KIND_LABEL, TODAY, aging, available, collect, collections, contactOf, createReceipt, docTotals, docsOf, outstanding, payState, salesBy, salesDocs, signOf, thaiDate } from "./data";
+import {
+  CONTACTS,
+  DOCS,
+  KIND_LABEL,
+  TODAY,
+  aging,
+  available,
+  collect,
+  collections,
+  contactOf,
+  createReceipt,
+  docTotals,
+  docsOf,
+  outstanding,
+  payState,
+  salesBy,
+  salesDocs,
+  signOf,
+  thaiDate,
+} from "./data";
 import type { DocKind, Payment } from "./data";
 import { DocList, NewButton, Pick, StatusBadge, useDesk } from "./docs";
 import type { Open } from "./docs";
@@ -50478,7 +52062,17 @@ import { ACCOUNTS, PAY_METHODS } from "./data";
  * ได้ทันที และสถานะของทุกใบคิดจากเอกสารที่ออกจริง
  */
 
-const TABS = ["ใบเสนอราคา", "ใบวางบิล", "ใบแจ้งหนี้/ใบกำกับภาษี", "ใบเสร็จรับเงิน", "ขายเงินสด", "ใบลดหนี้", "ใบเพิ่มหนี้", "สมุดรายชื่อ", "รายงานขาย"];
+const TABS = [
+  "ใบเสนอราคา",
+  "ใบวางบิล",
+  "ใบแจ้งหนี้/ใบกำกับภาษี",
+  "ใบเสร็จรับเงิน",
+  "ขายเงินสด",
+  "ใบลดหนี้",
+  "ใบเพิ่มหนี้",
+  "สมุดรายชื่อ",
+  "รายงานขาย",
+];
 
 const KIND_OF: Record<string, DocKind> = {
   ใบเสนอราคา: "QT",
@@ -50491,53 +52085,127 @@ const KIND_OF: Record<string, DocKind> = {
 };
 
 /** ใบเสร็จรวม: รับชำระหลายใบแจ้งหนี้ของลูกค้ารายเดียวในใบเดียว */
-function ReceiptPick({ onClose, onDone }: { onClose: () => void; onDone: (no: string) => void }) {
+function ReceiptPick({
+  onClose,
+  onDone,
+}: {
+  onClose: () => void;
+  onDone: (no: string) => void;
+}) {
   const [contact, setContact] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(true);
-  const [payment, setPayment] = useState<Payment>({ date: TODAY, method: "โอนเงิน", account: ACCOUNTS[1], fee: 0 });
+  const [payment, setPayment] = useState<Payment>({
+    date: TODAY,
+    method: "โอนเงิน",
+    account: ACCOUNTS[1],
+    fee: 0,
+  });
   const [problem, setProblem] = useState("");
-  const parties = CONTACTS.filter((c) => docsOf("IV").some((d) => d.contact === c.code && available(d.no) > 0));
-  const open = docsOf("IV").filter((d) => d.contact === contact && available(d.no) > 0);
+  const parties = CONTACTS.filter((c) =>
+    docsOf("IV").some((d) => d.contact === c.code && available(d.no) > 0),
+  );
+  const open = docsOf("IV").filter(
+    (d) => d.contact === contact && available(d.no) > 0,
+  );
   const total = [...picked].reduce((n, no) => n + available(no), 0);
   return (
-    <FormModal open title="รับชำระจากใบแจ้งหนี้" subtitle="เลือกใบแจ้งหนี้ของลูกค้ารายเดียว ออกเป็นใบเสร็จรับเงินใบเดียว" onClose={onClose}>
+    <FormModal
+      open
+      title="รับชำระจากใบแจ้งหนี้"
+      subtitle="เลือกใบแจ้งหนี้ของลูกค้ารายเดียว ออกเป็นใบเสร็จรับเงินใบเดียว"
+      onClose={onClose}
+    >
       <div className="space-y-3 text-[13px]">
         <Field label="ลูกค้า">
-          <Pick value={contact} onChange={(v) => { setContact(v); setPicked(new Set()); }} options={[{ value: "", label: "— เลือกลูกค้า —" }, ...parties.map((c) => ({ value: c.code, label: c.name }))]} />
+          <Pick
+            value={contact}
+            onChange={(v) => {
+              setContact(v);
+              setPicked(new Set());
+            }}
+            options={[
+              { value: "", label: "— เลือกลูกค้า —" },
+              ...parties.map((c) => ({ value: c.code, label: c.name })),
+            ]}
+          />
         </Field>
         {contact && (
           <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
             {open.map((d) => (
               <label key={d.no} className="flex items-center gap-3 px-3 py-2">
-                <input type="checkbox" checked={picked.has(d.no)} onChange={(e) => { const n = new Set(picked); if (e.target.checked) n.add(d.no); else n.delete(d.no); setPicked(n); }} />
+                <input
+                  type="checkbox"
+                  checked={picked.has(d.no)}
+                  onChange={(e) => {
+                    const n = new Set(picked);
+                    if (e.target.checked) n.add(d.no);
+                    else n.delete(d.no);
+                    setPicked(n);
+                  }}
+                />
                 <span className="font-medium tabular-nums">{d.no}</span>
-                <span className="text-slate-500">ครบกำหนด {thaiDate(d.dueDate)}</span>
-                <span className="ml-auto tabular-nums">{money(available(d.no))}</span>
+                <span className="text-slate-500">
+                  ครบกำหนด {thaiDate(d.dueDate)}
+                </span>
+                <span className="ml-auto tabular-nums">
+                  {money(available(d.no))}
+                </span>
               </label>
             ))}
           </div>
         )}
         <label className="flex items-center gap-2">
-          <input type="checkbox" checked={now} onChange={(e) => setNow(e.target.checked)} /> ได้รับเงินแล้ว
+          <input
+            type="checkbox"
+            checked={now}
+            onChange={(e) => setNow(e.target.checked)}
+          />{" "}
+          ได้รับเงินแล้ว
         </label>
         <div className="grid grid-cols-2 gap-3">
           <Field label="วันที่">
-            <input type="date" className="w-full rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900" value={payment.date} onChange={(e) => setPayment({ ...payment, date: e.target.value })} />
+            <input
+              type="date"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
+              value={payment.date}
+              onChange={(e) => setPayment({ ...payment, date: e.target.value })}
+            />
           </Field>
           <Field label="ช่องทาง">
-            <Pick value={payment.method} onChange={(v) => setPayment({ ...payment, method: v as Payment["method"], account: v === "เงินสด" ? "เงินสด" : ACCOUNTS[1] })} options={PAY_METHODS.map((m) => ({ value: m, label: m }))} />
+            <Pick
+              value={payment.method}
+              onChange={(v) =>
+                setPayment({
+                  ...payment,
+                  method: v as Payment["method"],
+                  account: v === "เงินสด" ? "เงินสด" : ACCOUNTS[1],
+                })
+              }
+              options={PAY_METHODS.map((m) => ({ value: m, label: m }))}
+            />
           </Field>
         </div>
         {problem && <Note tone="bad">{problem}</Note>}
         <div className="flex items-center justify-end gap-2">
-          <span className="mr-auto text-slate-500">{picked.size} ใบ · {money(total)} บาท</span>
-          <Button variant="secondary" onClick={onClose}>ยกเลิก</Button>
+          <span className="mr-auto text-slate-500">
+            {picked.size} ใบ · {money(total)} บาท
+          </span>
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
           <Button
             disabled={!picked.size}
             onClick={() => {
               try {
-                const re = createReceipt({ contact, date: payment.date, allocations: [...picked].map((no) => ({ doc: no, amount: available(no) })) });
+                const re = createReceipt({
+                  contact,
+                  date: payment.date,
+                  allocations: [...picked].map((no) => ({
+                    doc: no,
+                    amount: available(no),
+                  })),
+                });
                 if (now) collect(re.no, payment);
                 notify(\`ออกใบเสร็จ \${re.no} \${money(total)} บาทแล้ว\`);
                 onDone(re.no);
@@ -50555,29 +52223,74 @@ function ReceiptPick({ onClose, onDone }: { onClose: () => void; onDone: (no: st
 }
 
 /** เลือกใบแจ้งหนี้ที่จะออกใบลดหนี้หรือใบเพิ่มหนี้ */
-function InvoicePick({ noteKind, open, onClose }: { noteKind: "CN" | "DN"; open: Open; onClose: () => void }) {
+function InvoicePick({
+  noteKind,
+  open,
+  onClose,
+}: {
+  noteKind: "CN" | "DN";
+  open: Open;
+  onClose: () => void;
+}) {
   const [no, setNo] = useState("");
   const invoices = docsOf("IV").filter((d) => d.status !== "ยกเลิก");
   return (
-    <FormModal open title={\`สร้าง\${KIND_LABEL[noteKind]}\`} subtitle="ใบลดหนี้และใบเพิ่มหนี้ต้องอ้างถึงใบกำกับภาษีเดิมเสมอ" onClose={onClose}>
+    <FormModal
+      open
+      title={\`สร้าง\${KIND_LABEL[noteKind]}\`}
+      subtitle="ใบลดหนี้และใบเพิ่มหนี้ต้องอ้างถึงใบกำกับภาษีเดิมเสมอ"
+      onClose={onClose}
+    >
       <div className="space-y-3">
         <Field label="ใบแจ้งหนี้/ใบกำกับภาษีเดิม">
-          <Pick value={no} onChange={setNo} options={[{ value: "", label: "— เลือกใบกำกับภาษี —" }, ...invoices.map((d) => ({ value: d.no, label: \`\${d.no} · \${contactOf(d.contact)?.name} · \${money(docTotals(d).total)}\` }))]} />
+          <Pick
+            value={no}
+            onChange={setNo}
+            options={[
+              { value: "", label: "— เลือกใบกำกับภาษี —" },
+              ...invoices.map((d) => ({
+                value: d.no,
+                label: \`\${d.no} · \${contactOf(d.contact)?.name} · \${money(docTotals(d).total)}\`,
+              })),
+            ]}
+          />
         </Field>
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>ยกเลิก</Button>
-          <Button disabled={!no} onClick={() => { onClose(); open({ kind: "note", invoice: no, noteKind }); }}>ถัดไป</Button>
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            disabled={!no}
+            onClick={() => {
+              onClose();
+              open({ kind: "note", invoice: no, noteKind });
+            }}
+          >
+            ถัดไป
+          </Button>
         </div>
       </div>
     </FormModal>
   );
 }
 
-function Overview({ open, onOpenSection }: { open: Open; onOpenSection?: (i: number) => void }) {
+function Overview({
+  open,
+  onOpenSection,
+}: {
+  open: Open;
+  onOpenSection?: (i: number) => void;
+}) {
   useData();
   const month = PERIODS[0];
-  const sales = salesDocs(month.from, month.to).reduce((n, d) => n + signOf(d) * docTotals(d).vatBase, 0);
-  const got = collections(month.from, month.to).reduce((n, c) => n + c.amount, 0);
+  const sales = salesDocs(month.from, month.to).reduce(
+    (n, d) => n + signOf(d) * docTotals(d).vatBase,
+    0,
+  );
+  const got = collections(month.from, month.to).reduce(
+    (n, c) => n + c.amount,
+    0,
+  );
   const invoices = docsOf("IV").filter((d) => d.status !== "ยกเลิก");
   const receivable = invoices.reduce((n, d) => n + outstanding(d.no), 0);
   const overdue = invoices.filter((d) => payState(d.no) === "เกินกำหนด");
@@ -50588,17 +52301,37 @@ function Overview({ open, onOpenSection }: { open: Open; onOpenSection?: (i: num
     const [y, m] = TODAY.slice(0, 7).split("-").map(Number);
     const d = new Date(Date.UTC(y, m - 1 + k, 1));
     const from = d.toISOString().slice(0, 10);
-    const to = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-    return { label: d.toLocaleDateString("th-TH", { month: "short", year: "2-digit", timeZone: "UTC" }), value: Math.round(salesDocs(from, to).reduce((n, x) => n + signOf(x) * docTotals(x).vatBase, 0)) };
+    const to = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0))
+      .toISOString()
+      .slice(0, 10);
+    return {
+      label: d.toLocaleDateString("th-TH", {
+        month: "short",
+        year: "2-digit",
+        timeZone: "UTC",
+      }),
+      value: Math.round(
+        salesDocs(from, to).reduce(
+          (n, x) => n + signOf(x) * docTotals(x).vatBase,
+          0,
+        ),
+      ),
+    };
   });
-  const top = salesBy(PERIODS[2].from, PERIODS[2].to, (_, l) => (l.product ? l.name : "รายการที่ไม่ได้ผูกสินค้า")).slice(0, 5);
+  const top = salesBy(PERIODS[2].from, PERIODS[2].to, (_, l) =>
+    l.product ? l.name : "รายการที่ไม่ได้ผูกสินค้า",
+  ).slice(0, 5);
   const ages = aging(["IV"]).slice(0, 5);
   const go = (tab: string) => onOpenSection?.(TABS.indexOf(tab));
   const todo = [
     { label: "ใบเสนอราคารออนุมัติ", count: pendingQt.length, tab: "ใบเสนอราคา" },
     { label: "ใบวางบิลรอวางบิล", count: waitingBills.length, tab: "ใบวางบิล" },
     { label: "ใบเสร็จรอเก็บเงิน", count: toCollect.length, tab: "ใบเสร็จรับเงิน" },
-    { label: "ใบแจ้งหนี้เกินกำหนด", count: overdue.length, tab: "ใบแจ้งหนี้/ใบกำกับภาษี" },
+    {
+      label: "ใบแจ้งหนี้เกินกำหนด",
+      count: overdue.length,
+      tab: "ใบแจ้งหนี้/ใบกำกับภาษี",
+    },
   ];
   return (
     <div className="space-y-4">
@@ -50609,7 +52342,11 @@ function Overview({ open, onOpenSection }: { open: Open; onOpenSection?: (i: num
           <div className="flex flex-wrap gap-2">
             <NewButton kind="QT" open={open} />
             <NewButton kind="IV" open={open} label="สร้างใบแจ้งหนี้" />
-            <Button variant="secondary" icon={<ShoppingCart size={14} />} onClick={() => open({ kind: "form", docKind: "CA" })}>
+            <Button
+              variant="secondary"
+              icon={<ShoppingCart size={14} />}
+              onClick={() => open({ kind: "form", docKind: "CA" })}
+            >
               ขายเงินสด
             </Button>
           </div>
@@ -50619,20 +52356,50 @@ function Overview({ open, onOpenSection }: { open: Open; onOpenSection?: (i: num
         title="ตัวเลขสำคัญ"
         icon={<Banknote size={15} />}
         cells={[
-          { icon: <FileText size={15} />, label: "ยอดขายเดือนนี้", value: money(sales), sub: "ก่อนภาษี หักใบลดหนี้แล้ว" },
-          { icon: <HandCoins size={15} />, label: "เก็บเงินเดือนนี้", value: money(got), sub: "ใบเสร็จและขายเงินสด" },
-          { icon: <Wallet size={15} />, label: "ยอดค้างรับ", value: money(receivable), sub: \`\${invoices.filter((d) => outstanding(d.no) > 0).length} ใบแจ้งหนี้\` },
-          { icon: <AlarmClock size={15} />, label: "เกินกำหนด", value: money(overdue.reduce((n, d) => n + outstanding(d.no), 0)), sub: \`\${overdue.length} ใบ\`, tone: overdue.length ? "bad" : undefined },
+          {
+            icon: <FileText size={15} />,
+            label: "ยอดขายเดือนนี้",
+            value: money(sales),
+            sub: "ก่อนภาษี หักใบลดหนี้แล้ว",
+          },
+          {
+            icon: <HandCoins size={15} />,
+            label: "เก็บเงินเดือนนี้",
+            value: money(got),
+            sub: "ใบเสร็จและขายเงินสด",
+          },
+          {
+            icon: <Wallet size={15} />,
+            label: "ยอดค้างรับ",
+            value: money(receivable),
+            sub: \`\${invoices.filter((d) => outstanding(d.no) > 0).length} ใบแจ้งหนี้\`,
+          },
+          {
+            icon: <AlarmClock size={15} />,
+            label: "เกินกำหนด",
+            value: money(overdue.reduce((n, d) => n + outstanding(d.no), 0)),
+            sub: \`\${overdue.length} ใบ\`,
+            tone: overdue.length ? "bad" : undefined,
+          },
         ]}
       />
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="ยอดขายรายเดือน" subtitle="ก่อนภาษี 3 เดือนล่าสุด" className="lg:col-span-2">
+        <Card
+          title="ยอดขายรายเดือน"
+          subtitle="ก่อนภาษี 3 เดือนล่าสุด"
+          className="lg:col-span-2"
+        >
           <ColumnChart data={months} format={(n) => money(n)} />
         </Card>
         <Card title="งานที่ต้องทำ" subtitle="กดเพื่อเปิดเมนูนั้น">
-          <div className="space-y-2">
+          <div className="space-y-2 p-4">
             {todo.map((t) => (
-              <button key={t.label} type="button" onClick={() => go(t.tab)} className="flex w-full items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-left text-[13px] hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50">
+              <button
+                key={t.label}
+                type="button"
+                onClick={() => go(t.tab)}
+                className="flex w-full items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-left text-[13px] hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50"
+              >
                 <ClipboardList size={14} className="text-slate-400" />
                 <span className="flex-1">{t.label}</span>
                 <span className="font-semibold tabular-nums">{t.count}</span>
@@ -50644,47 +52411,100 @@ function Overview({ open, onOpenSection }: { open: Open; onOpenSection?: (i: num
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="ยอดขายตามสินค้า" subtitle="3 เดือนล่าสุด 5 อันดับแรก">
-          {top.length ? (
-            <Donut segments={top.map((t) => ({ label: t.key, value: Math.max(0, t.amount), swatch: swatchFor(t.key) }))} format={(n) => money(n)} center={<span className="text-[12px] text-slate-500">ก่อนภาษี</span>} />
-          ) : (
-            <Note tone="info">ยังไม่มียอดขาย</Note>
-          )}
+          <div className="p-4">
+            {top.length ? (
+              <Donut
+                segments={top.map((t) => ({
+                  label: t.key,
+                  value: Math.max(0, t.amount),
+                  swatch: swatchFor(t.key),
+                }))}
+                format={(n) => money(n)}
+                center={
+                  <span className="text-[12px] text-slate-500">ก่อนภาษี</span>
+                }
+              />
+            ) : (
+              <Note tone="info">ยังไม่มียอดขาย</Note>
+            )}
+          </div>
         </Card>
-        <Card title="ลูกหนี้ตามอายุหนี้" subtitle="ยอดค้างรับแยกตามวันที่เกินกำหนด" action={<Button variant="ghost" onClick={() => go("รายงานขาย")}>ดูรายงาน</Button>}>
-          <table className="w-full text-[13px]">
-            <thead className="text-[12px] text-slate-500">
-              <tr>
-                <th className="py-1 text-left font-medium">ลูกค้า</th>
-                <th className="py-1 text-right font-medium">ยังไม่ครบ</th>
-                <th className="py-1 text-right font-medium">เกินกำหนด</th>
-                <th className="py-1 text-right font-medium">รวม</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ages.map((a) => (
-                <tr key={a.contact} className="border-t border-slate-100 dark:border-slate-800">
-                  <td className="py-1.5">{contactOf(a.contact)?.name}</td>
-                  <td className="py-1.5 text-right tabular-nums">{money(a.current)}</td>
-                  <td className={"py-1.5 text-right tabular-nums " + (a.total - a.current > 0 ? "text-rose-600" : "")}>{money(a.total - a.current)}</td>
-                  <td className="py-1.5 text-right font-medium tabular-nums">{money(a.total)}</td>
+        <Card
+          title="ลูกหนี้ตามอายุหนี้"
+          subtitle="ยอดค้างรับแยกตามวันที่เกินกำหนด"
+          action={
+            <Button variant="ghost" onClick={() => go("รายงานขาย")}>
+              ดูรายงาน
+            </Button>
+          }
+        >
+          <div className="px-4 py-2">
+            <table className="w-full text-[13px]">
+              <thead className="text-[12px] text-slate-500">
+                <tr>
+                  <th className="py-1 text-left font-medium">ลูกค้า</th>
+                  <th className="py-1 text-right font-medium">ยังไม่ครบ</th>
+                  <th className="py-1 text-right font-medium">เกินกำหนด</th>
+                  <th className="py-1 text-right font-medium">รวม</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {ages.map((a) => (
+                  <tr
+                    key={a.contact}
+                    className="border-t border-slate-100 dark:border-slate-800"
+                  >
+                    <td className="py-1.5">{contactOf(a.contact)?.name}</td>
+                    <td className="py-1.5 text-right tabular-nums">
+                      {money(a.current)}
+                    </td>
+                    <td
+                      className={
+                        "py-1.5 text-right tabular-nums " +
+                        (a.total - a.current > 0 ? "text-rose-600" : "")
+                      }
+                    >
+                      {money(a.total - a.current)}
+                    </td>
+                    <td className="py-1.5 text-right font-medium tabular-nums">
+                      {money(a.total)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Card>
       </div>
       <Card title="เอกสารล่าสุด">
         <div className="divide-y divide-slate-100 dark:divide-slate-800">
-          {DOCS.filter((d) => ["QT", "BL", "IV", "RE", "CA", "CN", "DN"].includes(d.kind))
-            .sort((a, b) => (a.date === b.date ? b.no.localeCompare(a.no) : b.date.localeCompare(a.date)))
+          {DOCS.filter((d) =>
+            ["QT", "BL", "IV", "RE", "CA", "CN", "DN"].includes(d.kind),
+          )
+            .sort((a, b) =>
+              a.date === b.date
+                ? b.no.localeCompare(a.no)
+                : b.date.localeCompare(a.date),
+            )
             .slice(0, 8)
             .map((d) => (
-              <button key={d.no} type="button" onClick={() => open({ kind: "view", no: d.no })} className="flex w-full items-center gap-3 py-2 text-left text-[13px] hover:bg-slate-50 dark:hover:bg-slate-800/50">
+              <button
+                key={d.no}
+                type="button"
+                onClick={() => open({ kind: "view", no: d.no })}
+                className="flex w-full items-center gap-3 px-4 py-2 text-left text-[13px] hover:bg-slate-50 dark:hover:bg-slate-800/50"
+              >
                 <Receipt size={14} className="text-slate-400" />
-                <span className="w-24 tabular-nums text-slate-500">{thaiDate(d.date)}</span>
+                <span className="w-24 tabular-nums text-slate-500">
+                  {thaiDate(d.date)}
+                </span>
                 <span className="w-40 font-medium tabular-nums">{d.no}</span>
-                <span className="flex-1 truncate">{contactOf(d.contact)?.name}</span>
-                <span className="tabular-nums">{money(docTotals(d).total)}</span>
+                <span className="flex-1 truncate">
+                  {contactOf(d.contact)?.name}
+                </span>
+                <span className="tabular-nums">
+                  {money(docTotals(d).total)}
+                </span>
                 <StatusBadge d={d} />
               </button>
             ))}
@@ -50694,7 +52514,13 @@ function Overview({ open, onOpenSection }: { open: Open; onOpenSection?: (i: num
   );
 }
 
-export default function SlScreen({ section, onOpenSection }: { section?: string; onOpenSection?: (index: number) => void }) {
+export default function SlScreen({
+  section,
+  onOpenSection,
+}: {
+  section?: string;
+  onOpenSection?: (index: number) => void;
+}) {
   useData();
   const tab = section && TABS.includes(section) ? section : undefined;
   const desk = useDesk();
@@ -50707,19 +52533,65 @@ export default function SlScreen({ section, onOpenSection }: { section?: string;
   const doors = (
     <div hidden data-fitt-index>
       <button data-fitt-screen="ภาพรวมงานขาย" />
-      <button data-fitt-screen="สร้างใบเสนอราคา" data-fitt-modal onClick={() => open({ kind: "form", docKind: "QT" })} />
-      {firstQt && <button data-fitt-screen="ใบเสนอราคา (เอกสาร)" data-fitt-modal onClick={() => open({ kind: "view", no: firstQt.no })} />}
-      {firstQt && <button data-fitt-screen="พิมพ์ใบเสนอราคา" data-fitt-modal onClick={() => open({ kind: "print", no: firstQt.no })} />}
-      {firstIv && <button data-fitt-screen="ใบแจ้งหนี้/ใบกำกับภาษี (เอกสาร)" data-fitt-modal onClick={() => open({ kind: "view", no: firstIv.no })} />}
-      {firstIv && <button data-fitt-screen="รับชำระเงิน" data-fitt-modal onClick={() => open({ kind: "receipt", invoice: firstIv.no })} />}
-      <button data-fitt-screen="สร้างใบวางบิลรวม" data-fitt-modal onClick={() => open({ kind: "billing" })} />
+      <button
+        data-fitt-screen="สร้างใบเสนอราคา"
+        data-fitt-modal
+        onClick={() => open({ kind: "form", docKind: "QT" })}
+      />
+      {firstQt && (
+        <button
+          data-fitt-screen="ใบเสนอราคา (เอกสาร)"
+          data-fitt-modal
+          onClick={() => open({ kind: "view", no: firstQt.no })}
+        />
+      )}
+      {firstQt && (
+        <button
+          data-fitt-screen="พิมพ์ใบเสนอราคา"
+          data-fitt-modal
+          onClick={() => open({ kind: "print", no: firstQt.no })}
+        />
+      )}
+      {firstIv && (
+        <button
+          data-fitt-screen="ใบแจ้งหนี้/ใบกำกับภาษี (เอกสาร)"
+          data-fitt-modal
+          onClick={() => open({ kind: "view", no: firstIv.no })}
+        />
+      )}
+      {firstIv && (
+        <button
+          data-fitt-screen="รับชำระเงิน"
+          data-fitt-modal
+          onClick={() => open({ kind: "receipt", invoice: firstIv.no })}
+        />
+      )}
+      <button
+        data-fitt-screen="สร้างใบวางบิลรวม"
+        data-fitt-modal
+        onClick={() => open({ kind: "billing" })}
+      />
     </div>
   );
 
   const pickers = (
     <>
-      {pick === "receipt" && <ReceiptPick onClose={() => setPick(null)} onDone={(no) => { setPick(null); open({ kind: "view", no }); }} />}
-      {(pick === "CN" || pick === "DN") && <InvoicePick noteKind={pick} open={open} onClose={() => setPick(null)} />}
+      {pick === "receipt" && (
+        <ReceiptPick
+          onClose={() => setPick(null)}
+          onDone={(no) => {
+            setPick(null);
+            open({ kind: "view", no });
+          }}
+        />
+      )}
+      {(pick === "CN" || pick === "DN") && (
+        <InvoicePick
+          noteKind={pick}
+          open={open}
+          onClose={() => setPick(null)}
+        />
+      )}
     </>
   );
 
@@ -50736,7 +52608,11 @@ export default function SlScreen({ section, onOpenSection }: { section?: string;
   const create =
     kind === "BL" ? (
       <>
-        <Button variant="secondary" icon={<Plus size={14} />} onClick={() => open({ kind: "billing" })}>
+        <Button
+          variant="secondary"
+          icon={<Plus size={14} />}
+          onClick={() => open({ kind: "billing" })}
+        >
           สร้างใบวางบิลรวม
         </Button>
         <NewButton kind="BL" open={open} />

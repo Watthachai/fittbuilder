@@ -23,11 +23,14 @@ import type { Doc, DocInput, DocKind, LineInput, PayMethod, Payment } from "./da
 
 /* --------------------------------------------------------------- inputs */
 
+/** The shared field style, stretched to fill its cell or column. */
+const INPUT = FIELD + " w-full";
+
 export function Txt({ value, onChange, placeholder, error, type = "text" }: { value: string; onChange: (v: string) => void; placeholder?: string; error?: boolean; type?: string }) {
   return (
     <input
       type={type}
-      className={FIELD + (error ? " border-rose-400 dark:border-rose-500" : "")}
+      className={INPUT + (error ? " border-rose-400 dark:border-rose-500" : "")}
       value={value}
       placeholder={placeholder}
       onChange={(e) => onChange(e.target.value)}
@@ -41,7 +44,7 @@ export function Num({ value, onChange, error, step = "any", min }: { value: numb
       type="number"
       step={step}
       min={min}
-      className={FIELD + " text-right tabular-nums" + (error ? " border-rose-400 dark:border-rose-500" : "")}
+      className={INPUT + " text-right tabular-nums" + (error ? " border-rose-400 dark:border-rose-500" : "")}
       value={Number.isFinite(value) ? value : 0}
       onChange={(e) => onChange(Number(e.target.value))}
     />
@@ -50,7 +53,7 @@ export function Num({ value, onChange, error, step = "any", min }: { value: numb
 
 export function Pick({ value, onChange, options, error }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; error?: boolean }) {
   return (
-    <select className={FIELD + (error ? " border-rose-400 dark:border-rose-500" : "")} value={value} onChange={(e) => onChange(e.target.value)}>
+    <select className={INPUT + (error ? " border-rose-400 dark:border-rose-500" : "")} value={value} onChange={(e) => onChange(e.target.value)}>
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
@@ -61,7 +64,7 @@ export function Pick({ value, onChange, options, error }: { value: string; onCha
 }
 
 export function Area({ value, onChange, placeholder, rows = 3 }: { value: string; onChange: (v: string) => void; placeholder?: string; rows?: number }) {
-  return <textarea className={FIELD} rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+  return <textarea className={INPUT} rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
 }
 
 export const has = (e: Record<string, string>) => Object.keys(e).length > 0;
@@ -324,7 +327,7 @@ export function DocList({ kind, open, extra }: { kind: DocKind; open: Open; extr
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <Segmented options={["ทั้งหมด", ...STATUS_OPTIONS[kind]]} value={state} onChange={setState} counts={{ ทั้งหมด: all.length, ...counts }} />
-        <input className={FIELD + " ml-auto max-w-64"} placeholder="ค้นหาเลขที่ ชื่อ โปรเจ็ค" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className={INPUT + " ml-auto max-w-64"} placeholder="ค้นหาเลขที่ ชื่อ โปรเจ็ค" value={q} onChange={(e) => setQ(e.target.value)} />
         <Button variant="secondary" icon={<Download size={14} />} onClick={exportCsv}>
           ส่งออก Excel
         </Button>
@@ -402,7 +405,7 @@ function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: L
                   <td className="px-2 py-1.5 text-center tabular-nums text-slate-400">{i + 1}</td>
                   {!expense && (
                     <td className="px-2 py-1.5">
-                      <select className={FIELD + " py-1.5"} value={l.product} onChange={(e) => pickProduct(i, e.target.value)}>
+                      <select className={INPUT + " py-1.5"} value={l.product} onChange={(e) => pickProduct(i, e.target.value)}>
                         <option value="">— พิมพ์เอง —</option>
                         {PRODUCTS.filter((x) => x.active !== false).map((x) => (
                           <option key={x.code} value={x.code}>
@@ -413,11 +416,11 @@ function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: L
                     </td>
                   )}
                   <td className="px-2 py-1.5">
-                    <input className={FIELD + " py-1.5"} value={l.name} placeholder="รายละเอียด" onChange={(e) => set(i, { name: e.target.value })} />
+                    <input className={INPUT + " py-1.5"} value={l.name} placeholder="รายละเอียด" onChange={(e) => set(i, { name: e.target.value })} />
                   </td>
                   {expense && (
                     <td className="px-2 py-1.5">
-                      <select className={FIELD + " py-1.5"} value={l.category ?? ""} onChange={(e) => set(i, { category: e.target.value })}>
+                      <select className={INPUT + " py-1.5"} value={l.category ?? ""} onChange={(e) => set(i, { category: e.target.value })}>
                         <option value="">— เลือกหมวดหมู่ —</option>
                         {(["ค่าใช้จ่าย", "ต้นทุน", "สินทรัพย์"] as const).map((g) => (
                           <optgroup key={g} label={g}>
@@ -432,11 +435,11 @@ function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: L
                     </td>
                   )}
                   <td className="px-2 py-1.5">
-                    <input type="number" step="any" className={FIELD + " py-1.5 text-right tabular-nums"} value={l.qty} onChange={(e) => set(i, { qty: Number(e.target.value) })} />
+                    <input type="number" step="any" className={INPUT + " py-1.5 text-right tabular-nums"} value={l.qty} onChange={(e) => set(i, { qty: Number(e.target.value) })} />
                   </td>
                   <td className="px-2 py-1.5">
                     {units.length > 1 ? (
-                      <select className={FIELD + " py-1.5"} value={l.unit} onChange={(e) => set(i, { unit: e.target.value, price: p ? (purchase ? p.buyPrice : p.salePrice) * unitFactor(p.code, e.target.value) : l.price })}>
+                      <select className={INPUT + " py-1.5"} value={l.unit} onChange={(e) => set(i, { unit: e.target.value, price: p ? (purchase ? p.buyPrice : p.salePrice) * unitFactor(p.code, e.target.value) : l.price })}>
                         {units.map((u) => (
                           <option key={u} value={u}>
                             {u}
@@ -444,11 +447,11 @@ function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: L
                         ))}
                       </select>
                     ) : (
-                      <input className={FIELD + " py-1.5"} value={l.unit} onChange={(e) => set(i, { unit: e.target.value })} />
+                      <input className={INPUT + " py-1.5"} value={l.unit} onChange={(e) => set(i, { unit: e.target.value })} />
                     )}
                   </td>
                   <td className="px-2 py-1.5">
-                    <input type="number" step="any" className={FIELD + " py-1.5 text-right tabular-nums"} value={l.price} onChange={(e) => set(i, { price: Number(e.target.value) })} />
+                    <input type="number" step="any" className={INPUT + " py-1.5 text-right tabular-nums"} value={l.price} onChange={(e) => set(i, { price: Number(e.target.value) })} />
                   </td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{money(l.qty * l.price)}</td>
                   <td className="px-1 py-1.5 text-center">
@@ -545,7 +548,7 @@ export function DocFormModal({ docKind, no, initial, onClose, onSaved }: { docKi
   };
 
   return (
-    <FormModal open size="lg" title={was ? `แก้ไข${KIND_LABEL[docKind]} ${was.no}` : `สร้าง${KIND_LABEL[docKind]}`} subtitle={was ? undefined : "เลขที่เอกสารออกให้เมื่อบันทึก"} onClose={onClose}>
+    <FormModal open size="xl" title={was ? `แก้ไข${KIND_LABEL[docKind]} ${was.no}` : `สร้าง${KIND_LABEL[docKind]}`} subtitle={was ? undefined : "เลขที่เอกสารออกให้เมื่อบันทึก"} onClose={onClose}>
       <div className="space-y-4">
         <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
           <div className="space-y-3">
@@ -612,7 +615,7 @@ export function DocFormModal({ docKind, no, initial, onClose, onSaved }: { docKi
               <Field label="ส่วนลดทั้งเอกสาร" error={errors.discount}>
                 <div className="flex gap-2">
                   <Num value={f.discount.value} onChange={(v) => set({ discount: { ...f.discount, value: v } })} min={0} />
-                  <select className={FIELD + " w-20"} value={f.discount.type} onChange={(e) => set({ discount: { ...f.discount, type: e.target.value as "%" | "บาท" } })}>
+                  <select className={INPUT + " w-20"} value={f.discount.type} onChange={(e) => set({ discount: { ...f.discount, type: e.target.value as "%" | "บาท" } })}>
                     <option value="%">%</option>
                     <option value="บาท">บาท</option>
                   </select>

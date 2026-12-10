@@ -418,7 +418,8 @@ export function FormModal({
   subtitle?: ReactNode;
   onClose: () => void;
   children: ReactNode;
-  size?: "sm" | "md" | "lg";
+  /** xl fits a document with a full line table (date, item, qty, unit, price, total) without scrolling. */
+  size?: "sm" | "md" | "lg" | "xl";
 }) {
   const isTop = useLayer(open);
   useEffect(() => {
@@ -430,7 +431,7 @@ export function FormModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose, isTop]);
 
-  const width = size === "lg" ? "max-w-3xl" : size === "sm" ? "max-w-md" : "max-w-xl";
+  const width = size === "xl" ? "max-w-5xl" : size === "lg" ? "max-w-3xl" : size === "sm" ? "max-w-md" : "max-w-xl";
 
   return (
     <Overlay>

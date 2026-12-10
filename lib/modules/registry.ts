@@ -21,6 +21,9 @@ import { TPM } from "./automotive/tpm";
 import { SL } from "./trade/sl";
 import { PU } from "./trade/pu";
 import { IV } from "./trade/iv";
+import { PE } from "./payroll/pe";
+import { PR } from "./payroll/pr";
+import { LV } from "./payroll/lv";
 
 /**
  * Every module, in catalogue order. Mirrors `lib/skills/registry.ts` — modules are
@@ -33,7 +36,7 @@ import { IV } from "./trade/iv";
  */
 // Catalogue order follows how an HR team grows into the system: records first,
 // then the structure around them, then what people do with their time, then pay.
-export const MODULES: Module[] = [PA, OM, TM, PY, MM, PP, SD, WM, FI, CO, EX, EXA, IMS, QM, EM, CT, IATF, TPM, SL, PU, IV];
+export const MODULES: Module[] = [PA, OM, TM, PY, MM, PP, SD, WM, FI, CO, EX, EXA, IMS, QM, EM, CT, IATF, TPM, SL, PU, IV, PE, PR, LV];
 
 /** Buyer-facing name for each family, in catalogue order. */
 export const FAMILIES: { id: Module["family"]; name: string; blurb: string }[] = [
@@ -44,6 +47,7 @@ export const FAMILIES: { id: Module["family"]; name: string; blurb: string }[] =
   { id: "quality", name: SYSTEM_NAMES.quality, blurb: "ISO 9001 และ ISO 14001 บนระบบบริหารบูรณาการชุดเดียว ตรวจของและสิ่งแวดล้อมจากงานจริงของฝั่งจัดซื้อ ผลิต และขาย" },
   { id: "automotive", name: SYSTEM_NAMES.automotive, blurb: "Core Tools ข้อกำหนดเพิ่มเติมของ IATF 16949 และการบำรุงรักษาเครื่องจักร ผูกกับการผลิตจริง ต่อยอดจากระบบมาตรฐาน ISO จึงต้องมีระบบนั้นและฝั่งจัดซื้อ ผลิต ขาย" },
   { id: "trade", name: SYSTEM_NAMES.trade, blurb: "ออกใบเสนอราคา ใบแจ้งหนี้ ใบเสร็จ สั่งซื้อ รับสินค้า และบันทึกค่าใช้จ่ายจากสมุดเอกสารเล่มเดียว สต๊อกตัดตามเอกสารจริง ยอดค้างรับค้างจ่ายรู้ทุกวัน" },
+  { id: "payroll", name: SYSTEM_NAMES.payroll, blurb: "ทะเบียนพนักงานของระบบเงินเดือนเอง รอบเงินเดือนรายเดือนและรายวันคิดประกันสังคมและภาษีจริง ได้สลิป ไฟล์โอนเงิน ภ.ง.ด.1 สปส.1-10 และ 50 ทวิ พร้อมใบลาและวันหยุด" },
 ];
 
 export function getModule(id: string | null | undefined): Module | undefined {

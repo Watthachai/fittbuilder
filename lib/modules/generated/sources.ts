@@ -21428,6 +21428,758 @@ export function downloadCsv(filename: string, header: string[], rows: (string | 
 }
 `,
 
+  "lv/data.ts": `import { commit } from "../kit";
+import { TODAY, addDays, employeeOf, fullName } from "../pe/data";
+
+/**
+ * การลาและวันหยุด — ประเภทการลาพร้อมสิทธิ์ต่อปี ใบลา (รออนุมัติ อนุมัติ ไม่อนุมัติ ยกเลิก)
+ * วันลาคงเหลือ และปฏิทินวันหยุดของบริษัท
+ *
+ * วันลานับเฉพาะวันทำงาน (จันทร์–ศุกร์ ไม่รวมวันหยุดบริษัท) และขอลาเกินสิทธิ์ที่เหลือไม่ได้
+ * โดยนับใบลาที่ยังรออนุมัติด้วย
+ */
+
+export { TODAY };
+
+export type LeaveType = {
+  code: string;
+  name: string;
+  /** สิทธิ์ต่อปี (0 = ไม่จำกัด) */
+  daysPerYear: number;
+  paid: boolean;
+  /** ต้องทำงานครบกี่เดือนจึงใช้ได้ */
+  minServiceMonths: number;
+  halfDay: boolean;
+  active: boolean;
+  note: string;
+};
+
+export const LEAVE_TYPES: LeaveType[] = [
+  { code: "L01", name: "ลาป่วย", daysPerYear: 30, paid: true, minServiceMonths: 0, halfDay: true, active: true, note: "ลาป่วยตั้งแต่ 3 วันทำงานขึ้นไปแนบใบรับรองแพทย์" },
+  { code: "L02", name: "ลากิจธุระอันจำเป็น", daysPerYear: 3, paid: true, minServiceMonths: 0, halfDay: true, active: true, note: "" },
+  { code: "L03", name: "ลาพักร้อน", daysPerYear: 6, paid: true, minServiceMonths: 12, halfDay: true, active: true, note: "ใช้ได้เมื่อทำงานครบ 1 ปี" },
+  { code: "L04", name: "ลาคลอดบุตร", daysPerYear: 98, paid: true, minServiceMonths: 0, halfDay: false, active: true, note: "นายจ้างจ่ายค่าจ้าง 45 วัน ส่วนที่เหลือเบิกประกันสังคม" },
+  { code: "L05", name: "ลาบวช", daysPerYear: 15, paid: false, minServiceMonths: 12, halfDay: false, active: true, note: "" },
+  { code: "L06", name: "ลาเพื่อรับราชการทหาร", daysPerYear: 60, paid: true, minServiceMonths: 0, halfDay: false, active: true, note: "" },
+  { code: "L07", name: "ลาเพื่อทำหมัน", daysPerYear: 0, paid: true, minServiceMonths: 0, halfDay: false, active: true, note: "ตามที่แพทย์กำหนดและออกใบรับรอง" },
+  { code: "L08", name: "ลาไม่รับค่าจ้าง", daysPerYear: 0, paid: false, minServiceMonths: 0, halfDay: true, active: true, note: "หักค่าจ้างตามวันที่ลา" },
+];
+
+export const typeOf = (code: string) => LEAVE_TYPES.find((t) => t.code === code);
+
+export function saveLeaveType(t: Omit<LeaveType, "code"> & { code?: string }): LeaveType {
+  if (!t.name.trim()) throw new Error("ใส่ชื่อประเภทการลา");
+  if (t.daysPerYear < 0) throw new Error("สิทธิ์ต่อปีต้องไม่ติดลบ");
+  if (t.minServiceMonths < 0) throw new Error("อายุงานขั้นต่ำต้องไม่ติดลบ");
+  if (LEAVE_TYPES.some((x) => x.code !== t.code && x.name === t.name.trim())) throw new Error(\`ประเภท \${t.name.trim()} มีอยู่แล้ว\`);
+  return commit(() => {
+    const was = t.code ? typeOf(t.code) : undefined;
+    if (was) return Object.assign(was, { ...t, code: was.code, name: t.name.trim() });
+    const row: LeaveType = { ...t, code: \`L\${String(LEAVE_TYPES.length + 1).padStart(2, "0")}\`, name: t.name.trim() };
+    LEAVE_TYPES.push(row);
+    return row;
+  });
+}
+
+/* ------------------------------------------------------------- holidays */
+
+export type Holiday = { date: string; name: string };
+
+export const HOLIDAYS: Holiday[] = [
+  { date: "2026-01-01", name: "วันขึ้นปีใหม่" },
+  { date: "2026-03-03", name: "วันมาฆบูชา" },
+  { date: "2026-04-06", name: "วันจักรี" },
+  { date: "2026-04-13", name: "วันสงกรานต์" },
+  { date: "2026-04-14", name: "วันสงกรานต์" },
+  { date: "2026-04-15", name: "วันสงกรานต์" },
+  { date: "2026-05-01", name: "วันแรงงานแห่งชาติ" },
+  { date: "2026-05-04", name: "วันฉัตรมงคล" },
+  { date: "2026-06-01", name: "ชดเชยวันวิสาขบูชา" },
+  { date: "2026-06-03", name: "วันเฉลิมพระชนมพรรษาสมเด็จพระราชินี" },
+  { date: "2026-07-28", name: "วันเฉลิมพระชนมพรรษาพระบาทสมเด็จพระเจ้าอยู่หัว" },
+  { date: "2026-07-29", name: "วันอาสาฬหบูชา" },
+  { date: "2026-08-12", name: "วันแม่แห่งชาติ" },
+  { date: "2026-10-13", name: "วันนวมินทรมหาราช" },
+  { date: "2026-10-23", name: "วันปิยมหาราช" },
+  { date: "2026-12-07", name: "ชดเชยวันพ่อแห่งชาติ" },
+  { date: "2026-12-10", name: "วันรัฐธรรมนูญ" },
+  { date: "2026-12-31", name: "วันสิ้นปี" },
+  { date: "2027-01-01", name: "วันขึ้นปีใหม่" },
+];
+
+export const holidayOn = (date: string) => HOLIDAYS.find((h) => h.date === date);
+
+export function addHoliday(h: Holiday): Holiday {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(h.date)) throw new Error("เลือกวันที่");
+  if (!h.name.trim()) throw new Error("ใส่ชื่อวันหยุด");
+  if (holidayOn(h.date)) throw new Error(\`วันที่นี้เป็น\${holidayOn(h.date)!.name}อยู่แล้ว\`);
+  return commit(() => {
+    const row = { date: h.date, name: h.name.trim() };
+    HOLIDAYS.push(row);
+    HOLIDAYS.sort((a, b) => a.date.localeCompare(b.date));
+    return row;
+  });
+}
+
+export function removeHoliday(date: string): void {
+  const i = HOLIDAYS.findIndex((h) => h.date === date);
+  if (i < 0) throw new Error("ไม่พบวันหยุดนี้");
+  commit(() => {
+    HOLIDAYS.splice(i, 1);
+  });
+}
+
+const weekday = (date: string) => new Date(\`\${date}T00:00:00Z\`).getUTCDay();
+export const isWorkday = (date: string) => weekday(date) !== 0 && weekday(date) !== 6 && !holidayOn(date);
+
+/** วันทำงานในช่วง (จันทร์–ศุกร์ ไม่รวมวันหยุดบริษัท) */
+export function workingDays(from: string, to: string): number {
+  let n = 0;
+  for (let d = from; d <= to; d = addDays(d, 1)) if (isWorkday(d)) n++;
+  return n;
+}
+
+/* -------------------------------------------------------------- requests */
+
+export type LeaveStatus = "รออนุมัติ" | "อนุมัติ" | "ไม่อนุมัติ" | "ยกเลิก";
+export type LeaveRequest = {
+  no: string;
+  employee: string;
+  type: string;
+  from: string;
+  to: string;
+  half: boolean;
+  days: number;
+  reason: string;
+  status: LeaveStatus;
+  createdAt: string;
+  decidedAt?: string;
+  decisionNote?: string;
+};
+
+export const REQUESTS: LeaveRequest[] = [];
+export const requestOf = (no: string) => REQUESTS.find((r) => r.no === no);
+
+const counts = (r: LeaveRequest) => r.status === "รออนุมัติ" || r.status === "อนุมัติ";
+const monthsBetween = (from: string, to: string) => {
+  const [y1, m1, d1] = from.split("-").map(Number);
+  const [y2, m2, d2] = to.split("-").map(Number);
+  return (y2 - y1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0);
+};
+
+export type Balance = { entitled: number | null; used: number; pending: number; left: number | null };
+
+/** สิทธิ์ ใช้ไป รออนุมัติ และคงเหลือของปีที่วันนั้นอยู่ (null = ไม่จำกัด) */
+export function balanceOf(employee: string, type: string, on: string = TODAY): Balance {
+  const t = typeOf(type);
+  const e = employeeOf(employee);
+  if (!t || !e) throw new Error("ไม่พบพนักงานหรือประเภทการลา");
+  const year = on.slice(0, 4);
+  const mine = REQUESTS.filter((r) => r.employee === employee && r.type === type && r.from.startsWith(year));
+  const used = mine.filter((r) => r.status === "อนุมัติ").reduce((n, r) => n + r.days, 0);
+  const pending = mine.filter((r) => r.status === "รออนุมัติ").reduce((n, r) => n + r.days, 0);
+  if (!t.daysPerYear) return { entitled: null, used, pending, left: null };
+  const entitled = monthsBetween(e.startDate, on) >= t.minServiceMonths ? t.daysPerYear : 0;
+  return { entitled, used, pending, left: Math.max(0, entitled - used - pending) };
+}
+
+export function requestLeave(input: { employee: string; type: string; from: string; to: string; half: boolean; reason: string }): LeaveRequest {
+  const e = employeeOf(input.employee);
+  if (!e || e.status === "ลาออก") throw new Error("เลือกพนักงานที่ยังทำงานอยู่");
+  const t = typeOf(input.type);
+  if (!t || !t.active) throw new Error("เลือกประเภทการลา");
+  if (!input.from || !input.to || input.from > input.to) throw new Error("วันที่เริ่มต้องไม่หลังวันที่สิ้นสุด");
+  if (input.from < e.startDate) throw new Error("ลาก่อนวันเริ่มงานไม่ได้");
+  if (input.half && (input.from !== input.to || !t.halfDay)) throw new Error(t.halfDay ? "ลาครึ่งวันได้เฉพาะวันเดียว" : \`\${t.name}ลาครึ่งวันไม่ได้\`);
+  if (t.minServiceMonths && monthsBetween(e.startDate, input.from) < t.minServiceMonths) throw new Error(\`ทำงานยังไม่ครบ \${t.minServiceMonths} เดือน ใช้\${t.name}ไม่ได้\`);
+  const clash = REQUESTS.find((r) => r.employee === e.code && counts(r) && r.from <= input.to && input.from <= r.to);
+  if (clash) throw new Error(\`ซ้อนกับใบลา \${clash.no} (\${typeOf(clash.type)?.name})\`);
+  const days = input.half ? 0.5 : workingDays(input.from, input.to);
+  if (!days) throw new Error("ช่วงที่เลือกไม่มีวันทำงาน");
+  const b = balanceOf(e.code, t.code, input.from);
+  if (b.left !== null && days > b.left) throw new Error(\`เกินวันลาคงเหลือ: \${t.name}เหลือ \${b.left} วัน (ขอ \${days} วัน)\`);
+  return commit(() => {
+    const r: LeaveRequest = {
+      no: \`LV-\${String(REQUESTS.length + 1).padStart(4, "0")}\`,
+      employee: e.code,
+      type: t.code,
+      from: input.from,
+      to: input.to,
+      half: input.half,
+      days,
+      reason: input.reason.trim(),
+      status: "รออนุมัติ",
+      createdAt: TODAY,
+    };
+    REQUESTS.push(r);
+    return r;
+  });
+}
+
+const decide = (no: string, status: LeaveStatus, note: string, allowed: LeaveStatus[]) => {
+  const r = requestOf(no);
+  if (!r) throw new Error(\`ไม่พบใบลา \${no}\`);
+  if (!allowed.includes(r.status)) throw new Error(\`ใบลา \${no} \${r.status}แล้ว\`);
+  return commit(() => {
+    r.status = status;
+    r.decidedAt = TODAY;
+    r.decisionNote = note.trim();
+    return r;
+  });
+};
+
+export const approveLeave = (no: string) => decide(no, "อนุมัติ", "", ["รออนุมัติ"]);
+
+export function rejectLeave(no: string, note: string): LeaveRequest {
+  if (!note.trim()) throw new Error("ใส่เหตุผลที่ไม่อนุมัติ");
+  return decide(no, "ไม่อนุมัติ", note, ["รออนุมัติ"]);
+}
+
+export function cancelLeave(no: string, note: string): LeaveRequest {
+  if (!note.trim()) throw new Error("ใส่เหตุผลที่ยกเลิก");
+  return decide(no, "ยกเลิก", note, ["รออนุมัติ", "อนุมัติ"]);
+}
+
+/** ใบลาของพนักงานคนหนึ่งหรือทั้งหมด เรียงใหม่ก่อน */
+export const requestsOf = (employee?: string) => REQUESTS.filter((r) => !employee || r.employee === employee).sort((a, b) => b.from.localeCompare(a.from));
+
+export const requestText = (r: LeaveRequest) => \`\${fullName(employeeOf(r.employee)!)} · \${typeOf(r.type)?.name} \${r.days} วัน\`;
+
+/* ------------------------------------------------------- sample records */
+
+function seed() {
+  const take = (employee: string, type: string, from: string, to: string, status: LeaveStatus, reason: string, half = false) => {
+    const r = requestLeave({ employee, type, from, to, half, reason });
+    if (status === "อนุมัติ") approveLeave(r.no);
+    if (status === "ไม่อนุมัติ") rejectLeave(r.no, "ช่วงนี้งานเร่ง ขอเลื่อนเป็นสัปดาห์ถัดไป");
+  };
+  take("EMP-0007", "L03", "2026-07-20", "2026-07-24", "อนุมัติ", "เที่ยวกับครอบครัว");
+  take("EMP-0004", "L01", "2026-08-17", "2026-08-17", "อนุมัติ", "ไข้หวัด");
+  take("EMP-0005", "L02", "2026-09-08", "2026-09-08", "อนุมัติ", "ติดต่อราชการ");
+  take("EMP-0011", "L01", "2026-09-03", "2026-09-03", "อนุมัติ", "ไปหาหมอฟัน", true);
+  take("EMP-0009", "L01", "2026-09-14", "2026-09-14", "อนุมัติ", "ปวดหลัง");
+  take("EMP-0013", "L08", "2026-09-11", "2026-09-11", "อนุมัติ", "กลับบ้านต่างจังหวัด");
+  take("EMP-0008", "L03", "2026-09-07", "2026-09-07", "ไม่อนุมัติ", "พาลูกไปสอบ");
+  take("EMP-0003", "L03", "2026-09-28", "2026-09-30", "รออนุมัติ", "พักผ่อน");
+  take("EMP-0002", "L03", "2026-10-26", "2026-10-30", "รออนุมัติ", "เดินทางต่างประเทศ");
+  take("EMP-0010", "L02", "2026-09-24", "2026-09-24", "รออนุมัติ", "ทำใบขับขี่");
+}
+
+seed();
+`,
+
+  "lv/requests.tsx": `import { useState } from "react";
+import { Download, Plus } from "lucide-react";
+import { Badge, Button, FIELD, Note, Segmented } from "../ui";
+import { ConfirmDialog, DataTable, Field, FormModal, downloadCsv, notify, useData } from "../kit";
+import type { Column } from "../kit";
+import { DEPARTMENTS, EMPLOYEES, departmentOf, employeeOf, fullName, thaiDate } from "../pe/data";
+import { ActionMenu, Check, Pick, Txt } from "../pe/inputs";
+import { LEAVE_TYPES, REQUESTS, TODAY, approveLeave, balanceOf, cancelLeave, rejectLeave, requestLeave, typeOf, workingDays } from "./data";
+import type { LeaveRequest, LeaveStatus } from "./data";
+
+/**
+ * รายละเอียดการลา (ใบลา อนุมัติ ไม่อนุมัติ ยกเลิก) และวันลาคงเหลือรายคน
+ */
+
+export const leaveTone = (s: LeaveStatus) => (s === "อนุมัติ" ? "ok" : s === "รออนุมัติ" ? "warn" : s === "ไม่อนุมัติ" ? "bad" : "idle");
+
+export function RequestForm({ onClose, employee: start }: { onClose: () => void; employee?: string }) {
+  const staff = EMPLOYEES.filter((e) => e.status === "ทำงานอยู่");
+  const [employee, setEmployee] = useState(start ?? staff[0]?.code ?? "");
+  const [type, setType] = useState(LEAVE_TYPES[0].code);
+  const [from, setFrom] = useState(TODAY);
+  const [to, setTo] = useState(TODAY);
+  const [half, setHalf] = useState(false);
+  const [reason, setReason] = useState("");
+  const [problem, setProblem] = useState("");
+  const t = typeOf(type)!;
+  const b = employee ? balanceOf(employee, type, from) : null;
+  const days = half ? 0.5 : from <= to ? workingDays(from, to) : 0;
+  return (
+    <FormModal open title="บันทึกใบลา" subtitle="นับเฉพาะวันทำงาน จันทร์–ศุกร์ ไม่รวมวันหยุดบริษัท" onClose={onClose}>
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="พนักงาน">
+            <Pick value={employee} onChange={setEmployee} options={staff.map((e) => ({ value: e.code, label: \`\${e.code} · \${fullName(e)}\` }))} />
+          </Field>
+          <Field label="ประเภทการลา">
+            <Pick
+              value={type}
+              onChange={(v) => {
+                setType(v);
+                if (!typeOf(v)?.halfDay) setHalf(false);
+              }}
+              options={LEAVE_TYPES.filter((x) => x.active).map((x) => ({ value: x.code, label: \`\${x.name}\${x.paid ? "" : " (ไม่รับค่าจ้าง)"}\` }))}
+            />
+          </Field>
+          <Field label="ตั้งแต่">
+            <Txt
+              type="date"
+              value={from}
+              onChange={(v) => {
+                setFrom(v);
+                if (v > to || half) setTo(v);
+              }}
+            />
+          </Field>
+          <Field label="ถึง">
+            <Txt type="date" value={half ? from : to} onChange={setTo} />
+          </Field>
+        </div>
+        {t.halfDay && <Check checked={half} onChange={(v) => (setHalf(v), v && setTo(from))} label="ลาครึ่งวัน" />}
+        <Field label="เหตุผล">
+          <Txt value={reason} onChange={setReason} placeholder="ไม่บังคับ" />
+        </Field>
+        <Note tone="info">
+          ลา {days} วันทำงาน · {t.name}
+          {b && (b.left === null ? " ไม่จำกัดวัน" : \` สิทธิ์ \${b.entitled} วัน ใช้ไป \${b.used} รออนุมัติ \${b.pending} คงเหลือ \${b.left} วัน\`)}
+          {t.note && \` · \${t.note}\`}
+        </Note>
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            onClick={() => {
+              try {
+                const r = requestLeave({ employee, type, from, to: half ? from : to, half, reason });
+                notify(\`บันทึกใบลา \${r.no} แล้ว รออนุมัติ\`);
+                onClose();
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+              }
+            }}
+          >
+            บันทึกใบลา
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+const STATES = ["ทั้งหมด", "รออนุมัติ", "อนุมัติ", "ไม่อนุมัติ", "ยกเลิก"];
+
+export function RequestsSection() {
+  useData();
+  const [tab, setTab] = useState("ทั้งหมด");
+  const [type, setType] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [deciding, setDeciding] = useState<{ no: string; mode: "reject" | "cancel" } | null>(null);
+  const [note, setNote] = useState("");
+  const rows = REQUESTS.filter((r) => (tab === "ทั้งหมด" || r.status === tab) && (!type || r.type === type)).sort((a, b) => b.from.localeCompare(a.from));
+  const run = (f: () => void, said: string) => {
+    try {
+      f();
+      notify(said);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "ทำรายการไม่สำเร็จ", "warn");
+    }
+  };
+  const columns: Column<LeaveRequest>[] = [
+    { key: "no", header: "เลขที่", cell: (r) => <span className="tabular-nums text-slate-500">{r.no}</span> },
+    { key: "who", header: "พนักงาน", cell: (r) => <div><p className="font-medium">{fullName(employeeOf(r.employee)!)}</p><p className="text-[12px] text-slate-500">{departmentOf(employeeOf(r.employee)!.department)?.name}</p></div> },
+    { key: "type", header: "ประเภท", cell: (r) => typeOf(r.type)?.name },
+    { key: "when", header: "วันที่ลา", cell: (r) => (r.from === r.to ? thaiDate(r.from) : \`\${thaiDate(r.from)} – \${thaiDate(r.to)}\`) + (r.half ? " (ครึ่งวัน)" : ""), sort: (a, b) => a.from.localeCompare(b.from) },
+    { key: "days", header: "วัน", align: "right", cell: (r) => <span className="tabular-nums">{r.days}</span> },
+    { key: "reason", header: "เหตุผล", cell: (r) => <span className="text-slate-500">{r.reason || "—"}{r.decisionNote ? \` · \${r.decisionNote}\` : ""}</span> },
+    { key: "status", header: "สถานะ", cell: (r) => <Badge tone={leaveTone(r.status)} dot>{r.status}</Badge> },
+  ];
+  const pending = REQUESTS.filter((r) => r.status === "รออนุมัติ");
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented options={STATES} value={tab} onChange={setTab} counts={Object.fromEntries(STATES.map((s) => [s, REQUESTS.filter((r) => s === "ทั้งหมด" || r.status === s).length]))} />
+        <select className={FIELD + " ml-auto w-52"} value={type} onChange={(e) => setType(e.target.value)}>
+          <option value="">ทุกประเภท</option>
+          {LEAVE_TYPES.map((t) => (
+            <option key={t.code} value={t.code}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+        <Button
+          variant="secondary"
+          icon={<Download size={14} />}
+          onClick={() =>
+            downloadCsv(
+              \`รายละเอียดการลา-\${TODAY}.csv\`,
+              ["เลขที่", "รหัส", "ชื่อ", "แผนก", "ประเภท", "ตั้งแต่", "ถึง", "วัน", "เหตุผล", "สถานะ"],
+              rows.map((r) => [r.no, r.employee, fullName(employeeOf(r.employee)!), departmentOf(employeeOf(r.employee)!.department)?.name ?? "", typeOf(r.type)?.name ?? "", r.from, r.to, r.days, r.reason, r.status]),
+            )
+          }
+        >
+          ส่งออก Excel
+        </Button>
+        <Button icon={<Plus size={14} />} onClick={() => setCreating(true)}>
+          บันทึกใบลา
+        </Button>
+      </div>
+      {pending.length > 0 && tab !== "รออนุมัติ" && <Note tone="warn">มีใบลารออนุมัติ {pending.length} ใบ</Note>}
+      <DataTable
+        rows={rows}
+        columns={columns}
+        getId={(r) => r.no}
+        trailing={(r) => (
+          <ActionMenu
+            steps={[
+              ...(r.status === "รออนุมัติ"
+                ? [
+                    { label: "อนุมัติ", run: () => run(() => approveLeave(r.no), \`อนุมัติใบลา \${r.no} แล้ว\`) },
+                    { label: "ไม่อนุมัติ", run: () => (setNote(""), setDeciding({ no: r.no, mode: "reject" })), danger: true },
+                  ]
+                : []),
+              ...(r.status === "รออนุมัติ" || r.status === "อนุมัติ" ? [{ label: "ยกเลิกใบลา", run: () => (setNote(""), setDeciding({ no: r.no, mode: "cancel" })), danger: true }] : []),
+            ]}
+          />
+        )}
+        empty="ไม่มีใบลาในเงื่อนไขนี้"
+      />
+      {creating && <RequestForm onClose={() => setCreating(false)} />}
+      {deciding && (
+        <ConfirmDialog
+          open
+          title={deciding.mode === "reject" ? \`ไม่อนุมัติ \${deciding.no}\` : \`ยกเลิก \${deciding.no}\`}
+          body={deciding.mode === "reject" ? "แจ้งเหตุผลให้พนักงานทราบ วันลาที่ขอกลับเป็นวันคงเหลือ" : "วันลาที่ยกเลิกกลับเป็นวันคงเหลือ"}
+          fields={<Txt value={note} onChange={setNote} placeholder="เหตุผล" />}
+          confirmLabel={deciding.mode === "reject" ? "ไม่อนุมัติ" : "ยกเลิกใบลา"}
+          disabled={!note.trim()}
+          onConfirm={() => {
+            const { no, mode } = deciding;
+            run(() => (mode === "reject" ? rejectLeave(no, note) : cancelLeave(no, note)), mode === "reject" ? \`ไม่อนุมัติใบลา \${no} แล้ว\` : \`ยกเลิกใบลา \${no} แล้ว\`);
+            setDeciding(null);
+          }}
+          onCancel={() => setDeciding(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+export function BalancesSection() {
+  useData();
+  const [dept, setDept] = useState("");
+  const [asking, setAsking] = useState<string | null>(null);
+  const types = LEAVE_TYPES.filter((t) => t.active && t.daysPerYear > 0);
+  const staff = EMPLOYEES.filter((e) => e.status === "ทำงานอยู่" && (!dept || e.department === dept));
+  type Row = { code: string };
+  const columns: Column<Row>[] = [
+    { key: "who", header: "พนักงาน", cell: (r) => <div><p className="font-medium">{fullName(employeeOf(r.code)!)}</p><p className="text-[12px] text-slate-500">{r.code}</p></div> },
+    ...types.map((t) => ({
+      key: t.code,
+      header: t.name,
+      align: "right" as const,
+      cell: (r: Row) => {
+        const b = balanceOf(r.code, t.code);
+        return (
+          <span className={"tabular-nums " + (b.entitled === 0 ? "text-slate-400" : b.left === 0 ? "font-semibold text-rose-600" : "")} title={\`สิทธิ์ \${b.entitled} · ใช้ \${b.used} · รออนุมัติ \${b.pending}\`}>
+            {b.entitled === 0 ? "ยังไม่มีสิทธิ์" : \`\${b.left}/\${b.entitled}\`}
+          </span>
+        );
+      },
+    })),
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-[13px] text-slate-500">คงเหลือ/สิทธิ์ ปี {Number(TODAY.slice(0, 4)) + 543} · หักใบลาที่อนุมัติและที่รออนุมัติ</p>
+        <select className={FIELD + " ml-auto w-52"} value={dept} onChange={(e) => setDept(e.target.value)}>
+          <option value="">ทุกแผนก</option>
+          {DEPARTMENTS.map((d) => (
+            <option key={d.code} value={d.code}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+        <Button
+          variant="secondary"
+          icon={<Download size={14} />}
+          onClick={() =>
+            downloadCsv(
+              \`วันลาคงเหลือ-\${TODAY}.csv\`,
+              ["รหัส", "ชื่อ", ...types.flatMap((t) => [\`\${t.name} สิทธิ์\`, \`\${t.name} ใช้\`, \`\${t.name} คงเหลือ\`])],
+              staff.map((e) => [e.code, fullName(e), ...types.flatMap((t) => {
+                const b = balanceOf(e.code, t.code);
+                return [b.entitled ?? "", b.used, b.left ?? ""];
+              })]),
+            )
+          }
+        >
+          ส่งออก Excel
+        </Button>
+      </div>
+      <DataTable rows={staff.map((e) => ({ code: e.code }))} columns={columns} getId={(r) => r.code} trailing={(r) => <ActionMenu steps={[{ label: "บันทึกใบลา", run: () => setAsking(r.code) }]} />} empty="ไม่มีพนักงาน" />
+      <Note tone="info">ลาพักร้อนใช้ได้เมื่อทำงานครบ 1 ปี · ลาไม่รับค่าจ้างและลาเพื่อทำหมันไม่จำกัดวัน จึงไม่แสดงในตารางนี้</Note>
+      {asking && <RequestForm employee={asking} onClose={() => setAsking(null)} />}
+    </div>
+  );
+}
+`,
+
+  "lv/screen.tsx": `import { useState } from "react";
+import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { Badge, Button, Note, PageHead } from "../ui";
+import { ConfirmDialog, DataTable, Field, FormModal, notify, useData } from "../kit";
+import type { Column } from "../kit";
+import { thaiDate, thaiMonth } from "../pe/data";
+import { ActionMenu, Check, Num, Txt } from "../pe/inputs";
+import { HOLIDAYS, LEAVE_TYPES, REQUESTS, TODAY, addHoliday, isWorkday, removeHoliday, saveLeaveType, typeOf } from "./data";
+import type { LeaveType } from "./data";
+import { BalancesSection, RequestForm, RequestsSection } from "./requests";
+
+/**
+ * การลาและวันหยุด — ใบลา วันลาคงเหลือ ประเภทการลา และปฏิทินวันหยุดของบริษัท
+ */
+
+const TABS = ["รายละเอียดการลา", "วันลาคงเหลือ", "ประเภทการลา", "ปฏิทินวันหยุด"];
+
+function TypeForm({ code, onClose }: { code?: string; onClose: () => void }) {
+  const was = code ? typeOf(code) : undefined;
+  const [t, setT] = useState<Omit<LeaveType, "code">>(was ? { ...was } : { name: "", daysPerYear: 0, paid: true, minServiceMonths: 0, halfDay: true, active: true, note: "" });
+  const [problem, setProblem] = useState("");
+  return (
+    <FormModal open title={was ? \`แก้ไข\${was.name}\` : "เพิ่มประเภทการลา"} onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="ชื่อประเภท">
+          <Txt value={t.name} onChange={(v) => setT({ ...t, name: v })} />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="สิทธิ์ต่อปี (วัน)" hint="0 = ไม่จำกัด">
+            <Num value={t.daysPerYear} onChange={(v) => setT({ ...t, daysPerYear: v })} min={0} step="0.5" />
+          </Field>
+          <Field label="ต้องทำงานครบ (เดือน)">
+            <Num value={t.minServiceMonths} onChange={(v) => setT({ ...t, minServiceMonths: v })} min={0} step="1" />
+          </Field>
+        </div>
+        <Check checked={t.paid} onChange={(v) => setT({ ...t, paid: v })} label="ได้รับค่าจ้างระหว่างลา" />
+        <Check checked={t.halfDay} onChange={(v) => setT({ ...t, halfDay: v })} label="ลาครึ่งวันได้" />
+        <Check checked={t.active} onChange={(v) => setT({ ...t, active: v })} label="ใช้งาน" />
+        <Field label="หมายเหตุ">
+          <Txt value={t.note} onChange={(v) => setT({ ...t, note: v })} placeholder="เช่น ต้องแนบใบรับรองแพทย์" />
+        </Field>
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            onClick={() => {
+              try {
+                const saved = saveLeaveType({ ...t, code });
+                notify(\`บันทึก\${saved.name}แล้ว\`);
+                onClose();
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+              }
+            }}
+          >
+            บันทึก
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+function TypesSection() {
+  useData();
+  const [form, setForm] = useState<{ code?: string } | null>(null);
+  const year = TODAY.slice(0, 4);
+  const columns: Column<LeaveType>[] = [
+    { key: "code", header: "รหัส", cell: (t) => <span className="tabular-nums text-slate-500">{t.code}</span> },
+    { key: "name", header: "ประเภทการลา", cell: (t) => <div><p className="font-medium">{t.name}</p>{t.note && <p className="text-[12px] text-slate-500">{t.note}</p>}</div> },
+    { key: "days", header: "สิทธิ์ต่อปี", align: "right", cell: (t) => (t.daysPerYear ? \`\${t.daysPerYear} วัน\` : "ไม่จำกัด") },
+    { key: "paid", header: "ค่าจ้าง", cell: (t) => <Badge tone={t.paid ? "ok" : "warn"}>{t.paid ? "ได้รับค่าจ้าง" : "ไม่รับค่าจ้าง"}</Badge> },
+    { key: "service", header: "อายุงานขั้นต่ำ", cell: (t) => (t.minServiceMonths ? \`\${t.minServiceMonths} เดือน\` : "—") },
+    { key: "half", header: "ครึ่งวัน", cell: (t) => (t.halfDay ? "ได้" : "ไม่ได้") },
+    { key: "used", header: \`ใช้ปี \${Number(year) + 543}\`, align: "right", cell: (t) => <span className="tabular-nums">{REQUESTS.filter((r) => r.type === t.code && r.status === "อนุมัติ" && r.from.startsWith(year)).reduce((n, r) => n + r.days, 0)} วัน</span> },
+    { key: "active", header: "สถานะ", cell: (t) => <Badge tone={t.active ? "ok" : "idle"} dot>{t.active ? "ใช้งาน" : "ปิดใช้งาน"}</Badge> },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="flex">
+        <Button className="ml-auto" icon={<Plus size={14} />} onClick={() => setForm({})}>
+          เพิ่มประเภทการลา
+        </Button>
+      </div>
+      <DataTable rows={[...LEAVE_TYPES]} columns={columns} getId={(t) => t.code} onOpen={(t) => setForm({ code: t.code })} trailing={(t) => <ActionMenu steps={[{ label: "แก้ไข", run: () => setForm({ code: t.code }) }]} />} empty="ยังไม่มีประเภทการลา" />
+      <Note tone="info">สิทธิ์ตามกฎหมายคุ้มครองแรงงาน: ลาป่วยได้รับค่าจ้างไม่เกิน 30 วันทำงานต่อปี ลากิจธุระอันจำเป็นไม่น้อยกว่า 3 วัน ลาพักร้อนไม่น้อยกว่า 6 วันเมื่อทำงานครบ 1 ปี ลาคลอด 98 วัน</Note>
+      {form && <TypeForm code={form.code} onClose={() => setForm(null)} />}
+    </div>
+  );
+}
+
+const DAYS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
+
+function CalendarSection() {
+  useData();
+  const [month, setMonth] = useState(TODAY.slice(0, 7));
+  const [adding, setAdding] = useState(false);
+  const [date, setDate] = useState(TODAY);
+  const [name, setName] = useState("");
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [problem, setProblem] = useState("");
+  const [y, m] = month.split("-").map(Number);
+  const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const shift = (n: number) => {
+    const d = new Date(Date.UTC(y, m - 1 + n, 1));
+    setMonth(d.toISOString().slice(0, 7));
+  };
+  const cells = [...Array(first).fill(null), ...Array.from({ length: last }, (_, i) => \`\${month}-\${String(i + 1).padStart(2, "0")}\`)];
+  const year = month.slice(0, 4);
+  const yearHolidays = HOLIDAYS.filter((h) => h.date.startsWith(year));
+  const onLeave = (d: string) => REQUESTS.filter((r) => r.status === "อนุมัติ" && r.from <= d && d <= r.to).length;
+  const workdays = Array.from({ length: last }, (_, i) => \`\${month}-\${String(i + 1).padStart(2, "0")}\`).filter(isWorkday).length;
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+      <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+        <div className="mb-3 flex items-center gap-2">
+          <Button variant="ghost" icon={<ChevronLeft size={14} />} onClick={() => shift(-1)}>
+            ก่อนหน้า
+          </Button>
+          <p className="flex-1 text-center text-[15px] font-semibold">{thaiMonth(month)}</p>
+          <Button variant="ghost" onClick={() => shift(1)}>
+            ถัดไป <ChevronRight size={14} className="ml-1 inline" />
+          </Button>
+        </div>
+        <div className="grid grid-cols-7 gap-1 text-center text-[12px] text-slate-500">
+          {DAYS.map((d) => (
+            <div key={d} className="py-1">
+              {d}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-1">
+          {cells.map((d, i) => {
+            if (!d) return <div key={i} />;
+            const h = HOLIDAYS.find((x) => x.date === d);
+            const weekend = [0, 6].includes(new Date(\`\${d}T00:00:00Z\`).getUTCDay());
+            const away = onLeave(d);
+            return (
+              <div
+                key={d}
+                title={h?.name}
+                className={
+                  "min-h-16 rounded-lg border p-1.5 text-left text-[12px] " +
+                  (h ? "border-rose-200 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/10" : weekend ? "border-slate-100 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-800/40" : "border-slate-200 dark:border-slate-700") +
+                  (d === TODAY ? " ring-2 ring-violet-500" : "")
+                }
+              >
+                <p className="font-semibold tabular-nums">{Number(d.slice(8))}</p>
+                {h && <p className="line-clamp-2 text-[10.5px] leading-tight text-rose-600 dark:text-rose-300">{h.name}</p>}
+                {away > 0 && !h && <p className="text-[10.5px] text-amber-600">ลา {away} คน</p>}
+              </div>
+            );
+          })}
+        </div>
+        <p className="mt-3 text-[12.5px] text-slate-500">
+          วันทำงานเดือนนี้ {workdays} วัน (จันทร์–ศุกร์ ไม่รวมวันหยุด) · วันหยุดในเดือน {HOLIDAYS.filter((h) => h.date.startsWith(month)).length} วัน
+        </p>
+      </div>
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <p className="text-[13px] font-semibold">วันหยุดปี {Number(year) + 543} ({yearHolidays.length} วัน)</p>
+          <Button icon={<Plus size={14} />} onClick={() => (setProblem(""), setName(""), setDate(\`\${month}-01\`), setAdding(true))}>
+            เพิ่มวันหยุด
+          </Button>
+        </div>
+        <div className="max-h-[520px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 text-[13px] dark:divide-slate-800 dark:border-slate-700">
+          {yearHolidays.map((h) => (
+            <div key={h.date} className="flex items-center gap-3 px-3 py-2">
+              <button type="button" className="w-24 text-left tabular-nums text-slate-500 hover:underline" onClick={() => setMonth(h.date.slice(0, 7))}>
+                {thaiDate(h.date)}
+              </button>
+              <span className="flex-1">{h.name}</span>
+              <button type="button" aria-label={\`ลบ\${h.name}\`} className="text-slate-400 hover:text-rose-500" onClick={() => setRemoving(h.date)}>
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+        <Note tone="info">กฎหมายกำหนดวันหยุดตามประเพณีไม่น้อยกว่า 13 วันต่อปี รวมวันแรงงานแห่งชาติ</Note>
+      </div>
+      {adding && (
+        <FormModal open title="เพิ่มวันหยุด" onClose={() => setAdding(false)}>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="วันที่">
+                <Txt type="date" value={date} onChange={setDate} />
+              </Field>
+              <Field label="ชื่อวันหยุด">
+                <Txt value={name} onChange={setName} placeholder="เช่น วันหยุดพิเศษ" />
+              </Field>
+            </div>
+            {problem && <Note tone="bad">{problem}</Note>}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setAdding(false)}>
+                ยกเลิก
+              </Button>
+              <Button
+                onClick={() => {
+                  try {
+                    addHoliday({ date, name });
+                    notify(\`เพิ่ม\${name.trim()} \${thaiDate(date)} แล้ว\`);
+                    setMonth(date.slice(0, 7));
+                    setAdding(false);
+                  } catch (e) {
+                    setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+                  }
+                }}
+              >
+                เพิ่มวันหยุด
+              </Button>
+            </div>
+          </div>
+        </FormModal>
+      )}
+      {removing && (
+        <ConfirmDialog
+          open
+          title="ลบวันหยุด"
+          subject={\`\${thaiDate(removing)} · \${HOLIDAYS.find((h) => h.date === removing)?.name}\`}
+          body="วันนี้จะกลับเป็นวันทำงาน ใบลาที่บันทึกแล้วไม่เปลี่ยนจำนวนวัน"
+          confirmLabel="ลบวันหยุด"
+          onConfirm={() => {
+            removeHoliday(removing);
+            notify("ลบวันหยุดแล้ว", "warn");
+            setRemoving(null);
+          }}
+          onCancel={() => setRemoving(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function LvScreen({ section }: { section?: string; onOpenSection?: (index: number) => void }) {
+  useData();
+  const tab = section && TABS.includes(section) ? section : TABS[0];
+  const [asking, setAsking] = useState(false);
+  const meta: Record<string, string> = {
+    รายละเอียดการลา: "ใบลาทั้งหมด อนุมัติ ไม่อนุมัติ หรือยกเลิก นับเฉพาะวันทำงาน",
+    วันลาคงเหลือ: "สิทธิ์ ใช้ไป และคงเหลือของแต่ละคนในปีนี้",
+    ประเภทการลา: "สิทธิ์ต่อปี ค่าจ้างระหว่างลา อายุงานขั้นต่ำ และการลาครึ่งวัน",
+    ปฏิทินวันหยุด: "วันหยุดของบริษัท วันทำงาน และคนที่ลาในแต่ละวัน",
+  };
+  return (
+    <div>
+      <PageHead title={tab} meta={meta[tab]} right={tab !== "รายละเอียดการลา" ? <Button variant="secondary" icon={<Pencil size={14} />} onClick={() => setAsking(true)}>บันทึกใบลา</Button> : undefined} />
+      {tab === "รายละเอียดการลา" && <RequestsSection />}
+      {tab === "วันลาคงเหลือ" && <BalancesSection />}
+      {tab === "ประเภทการลา" && <TypesSection />}
+      {tab === "ปฏิทินวันหยุด" && <CalendarSection />}
+      {asking && <RequestForm onClose={() => setAsking(false)} />}
+      <div hidden data-fitt-index>
+        <button data-fitt-screen="บันทึกใบลา" data-fitt-modal onClick={() => setAsking(true)} />
+      </div>
+    </div>
+  );
+}
+`,
+
   "mm/data.ts": `import { commit } from "../kit";
 import { COMPANY, TODAY } from "../company";
 
@@ -33353,6 +34105,1419 @@ function ActivityTab({ activity }: { activity: ActivityEntry[] }) {
 }
 `,
 
+  "pe/data.ts": `import { commit, money } from "../kit";
+import { COMPANY, TODAY } from "../company";
+
+/**
+ * งาน Payroll — ทะเบียนพนักงานของระบบเงินเดือน
+ *
+ * พนักงาน แผนก และความเคลื่อนไหว (รับเข้า ผ่านทดลองงาน ปรับเงินเดือน เปลี่ยนตำแหน่ง ลาออก)
+ * อยู่ที่นี่ที่เดียว รอบเงินเดือนและการลาอ่านจากรายการนี้ ไม่เก็บสำเนาของตัวเอง
+ * ทุกการเปลี่ยนแปลงผ่านฟังก์ชันในไฟล์นี้ใน commit() เท่านั้น
+ */
+
+export { COMPANY, TODAY };
+
+/** "2026-09-22" + 30 → "2026-10-22" */
+export function addDays(date: string, days: number): string {
+  const d = new Date(\`\${date}T00:00:00Z\`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** "2026-09-22" → "22/09/2569" */
+export function thaiDate(date: string): string {
+  if (!date) return "";
+  const [y, m, d] = date.split("-");
+  return \`\${d}/\${m}/\${Number(y) + 543}\`;
+}
+
+const MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+
+/** "2026-09" → "กันยายน 2569" */
+export const thaiMonth = (ym: string) => \`\${MONTHS[Number(ym.slice(5, 7)) - 1]} \${Number(ym.slice(0, 4)) + 543}\`;
+
+/* ---------------------------------------------------------------- types */
+
+export type PayType = "รายเดือน" | "รายวัน";
+export type EmploymentType = "พนักงานประจำ" | "พนักงานสัญญาจ้าง" | "พนักงานชั่วคราว";
+export const EMPLOYMENT_TYPES: EmploymentType[] = ["พนักงานประจำ", "พนักงานสัญญาจ้าง", "พนักงานชั่วคราว"];
+/** เงื่อนไขการหักภาษีตามหนังสือรับรอง 50 ทวิ: (1) หัก ณ ที่จ่าย (2) ออกให้ตลอดไป (3) ออกให้ครั้งเดียว */
+export type TaxCondition = "หัก ณ ที่จ่าย" | "ออกให้ตลอดไป" | "ออกให้ครั้งเดียว";
+export const TAX_CONDITIONS: TaxCondition[] = ["หัก ณ ที่จ่าย", "ออกให้ตลอดไป", "ออกให้ครั้งเดียว"];
+export const PREFIXES = ["นาย", "นาง", "นางสาว"];
+export const BANKS = ["กสิกรไทย", "กรุงเทพ", "ไทยพาณิชย์", "กรุงไทย", "กรุงศรีอยุธยา", "ทหารไทยธนชาต", "ออมสิน"];
+
+export type EmployeeInput = {
+  prefix: string;
+  firstName: string;
+  lastName: string;
+  firstNameEn: string;
+  lastNameEn: string;
+  nickname: string;
+  idCard: string;
+  birthDate: string;
+  phone: string;
+  email: string;
+  address: string;
+  department: string;
+  position: string;
+  startDate: string;
+  /** วันทดลองงาน นับจากวันเริ่มงาน (119 วันตามที่นิยมใช้) */
+  probationDays: number;
+  employmentType: EmploymentType;
+  payType: PayType;
+  /** เงินเดือน (รายเดือน) */
+  salary: number;
+  /** ค่าจ้างต่อวัน (รายวัน) */
+  dayRate: number;
+  /** อยู่ในระบบประกันสังคม */
+  sso: boolean;
+  /** อัตราสะสมกองทุนสำรองเลี้ยงชีพ % ของเงินเดือน (0 = ไม่เป็นสมาชิก) */
+  pvdRate: number;
+  taxCondition: TaxCondition;
+  /** ลดหย่อนคู่สมรส (คู่สมรสไม่มีเงินได้) */
+  spouse: boolean;
+  /** จำนวนบุตรที่ลดหย่อนได้ */
+  children: number;
+  /** ลดหย่อนอื่นต่อปี เช่น เบี้ยประกันชีวิต (บาท) */
+  otherAllowance: number;
+  bankName: string;
+  bankAccount: string;
+};
+
+export type Employee = EmployeeInput & {
+  code: string;
+  probationEnd: string;
+  probationPassed: boolean;
+  status: "ทำงานอยู่" | "ลาออก";
+  endDate?: string;
+  endReason?: string;
+};
+
+export type Department = { code: string; name: string; parent: string; head: string };
+
+export type MovementKind = "รับเข้าทำงาน" | "ผ่านทดลองงาน" | "ปรับเงินเดือน" | "เปลี่ยนตำแหน่ง" | "ลาออก";
+export type Movement = { date: string; employee: string; kind: MovementKind; from: string; to: string; note: string };
+
+export const EMPLOYEES: Employee[] = [];
+export const DEPARTMENTS: Department[] = [];
+export const MOVEMENTS: Movement[] = [];
+
+export const employeeOf = (code: string) => EMPLOYEES.find((e) => e.code === code);
+export const departmentOf = (code: string) => DEPARTMENTS.find((d) => d.code === code);
+export const fullName = (e: Pick<Employee, "prefix" | "firstName" | "lastName">) => \`\${e.prefix}\${e.firstName} \${e.lastName}\`;
+/** ค่าจ้างที่แสดง: เงินเดือนหรือค่าจ้างต่อวัน */
+export const payText = (e: Pick<Employee, "payType" | "salary" | "dayRate">) => (e.payType === "รายเดือน" ? \`\${money(e.salary)}\` : \`\${money(e.dayRate)}/วัน\`);
+const where = (department: string, position: string) => \`\${departmentOf(department)?.name ?? department} · \${position}\`;
+
+/** พนักงานที่ยังทำงานอยู่ในวันนั้น (เริ่มงานแล้วและยังไม่พ้นวันลาออก) */
+export const employedOn = (e: Employee, date: string) => e.startDate <= date && (!e.endDate || e.endDate >= date);
+
+/* ------------------------------------------------------------- checks */
+
+/** ทำไมเลขบัตรประชาชนนี้ใช้ไม่ได้ หรือ null — หลักสุดท้ายตรวจด้วยน้ำหนัก 13…2 */
+export function idCardProblem(id: string): string | null {
+  const digits = id.replace(/\\D/g, "");
+  if (digits.length !== 13) return "เลขบัตรประชาชนต้องมี 13 หลัก";
+  const sum = [...digits.slice(0, 12)].reduce((n, c, i) => n + Number(c) * (13 - i), 0);
+  if ((11 - (sum % 11)) % 10 !== Number(digits[12])) return \`เลขบัตรประชาชน \${digits} ไม่ถูกต้อง\`;
+  return null;
+}
+
+export function employeeErrors(e: EmployeeInput, editing?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!e.firstName.trim() || !e.lastName.trim()) out.firstName = "ใส่ชื่อและนามสกุล";
+  const id = idCardProblem(e.idCard);
+  if (id) out.idCard = id;
+  else {
+    const same = EMPLOYEES.find((x) => x.idCard === e.idCard.replace(/\\D/g, "") && x.code !== editing);
+    if (same) out.idCard = \`เลขบัตรประชาชนนี้มีอยู่แล้ว (\${same.code} \${fullName(same)})\`;
+  }
+  if (!departmentOf(e.department)) out.department = "เลือกแผนก";
+  if (!e.position.trim()) out.position = "ใส่ตำแหน่ง";
+  if (!e.startDate) out.startDate = "ใส่วันเริ่มงาน";
+  if (e.payType === "รายเดือน" && !(e.salary > 0)) out.salary = "เงินเดือนต้องมากกว่า 0";
+  if (e.payType === "รายวัน" && !(e.dayRate > 0)) out.salary = "ค่าจ้างรายวันต้องมากกว่า 0";
+  if (e.pvdRate < 0 || e.pvdRate > 15) out.pvdRate = "อัตราสะสมกองทุนสำรองเลี้ยงชีพ 0–15%";
+  if (e.children < 0 || !Number.isInteger(e.children)) out.children = "จำนวนบุตรต้องเป็นจำนวนเต็ม";
+  if (!e.bankAccount.trim()) out.bankAccount = "ใส่เลขที่บัญชีสำหรับโอนเงินเดือน";
+  return out;
+}
+
+const firstError = (e: Record<string, string>) => {
+  const v = Object.values(e);
+  if (v.length) throw new Error(v[0]);
+};
+
+/* ------------------------------------------------------------ actions */
+
+const nextCode = () => \`EMP-\${String(EMPLOYEES.length + 1).padStart(4, "0")}\`;
+const move = (m: Movement) => MOVEMENTS.push(m);
+
+export function hireEmployee(input: EmployeeInput): Employee {
+  firstError(employeeErrors(input));
+  return commit(() => {
+    const e: Employee = {
+      ...input,
+      idCard: input.idCard.replace(/\\D/g, ""),
+      firstName: input.firstName.trim(),
+      lastName: input.lastName.trim(),
+      position: input.position.trim(),
+      code: nextCode(),
+      probationEnd: addDays(input.startDate, input.probationDays),
+      probationPassed: input.probationDays === 0,
+      status: "ทำงานอยู่",
+    };
+    EMPLOYEES.push(e);
+    move({ date: e.startDate, employee: e.code, kind: "รับเข้าทำงาน", from: "", to: \`\${e.position} · \${payText(e)}\`, note: departmentOf(e.department)!.name });
+    return e;
+  });
+}
+
+/** แก้ข้อมูลส่วนตัว ภาษี และบัญชีธนาคาร — เงินเดือน ตำแหน่ง แผนก และวันเริ่มงานเปลี่ยนผ่านความเคลื่อนไหวเท่านั้น */
+export function updateEmployee(code: string, input: EmployeeInput): Employee {
+  const was = employeeOf(code);
+  if (!was) throw new Error(\`ไม่พบพนักงาน \${code}\`);
+  const kept = { department: was.department, position: was.position, startDate: was.startDate, salary: was.salary, dayRate: was.dayRate, payType: was.payType };
+  firstError(employeeErrors({ ...input, ...kept }, code));
+  return commit(() => {
+    Object.assign(was, { ...input, ...kept, idCard: input.idCard.replace(/\\D/g, ""), firstName: input.firstName.trim(), lastName: input.lastName.trim() });
+    return was;
+  });
+}
+
+const active = (code: string) => {
+  const e = employeeOf(code);
+  if (!e) throw new Error(\`ไม่พบพนักงาน \${code}\`);
+  if (e.status === "ลาออก") throw new Error(\`\${fullName(e)} ลาออกแล้ว\`);
+  return e;
+};
+
+export function passProbation(code: string, date: string): Employee {
+  const e = active(code);
+  if (e.probationPassed) throw new Error(\`\${fullName(e)} ผ่านทดลองงานแล้ว\`);
+  return commit(() => {
+    e.probationPassed = true;
+    move({ date, employee: code, kind: "ผ่านทดลองงาน", from: "ทดลองงาน", to: e.employmentType, note: "" });
+    return e;
+  });
+}
+
+export function adjustSalary(code: string, date: string, amount: number, note: string): Employee {
+  const e = active(code);
+  if (!(amount > 0)) throw new Error("ค่าจ้างใหม่ต้องมากกว่า 0");
+  const was = e.payType === "รายเดือน" ? e.salary : e.dayRate;
+  if (amount === was) throw new Error("ค่าจ้างใหม่เท่ากับค่าจ้างเดิม");
+  return commit(() => {
+    if (e.payType === "รายเดือน") e.salary = amount;
+    else e.dayRate = amount;
+    move({ date, employee: code, kind: "ปรับเงินเดือน", from: money(was), to: money(amount), note: note.trim() });
+    return e;
+  });
+}
+
+export function changePosition(code: string, date: string, department: string, position: string, note: string): Employee {
+  const e = active(code);
+  if (!departmentOf(department)) throw new Error("เลือกแผนก");
+  if (!position.trim()) throw new Error("ใส่ตำแหน่ง");
+  if (department === e.department && position.trim() === e.position) throw new Error("แผนกและตำแหน่งเหมือนเดิม");
+  return commit(() => {
+    const from = where(e.department, e.position);
+    e.department = department;
+    e.position = position.trim();
+    move({ date, employee: code, kind: "เปลี่ยนตำแหน่ง", from, to: where(department, e.position), note: note.trim() });
+    return e;
+  });
+}
+
+export function resign(code: string, date: string, reason: string): Employee {
+  const e = active(code);
+  if (!reason.trim()) throw new Error("ใส่เหตุผลที่ลาออก");
+  if (date < e.startDate) throw new Error("วันลาออกต้องไม่ก่อนวันเริ่มงาน");
+  return commit(() => {
+    e.status = "ลาออก";
+    e.endDate = date;
+    e.endReason = reason.trim();
+    move({ date, employee: code, kind: "ลาออก", from: e.position, to: "พ้นสภาพพนักงาน", note: reason.trim() });
+    return e;
+  });
+}
+
+export function createDepartment(d: Omit<Department, "code">): Department {
+  if (!d.name.trim()) throw new Error("ใส่ชื่อแผนก");
+  if (DEPARTMENTS.some((x) => x.name === d.name.trim())) throw new Error(\`แผนก \${d.name.trim()} มีอยู่แล้ว\`);
+  if (d.parent && !departmentOf(d.parent)) throw new Error("ไม่พบแผนกที่สังกัด");
+  return commit(() => {
+    const row = { code: \`D-\${String(DEPARTMENTS.length + 1).padStart(2, "0")}\`, name: d.name.trim(), parent: d.parent, head: d.head };
+    DEPARTMENTS.push(row);
+    return row;
+  });
+}
+
+export function updateDepartment(code: string, d: Omit<Department, "code">): Department {
+  const row = departmentOf(code);
+  if (!row) throw new Error(\`ไม่พบแผนก \${code}\`);
+  if (!d.name.trim()) throw new Error("ใส่ชื่อแผนก");
+  if (DEPARTMENTS.some((x) => x.code !== code && x.name === d.name.trim())) throw new Error(\`แผนก \${d.name.trim()} มีอยู่แล้ว\`);
+  if (d.parent === code) throw new Error("แผนกสังกัดตัวเองไม่ได้");
+  return commit(() => {
+    Object.assign(row, { name: d.name.trim(), parent: d.parent, head: d.head });
+    return row;
+  });
+}
+
+/** ตำแหน่งที่มีคนอยู่ในแผนก */
+export const positionsOf = (department: string) => [...new Set(EMPLOYEES.filter((e) => e.department === department && e.status === "ทำงานอยู่").map((e) => e.position))];
+
+/** "2024-03-15" ถึง "2026-09-22" → "2 ปี 6 เดือน 7 วัน" */
+export function serviceText(from: string, to: string = TODAY): string {
+  const [y1, m1, d1] = from.split("-").map(Number);
+  const [y2, m2, d2] = to.split("-").map(Number);
+  let years = y2 - y1;
+  let months = m2 - m1;
+  let days = d2 - d1;
+  if (days < 0) {
+    months -= 1;
+    days += new Date(Date.UTC(y2, m2 - 1, 0)).getUTCDate();
+  }
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  return [years && \`\${years} ปี\`, months && \`\${months} เดือน\`, \`\${days} วัน\`].filter(Boolean).join(" ");
+}
+
+/* ------------------------------------------------------------- import */
+
+export const IMPORT_HEADER = ["คำนำหน้า", "ชื่อ", "นามสกุล", "เลขบัตรประชาชน", "แผนก", "ตำแหน่ง", "วันเริ่มงาน", "ประเภทค่าจ้าง", "เงินเดือนหรือค่าจ้างรายวัน", "ธนาคาร", "เลขที่บัญชี"];
+
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (c === "\\n" || c === "\\r") {
+      if (c === "\\r" && text[i + 1] === "\\n") i++;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else cell += c;
+  }
+  if (cell || row.length) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((x) => x.trim()));
+}
+
+/** อ่านไฟล์นำเข้า ตรวจทุกแถว — แถวที่ผ่านพร้อมนำเข้า แถวที่ไม่ผ่านบอกเหตุผล (แถวที่ 1 คือหัวตาราง) */
+export function previewImport(text: string): { rows: EmployeeInput[]; errors: { row: number; message: string }[] } {
+  const [head, ...body] = parseCsv(text.replace(/^﻿/, ""));
+  if (!head) return { rows: [], errors: [{ row: 1, message: "ไฟล์ว่าง" }] };
+  const col = (name: string) => head.findIndex((h) => h.trim() === name);
+  const missing = IMPORT_HEADER.filter((h) => col(h) < 0);
+  if (missing.length) return { rows: [], errors: [{ row: 1, message: \`ไม่พบคอลัมน์ \${missing.join(", ")}\` }] };
+  const rows: EmployeeInput[] = [];
+  const errors: { row: number; message: string }[] = [];
+  const seen = new Set<string>();
+  body.forEach((r, i) => {
+    const get = (name: string) => (r[col(name)] ?? "").trim();
+    const dept = DEPARTMENTS.find((d) => d.name === get("แผนก"));
+    const payType = get("ประเภทค่าจ้าง") as PayType;
+    const pay = Number(get("เงินเดือนหรือค่าจ้างรายวัน").replace(/,/g, ""));
+    const input: EmployeeInput = {
+      prefix: get("คำนำหน้า"), firstName: get("ชื่อ"), lastName: get("นามสกุล"), firstNameEn: "", lastNameEn: "", nickname: "",
+      idCard: get("เลขบัตรประชาชน").replace(/\\D/g, ""), birthDate: "", phone: "", email: "", address: "",
+      department: dept?.code ?? "", position: get("ตำแหน่ง"), startDate: get("วันเริ่มงาน"), probationDays: 119, employmentType: "พนักงานประจำ",
+      payType, salary: payType === "รายเดือน" ? pay : 0, dayRate: payType === "รายวัน" ? pay : 0,
+      sso: true, pvdRate: 0, taxCondition: "หัก ณ ที่จ่าย", spouse: false, children: 0, otherAllowance: 0,
+      bankName: get("ธนาคาร"), bankAccount: get("เลขที่บัญชี"),
+    };
+    let message: string | undefined;
+    if (!dept) message = \`ไม่พบแผนก \${get("แผนก")}\`;
+    else if (payType !== "รายเดือน" && payType !== "รายวัน") message = "ประเภทค่าจ้างต้องเป็น รายเดือน หรือ รายวัน";
+    else if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(input.startDate)) message = "วันเริ่มงานต้องเป็น ปปปป-ดด-วว (ค.ศ.)";
+    else if (seen.has(input.idCard)) message = \`เลขบัตรประชาชน \${input.idCard} ซ้ำกับแถวก่อนหน้าในไฟล์\`;
+    const idProblem = idCardProblem(input.idCard);
+    if (idProblem) message = idProblem;
+    message ??= Object.values(employeeErrors(input))[0];
+    if (message) errors.push({ row: i + 2, message });
+    else {
+      seen.add(input.idCard);
+      rows.push(input);
+    }
+  });
+  return { rows, errors };
+}
+
+export function importEmployees(rows: EmployeeInput[]): Employee[] {
+  return rows.map((r) => hireEmployee(r));
+}
+
+/* ------------------------------------------------------- sample records */
+
+/** เลขบัตรที่ถูกต้องจาก 12 หลักแรก */
+const card = (d12: string) => {
+  const sum = [...d12].reduce((n, c, i) => n + Number(c) * (13 - i), 0);
+  return d12 + ((11 - (sum % 11)) % 10);
+};
+
+function seed() {
+  for (const name of ["ผู้บริหาร", "ฝ่ายขาย", "ฝ่ายบัญชีและการเงิน", "ฝ่ายคลังสินค้าและจัดส่ง", "ฝ่ายบุคคลและธุรการ"]) createDepartment({ name, parent: "", head: "" });
+  const base: Omit<EmployeeInput, "prefix" | "firstName" | "lastName" | "firstNameEn" | "lastNameEn" | "nickname" | "idCard" | "birthDate" | "department" | "position" | "startDate" | "salary"> = {
+    phone: "", email: "", address: "", probationDays: 119, employmentType: "พนักงานประจำ", payType: "รายเดือน", dayRate: 0,
+    sso: true, pvdRate: 0, taxCondition: "หัก ณ ที่จ่าย", spouse: false, children: 0, otherAllowance: 0, bankName: "กสิกรไทย", bankAccount: "",
+  };
+  type Seed = Partial<EmployeeInput> & Pick<EmployeeInput, "prefix" | "firstName" | "lastName" | "firstNameEn" | "lastNameEn" | "nickname" | "birthDate" | "department" | "position" | "startDate" | "salary">;
+  const people: (Seed & { id12: string; raise?: [string, number]; left?: [string, string] })[] = [
+    { prefix: "นาย", firstName: "วีระ", lastName: "ศักดิ์ดี", firstNameEn: "Weera", lastNameEn: "Sakdee", nickname: "วี", id12: "310150012345", birthDate: "1975-02-11", department: "D-01", position: "กรรมการผู้จัดการ", startDate: "2018-04-02", salary: 85000, spouse: true, children: 2, pvdRate: 5, otherAllowance: 100000 },
+    { prefix: "นางสาว", firstName: "พรทิพย์", lastName: "ใจงาม", firstNameEn: "Pornthip", lastNameEn: "Jaingam", nickname: "พร", id12: "110150023456", birthDate: "1986-06-20", department: "D-03", position: "ผู้จัดการฝ่ายบัญชี", startDate: "2019-07-01", salary: 50000, pvdRate: 3, raise: ["2026-01-01", 52000] },
+    { prefix: "นาย", firstName: "ธนากร", lastName: "มีทรัพย์", firstNameEn: "Thanakorn", lastNameEn: "Meesap", nickname: "ต้น", id12: "110150034567", birthDate: "1984-09-03", department: "D-02", position: "ผู้จัดการฝ่ายขาย", startDate: "2020-01-06", salary: 48000, spouse: true, children: 1 },
+    { prefix: "นางสาว", firstName: "กนกวรรณ", lastName: "สุขใจ", firstNameEn: "Kanokwan", lastNameEn: "Sukjai", nickname: "แพร", id12: "110370045678", birthDate: "1996-12-14", department: "D-02", position: "พนักงานขาย", startDate: "2022-05-02", salary: 21000, raise: ["2026-01-01", 22000] },
+    { prefix: "นาย", firstName: "ภาคิน", lastName: "ทองดี", firstNameEn: "Pakin", lastNameEn: "Thongdee", nickname: "บอส", id12: "110370056789", birthDate: "1998-03-27", department: "D-02", position: "พนักงานขาย", startDate: "2023-02-01", salary: 20000 },
+    { prefix: "นางสาว", firstName: "ชลธิชา", lastName: "ศรีสวัสดิ์", firstNameEn: "Chonthicha", lastNameEn: "Srisawat", nickname: "ฝน", id12: "110370067890", birthDate: "1993-08-08", department: "D-03", position: "พนักงานบัญชี", startDate: "2021-09-01", salary: 26000 },
+    { prefix: "นาง", firstName: "สุนันทา", lastName: "วงศ์ใหญ่", firstNameEn: "Sunanta", lastNameEn: "Wongyai", nickname: "นันท์", id12: "310120078901", birthDate: "1988-01-19", department: "D-05", position: "เจ้าหน้าที่บุคคล", startDate: "2020-11-02", salary: 30000, children: 1 },
+    { prefix: "นาย", firstName: "สมพงษ์", lastName: "แก้วกล้า", firstNameEn: "Sompong", lastNameEn: "Kaewkla", nickname: "พงษ์", id12: "350010089012", birthDate: "1982-05-30", department: "D-04", position: "หัวหน้าคลังสินค้า", startDate: "2019-03-01", salary: 28000, spouse: true },
+    { prefix: "นาย", firstName: "อนุชา", lastName: "บุญมา", firstNameEn: "Anucha", lastNameEn: "Boonma", nickname: "ชา", id12: "140990090123", birthDate: "2000-10-10", department: "D-04", position: "พนักงานคลัง", startDate: "2024-03-15", salary: 0, payType: "รายวัน", dayRate: 420, bankName: "กรุงไทย" },
+    { prefix: "นาย", firstName: "ปิยะ", lastName: "ดวงแก้ว", firstNameEn: "Piya", lastNameEn: "Duangkaew", nickname: "ปิ", id12: "140990001234", birthDate: "1994-07-07", department: "D-04", position: "พนักงานขับรถส่งของ", startDate: "2023-08-01", salary: 0, payType: "รายวัน", dayRate: 450, bankName: "กรุงไทย" },
+    { prefix: "นางสาว", firstName: "มณีรัตน์", lastName: "จันทร์เพ็ญ", firstNameEn: "Maneerat", lastNameEn: "Janpen", nickname: "มณี", id12: "110370012340", birthDate: "2002-02-02", department: "D-05", position: "เจ้าหน้าที่ธุรการ", startDate: "2026-08-03", salary: 17000 },
+    { prefix: "นาย", firstName: "กิตติพงษ์", lastName: "ประเสริฐ", firstNameEn: "Kittipong", lastNameEn: "Prasert", nickname: "กิต", id12: "110370023451", birthDate: "1995-11-11", department: "D-02", position: "พนักงานขาย", startDate: "2021-01-04", salary: 21000, left: ["2026-07-31", "ได้งานใหม่"] },
+    { prefix: "นางสาว", firstName: "อรุณี", lastName: "พรหมมา", firstNameEn: "Arunee", lastNameEn: "Prommma", nickname: "อร", id12: "110370034562", birthDate: "1999-04-04", department: "D-03", position: "เจ้าหน้าที่การเงิน", startDate: "2025-06-02", salary: 23000 },
+    { prefix: "นาย", firstName: "ณัฐวุฒิ", lastName: "ใจซื่อ", firstNameEn: "Nattawut", lastNameEn: "Jaisue", nickname: "ณัฐ", id12: "140990012343", birthDate: "2003-06-15", department: "D-04", position: "พนักงานคลัง", startDate: "2026-09-16", salary: 0, payType: "รายวัน", dayRate: 400, bankName: "กรุงไทย" },
+  ];
+  people.forEach((p, i) => {
+    const { id12, raise, left, ...rest } = p;
+    const e = hireEmployee({ ...base, ...rest, idCard: card(id12), phone: \`08\${(i + 1) % 10}-\${String(2000 + i * 37).slice(0, 3)}-\${String(4100 + i * 53).slice(0, 4)}\`, bankAccount: \`\${String(100 + i)}-\${(i % 9) + 1}-\${String(10000 + i * 731).slice(0, 5)}-\${i % 10}\` });
+    if (e.probationEnd < TODAY) passProbation(e.code, e.probationEnd);
+    if (raise) adjustSalary(e.code, raise[0], raise[1], "ปรับเงินเดือนประจำปี");
+    if (left) resign(e.code, left[0], left[1]);
+  });
+  const heads = ["EMP-0001", "EMP-0003", "EMP-0002", "EMP-0008", "EMP-0007"];
+  DEPARTMENTS.forEach((d, i) => updateDepartment(d.code, { name: d.name, parent: i === 0 ? "" : "D-01", head: heads[i] }));
+}
+
+seed();
+`,
+
+  "pe/inputs.tsx": `import { useEffect, useRef, useState } from "react";
+import { Ellipsis } from "lucide-react";
+import { FIELD, Overlay } from "../ui";
+
+/**
+ * ช่องกรอกและเมนูคำสั่งที่ทั้งระบบ Payroll ใช้ร่วมกัน — ช่องกรอกเต็มความกว้างของคอลัมน์
+ * และเมนู ⋯ เปิดเหนือทุกอย่างจึงไม่ถูกขอบตารางตัด
+ */
+
+const INPUT = FIELD + " w-full";
+const bad = (error?: boolean) => (error ? " border-rose-400 dark:border-rose-500" : "");
+
+export function Txt({ value, onChange, placeholder, error, type = "text" }: { value: string; onChange: (v: string) => void; placeholder?: string; error?: boolean; type?: string }) {
+  return <input type={type} className={INPUT + bad(error)} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+}
+
+export function Num({ value, onChange, error, step = "any", min }: { value: number; onChange: (v: number) => void; error?: boolean; step?: string; min?: number }) {
+  return (
+    <input
+      type="number"
+      step={step}
+      min={min}
+      className={INPUT + " text-right tabular-nums" + bad(error)}
+      value={Number.isFinite(value) ? value : 0}
+      onChange={(e) => onChange(Number(e.target.value))}
+    />
+  );
+}
+
+export function Pick({ value, onChange, options, error }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; error?: boolean }) {
+  return (
+    <select className={INPUT + bad(error)} value={value} onChange={(e) => onChange(e.target.value)}>
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function Check({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <label className="flex items-center gap-2 text-[13px] text-slate-700 dark:text-slate-200">
+      <input type="checkbox" className="h-4 w-4 accent-violet-600" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      {label}
+    </label>
+  );
+}
+
+export type Step = { label: string; run: () => void; danger?: boolean };
+
+export function ActionMenu({ steps, label = "คำสั่ง" }: { steps: Step[]; label?: string }) {
+  const [at, setAt] = useState<{ top: number; right: number; up: boolean } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!at) return;
+    const close = (e: Event) => {
+      const t = e.target as Node;
+      if (menu.current?.contains(t) || button.current?.contains(t)) return;
+      setAt(null);
+    };
+    const shut = () => setAt(null);
+    document.addEventListener("mousedown", close);
+    window.addEventListener("scroll", shut, true);
+    window.addEventListener("resize", shut);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      window.removeEventListener("scroll", shut, true);
+      window.removeEventListener("resize", shut);
+    };
+  }, [at]);
+  if (!steps.length) return null;
+  const toggle = () => {
+    if (at) return setAt(null);
+    const r = button.current!.getBoundingClientRect();
+    const up = window.innerHeight - r.bottom < Math.min(360, steps.length * 36 + 16);
+    setAt({ top: up ? r.top - 4 : r.bottom + 4, right: window.innerWidth - r.right, up });
+  };
+  return (
+    <div onClick={(e) => e.stopPropagation()}>
+      <button
+        ref={button}
+        type="button"
+        aria-label={label}
+        aria-expanded={at !== null}
+        onClick={toggle}
+        className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+      >
+        <Ellipsis size={16} />
+      </button>
+      {at && (
+        <Overlay>
+          <div
+            ref={menu}
+            role="menu"
+            style={{ position: "fixed", right: at.right, ...(at.up ? { bottom: window.innerHeight - at.top } : { top: at.top }) }}
+            className="z-[80] max-h-[360px] min-w-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 text-[13px] shadow-xl dark:border-slate-700 dark:bg-slate-900"
+          >
+            {steps.map((s) => (
+              <button
+                key={s.label}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setAt(null);
+                  s.run();
+                }}
+                className={
+                  "block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800 " +
+                  (s.danger ? "text-rose-600 dark:text-rose-400" : "text-slate-700 dark:text-slate-200")
+                }
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </Overlay>
+      )}
+    </div>
+  );
+}
+`,
+
+  "pe/org.tsx": `import { useState } from "react";
+import { Download, Pencil, Plus, Upload, Users } from "lucide-react";
+import { Badge, Button, FIELD, Note, Segmented } from "../ui";
+import { DataTable, Field, FormModal, downloadCsv, notify, useData } from "../kit";
+import type { Column } from "../kit";
+import {
+  DEPARTMENTS, EMPLOYEES, IMPORT_HEADER, MOVEMENTS, TODAY, createDepartment, departmentOf, employeeOf, fullName, importEmployees, payText, previewImport, thaiDate,
+  updateDepartment,
+} from "./data";
+import type { Department, EmployeeInput, Movement } from "./data";
+import { Pick, Txt } from "./inputs";
+
+/**
+ * โครงสร้างองค์กร ความเคลื่อนไหวพนักงาน และนำเข้าข้อมูลพนักงานจากไฟล์
+ */
+
+function DepartmentForm({ code, onClose }: { code?: string; onClose: () => void }) {
+  const was = code ? departmentOf(code) : undefined;
+  const [d, setD] = useState<Omit<Department, "code">>({ name: was?.name ?? "", parent: was?.parent ?? "", head: was?.head ?? "" });
+  const [problem, setProblem] = useState("");
+  const staff = EMPLOYEES.filter((e) => e.status === "ทำงานอยู่");
+  return (
+    <FormModal open title={was ? \`แก้ไข\${was.name}\` : "เพิ่มแผนก"} onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="ชื่อแผนก">
+          <Txt value={d.name} onChange={(v) => setD({ ...d, name: v })} placeholder="เช่น ฝ่ายการตลาด" />
+        </Field>
+        <Field label="สังกัด">
+          <Pick value={d.parent} onChange={(v) => setD({ ...d, parent: v })} options={[{ value: "", label: "— ระดับบนสุด —" }, ...DEPARTMENTS.filter((x) => x.code !== code).map((x) => ({ value: x.code, label: x.name }))]} />
+        </Field>
+        <Field label="หัวหน้าแผนก">
+          <Pick value={d.head} onChange={(v) => setD({ ...d, head: v })} options={[{ value: "", label: "— ยังไม่กำหนด —" }, ...staff.map((e) => ({ value: e.code, label: \`\${e.code} · \${fullName(e)}\` }))]} />
+        </Field>
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            onClick={() => {
+              try {
+                const saved = was ? updateDepartment(was.code, d) : createDepartment(d);
+                notify(\`บันทึก\${saved.name}แล้ว\`);
+                onClose();
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+              }
+            }}
+          >
+            {was ? "บันทึก" : "เพิ่มแผนก"}
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+export function OrgSection() {
+  useData();
+  const [form, setForm] = useState<{ code?: string } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const staff = (code: string) => EMPLOYEES.filter((e) => e.department === code && e.status === "ทำงานอยู่");
+  const tree = (parent: string, depth: number): Department[] => DEPARTMENTS.filter((d) => d.parent === parent).flatMap((d) => [{ ...d, depth } as Department & { depth: number }, ...tree(d.code, depth + 1)]);
+  const rows = tree("", 0) as (Department & { depth: number })[];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-[13px] text-slate-500">
+          {DEPARTMENTS.length} แผนก · พนักงานที่ทำงานอยู่ {EMPLOYEES.filter((e) => e.status === "ทำงานอยู่").length} คน
+        </p>
+        <Button className="ml-auto" icon={<Plus size={14} />} onClick={() => setForm({})}>
+          เพิ่มแผนก
+        </Button>
+      </div>
+      <div className="space-y-2">
+        {rows.map((d) => {
+          const people = staff(d.code);
+          const head = d.head ? employeeOf(d.head) : undefined;
+          return (
+            <div key={d.code} style={{ marginLeft: d.depth * 28 }} className="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+              <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <Users size={16} className="text-slate-400" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">{d.name}</p>
+                  <p className="text-[12px] text-slate-500">หัวหน้า {head ? \`\${fullName(head)} · \${head.position}\` : "ยังไม่กำหนด"}</p>
+                </div>
+                <Badge tone="info">{people.length} คน</Badge>
+                <Button variant="ghost" onClick={() => setOpen(open === d.code ? null : d.code)}>
+                  {open === d.code ? "ซ่อนรายชื่อ" : "ดูรายชื่อ"}
+                </Button>
+                <Button variant="ghost" icon={<Pencil size={14} />} onClick={() => setForm({ code: d.code })}>
+                  แก้ไข
+                </Button>
+              </div>
+              {open === d.code && (
+                <div className="divide-y divide-slate-100 border-t border-slate-100 text-[13px] dark:divide-slate-800 dark:border-slate-800">
+                  {people.length === 0 && <p className="px-4 py-2 text-slate-500">ยังไม่มีพนักงาน</p>}
+                  {people.map((e) => (
+                    <div key={e.code} className="flex items-center gap-3 px-4 py-2">
+                      <span className="w-20 tabular-nums text-slate-500">{e.code}</span>
+                      <span className="flex-1">{fullName(e)}</span>
+                      <span className="w-48 text-slate-500">{e.position}</span>
+                      <span className="w-28 text-right tabular-nums">{payText(e)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {form && <DepartmentForm code={form.code} onClose={() => setForm(null)} />}
+    </div>
+  );
+}
+
+const KINDS = ["ทั้งหมด", "รับเข้าทำงาน", "ผ่านทดลองงาน", "ปรับเงินเดือน", "เปลี่ยนตำแหน่ง", "ลาออก"];
+
+export function MovementsSection() {
+  useData();
+  const [kind, setKind] = useState("ทั้งหมด");
+  const [year, setYear] = useState(TODAY.slice(0, 4));
+  const years = [...new Set(MOVEMENTS.map((m) => m.date.slice(0, 4)))].sort().reverse();
+  const rows = MOVEMENTS.filter((m) => (kind === "ทั้งหมด" || m.kind === kind) && (!year || m.date.startsWith(year)))
+    .map((m, i) => ({ ...m, id: \`\${m.date}-\${m.employee}-\${i}\` }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const columns: Column<Movement & { id: string }>[] = [
+    { key: "date", header: "วันที่มีผล", cell: (m) => thaiDate(m.date), sort: (a, b) => a.date.localeCompare(b.date) },
+    { key: "who", header: "พนักงาน", cell: (m) => \`\${m.employee} · \${fullName(employeeOf(m.employee)!)}\` },
+    { key: "kind", header: "รายการ", cell: (m) => <Badge tone={m.kind === "ลาออก" ? "bad" : m.kind === "รับเข้าทำงาน" ? "ok" : "info"}>{m.kind}</Badge> },
+    { key: "from", header: "จาก", cell: (m) => <span className="text-slate-500">{m.from || "—"}</span> },
+    { key: "to", header: "เป็น", cell: (m) => m.to || "—" },
+    { key: "note", header: "หมายเหตุ", cell: (m) => <span className="text-slate-500">{m.note || "—"}</span> },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented options={KINDS} value={kind} onChange={setKind} counts={Object.fromEntries(KINDS.map((k) => [k, MOVEMENTS.filter((m) => (k === "ทั้งหมด" || m.kind === k) && (!year || m.date.startsWith(year))).length]))} />
+        <select className={FIELD + " ml-auto w-36"} value={year} onChange={(e) => setYear(e.target.value)}>
+          <option value="">ทุกปี</option>
+          {years.map((y) => (
+            <option key={y} value={y}>
+              ปี {Number(y) + 543}
+            </option>
+          ))}
+        </select>
+        <Button
+          variant="secondary"
+          icon={<Download size={14} />}
+          onClick={() => downloadCsv(\`ความเคลื่อนไหวพนักงาน-\${TODAY}.csv\`, ["วันที่มีผล", "รหัส", "ชื่อ", "รายการ", "จาก", "เป็น", "หมายเหตุ"], rows.map((m) => [m.date, m.employee, fullName(employeeOf(m.employee)!), m.kind, m.from, m.to, m.note]))}
+        >
+          ส่งออก Excel
+        </Button>
+      </div>
+      <DataTable rows={rows} columns={columns} getId={(m) => m.id} empty="ไม่มีความเคลื่อนไหวในเงื่อนไขนี้" />
+      <Note tone="info">บันทึกความเคลื่อนไหวใหม่จากเมนู ⋯ ในรายชื่อพนักงาน: ผ่านทดลองงาน ปรับเงินเดือน เปลี่ยนตำแหน่ง/ย้ายแผนก และลาออก</Note>
+    </div>
+  );
+}
+
+const SAMPLE = [
+  IMPORT_HEADER.join(","),
+  "นาย,สมชาย,ตัวอย่าง,1103700099999,ฝ่ายคลังสินค้าและจัดส่ง,พนักงานคลัง,2026-10-01,รายวัน,420,กรุงไทย,234-5-67890-1",
+  "นางสาว,สมหญิง,ตัวอย่าง,1103700099981,ฝ่ายขาย,พนักงานขาย,2026-10-01,รายเดือน,19000,กสิกรไทย,345-6-78901-2",
+].join("\\n");
+
+export function ImportSection() {
+  useData();
+  const [text, setText] = useState("");
+  const [preview, setPreview] = useState<ReturnType<typeof previewImport> | null>(null);
+  const check = (t: string) => {
+    setText(t);
+    setPreview(t.trim() ? previewImport(t) : null);
+  };
+  return (
+    <div className="space-y-4">
+      <ol className="grid gap-3 sm:grid-cols-3">
+        {[
+          ["ดาวน์โหลดแบบฟอร์ม", "ไฟล์ CSV เปิดด้วย Excel ได้ มีหัวตารางและตัวอย่าง 2 แถว"],
+          ["กรอกข้อมูลพนักงาน", "แผนกต้องตรงกับชื่อในโครงสร้างองค์กร วันที่เป็น ปปปป-ดด-วว (ค.ศ.)"],
+          ["อัปโหลดแล้วตรวจ", "ระบบตรวจทุกแถว แถวที่ผิดบอกเหตุผล นำเข้าเฉพาะแถวที่ผ่าน"],
+        ].map(([t, d], i) => (
+          <li key={t} className="rounded-xl border border-slate-200 p-3 text-[13px] dark:border-slate-700">
+            <p className="font-semibold">
+              {i + 1}. {t}
+            </p>
+            <p className="text-slate-500">{d}</p>
+          </li>
+        ))}
+      </ol>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="secondary"
+          icon={<Download size={14} />}
+          onClick={() => {
+            const [head, ...body] = SAMPLE.split("\\n");
+            downloadCsv("แบบฟอร์มนำเข้าพนักงาน.csv", head.split(","), body.map((l) => l.split(",")));
+          }}
+        >
+          ดาวน์โหลดแบบฟอร์ม
+        </Button>
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3.5 py-2 text-[13px] font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+          <Upload size={14} />
+          เลือกไฟล์ CSV
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (file) check(await file.text());
+              e.target.value = "";
+            }}
+          />
+        </label>
+        <Button variant="ghost" onClick={() => check(SAMPLE)}>
+          ลองด้วยข้อมูลตัวอย่าง
+        </Button>
+      </div>
+      <Field label="หรือวางข้อมูลจาก Excel (คั่นด้วยจุลภาค)">
+        <textarea className={FIELD + " w-full font-mono text-[12px]"} rows={5} value={text} onChange={(e) => check(e.target.value)} placeholder={IMPORT_HEADER.join(",")} />
+      </Field>
+      {preview && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2 text-[13px]">
+            <Badge tone="ok">พร้อมนำเข้า {preview.rows.length} แถว</Badge>
+            {preview.errors.length > 0 && <Badge tone="bad">มีปัญหา {preview.errors.length} แถว</Badge>}
+            <Button
+              className="ml-auto"
+              disabled={!preview.rows.length}
+              onClick={() => {
+                const added = importEmployees(preview.rows);
+                notify(\`นำเข้าพนักงาน \${added.length} คนแล้ว (\${added[0].code}–\${added.at(-1)!.code})\`);
+                check("");
+              }}
+            >
+              นำเข้า {preview.rows.length} คน
+            </Button>
+          </div>
+          {preview.errors.length > 0 && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[13px] text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+              {preview.errors.map((e) => (
+                <p key={e.row}>
+                  แถวที่ {e.row}: {e.message}
+                </p>
+              ))}
+            </div>
+          )}
+          {preview.rows.length > 0 && (
+            <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+              <table className="w-full text-[13px]">
+                <thead className="bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60">
+                  <tr>
+                    {["ชื่อ", "เลขบัตรประชาชน", "แผนก", "ตำแหน่ง", "เริ่มงาน", "ค่าจ้าง", "บัญชี"].map((h) => (
+                      <th key={h} className="px-3 py-2 text-left font-medium">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {preview.rows.map((r: EmployeeInput) => (
+                    <tr key={r.idCard} className="border-t border-slate-100 dark:border-slate-800">
+                      <td className="px-3 py-1.5">{fullName(r)}</td>
+                      <td className="px-3 py-1.5 tabular-nums">{r.idCard}</td>
+                      <td className="px-3 py-1.5">{departmentOf(r.department)?.name}</td>
+                      <td className="px-3 py-1.5">{r.position}</td>
+                      <td className="px-3 py-1.5">{thaiDate(r.startDate)}</td>
+                      <td className="px-3 py-1.5 tabular-nums">
+                        {r.payType} {payText(r)}
+                      </td>
+                      <td className="px-3 py-1.5">
+                        {r.bankName} {r.bankAccount}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+`,
+
+  "pe/people.tsx": `import { useState } from "react";
+import { Download, Plus } from "lucide-react";
+import { Badge, Button, FIELD, Note, Segmented } from "../ui";
+import { DataTable, Field, FormModal, downloadCsv, money, notify, useData } from "../kit";
+import type { Column } from "../kit";
+import {
+  BANKS, DEPARTMENTS, EMPLOYEES, EMPLOYMENT_TYPES, MOVEMENTS, PREFIXES, TAX_CONDITIONS, TODAY, adjustSalary, changePosition, departmentOf, employeeErrors,
+  employeeOf, fullName, hireEmployee, passProbation, payText, resign, serviceText, thaiDate, updateEmployee,
+} from "./data";
+import type { Employee, EmployeeInput, MovementKind, PayType } from "./data";
+import { ActionMenu, Check, Num, Pick, Txt } from "./inputs";
+
+/**
+ * รายชื่อพนักงาน — ทะเบียน ฟอร์มข้อมูลพนักงาน แฟ้มพนักงาน และคำสั่งความเคลื่อนไหว
+ * (ผ่านทดลองงาน ปรับเงินเดือน เปลี่ยนตำแหน่ง ลาออก)
+ */
+
+const blank = (): EmployeeInput => ({
+  prefix: "นาย", firstName: "", lastName: "", firstNameEn: "", lastNameEn: "", nickname: "", idCard: "", birthDate: "", phone: "", email: "", address: "",
+  department: DEPARTMENTS[0]?.code ?? "", position: "", startDate: TODAY, probationDays: 119, employmentType: "พนักงานประจำ",
+  payType: "รายเดือน", salary: 0, dayRate: 0, sso: true, pvdRate: 0, taxCondition: "หัก ณ ที่จ่าย",
+  spouse: false, children: 0, otherAllowance: 0, bankName: BANKS[0], bankAccount: "",
+});
+
+const toInput = (e: Employee): EmployeeInput => {
+  const { code: _c, probationEnd: _p, probationPassed: _pp, status: _s, endDate: _e, endReason: _r, ...rest } = e;
+  return { ...rest };
+};
+
+export const stateOf = (e: Employee) => (e.status === "ลาออก" ? "ลาออก" : e.probationPassed ? "ทำงานอยู่" : "ทดลองงาน");
+export function StateBadge({ e }: { e: Employee }) {
+  const s = stateOf(e);
+  return (
+    <Badge tone={s === "ลาออก" ? "idle" : s === "ทดลองงาน" ? "warn" : "ok"} dot>
+      {s}
+    </Badge>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+      <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">{title}</p>
+      {children}
+    </div>
+  );
+}
+
+export function EmployeeForm({ code, onClose, onSaved }: { code?: string; onClose: () => void; onSaved: (code: string) => void }) {
+  const was = code ? employeeOf(code) : undefined;
+  const [f, setF] = useState<EmployeeInput>(was ? toInput(was) : blank());
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const set = (patch: Partial<EmployeeInput>) => setF((x) => ({ ...x, ...patch }));
+  const save = () => {
+    const e = employeeErrors(was ? { ...f, department: was.department, position: was.position, salary: was.salary, dayRate: was.dayRate, payType: was.payType, startDate: was.startDate } : f, was?.code);
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    try {
+      const saved = was ? updateEmployee(was.code, f) : hireEmployee(f);
+      notify(was ? \`บันทึกข้อมูล \${fullName(saved)} แล้ว\` : \`รับ \${fullName(saved)} เข้าทำงานแล้ว (\${saved.code})\`);
+      onSaved(saved.code);
+    } catch (err) {
+      setErrors({ firstName: err instanceof Error ? err.message : "บันทึกไม่สำเร็จ" });
+    }
+  };
+  return (
+    <FormModal open size="xl" title={was ? \`แก้ไขข้อมูล \${fullName(was)}\` : "เพิ่มพนักงาน"} subtitle={was ? "เงินเดือน ตำแหน่ง และแผนก เปลี่ยนจากเมนูความเคลื่อนไหวเพื่อเก็บประวัติ" : "รหัสพนักงานออกให้เมื่อบันทึก"} onClose={onClose}>
+      <div className="space-y-4">
+        <Section title="ข้อมูลส่วนตัว">
+          <div className="grid gap-3 sm:grid-cols-4">
+            <Field label="คำนำหน้า">
+              <Pick value={f.prefix} onChange={(v) => set({ prefix: v })} options={PREFIXES.map((p) => ({ value: p, label: p }))} />
+            </Field>
+            <Field label="ชื่อ" error={errors.firstName}>
+              <Txt value={f.firstName} onChange={(v) => set({ firstName: v })} error={!!errors.firstName} />
+            </Field>
+            <Field label="นามสกุล">
+              <Txt value={f.lastName} onChange={(v) => set({ lastName: v })} error={!!errors.firstName} />
+            </Field>
+            <Field label="ชื่อเล่น">
+              <Txt value={f.nickname} onChange={(v) => set({ nickname: v })} />
+            </Field>
+            <Field label="ชื่อ (อังกฤษ)">
+              <Txt value={f.firstNameEn} onChange={(v) => set({ firstNameEn: v })} />
+            </Field>
+            <Field label="นามสกุล (อังกฤษ)">
+              <Txt value={f.lastNameEn} onChange={(v) => set({ lastNameEn: v })} />
+            </Field>
+            <Field label="เลขบัตรประชาชน" error={errors.idCard}>
+              <Txt value={f.idCard} onChange={(v) => set({ idCard: v })} error={!!errors.idCard} placeholder="13 หลัก" />
+            </Field>
+            <Field label="วันเกิด">
+              <Txt type="date" value={f.birthDate} onChange={(v) => set({ birthDate: v })} />
+            </Field>
+            <Field label="โทรศัพท์">
+              <Txt value={f.phone} onChange={(v) => set({ phone: v })} />
+            </Field>
+            <Field label="อีเมล">
+              <Txt value={f.email} onChange={(v) => set({ email: v })} />
+            </Field>
+            <div className="sm:col-span-2">
+              <Field label="ที่อยู่">
+                <Txt value={f.address} onChange={(v) => set({ address: v })} />
+              </Field>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="การจ้างงาน">
+          {was ? (
+            <Note tone="info">
+              {departmentOf(was.department)?.name} · {was.position} · เริ่มงาน {thaiDate(was.startDate)} · {was.payType} {payText(was)} บาท
+            </Note>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-4">
+              <Field label="แผนก" error={errors.department}>
+                <Pick value={f.department} onChange={(v) => set({ department: v })} options={DEPARTMENTS.map((d) => ({ value: d.code, label: d.name }))} />
+              </Field>
+              <Field label="ตำแหน่ง" error={errors.position}>
+                <Txt value={f.position} onChange={(v) => set({ position: v })} error={!!errors.position} />
+              </Field>
+              <Field label="วันเริ่มงาน" error={errors.startDate}>
+                <Txt type="date" value={f.startDate} onChange={(v) => set({ startDate: v })} />
+              </Field>
+              <Field label="ทดลองงาน (วัน)" hint="0 = ไม่มีทดลองงาน">
+                <Num value={f.probationDays} onChange={(v) => set({ probationDays: v })} min={0} step="1" />
+              </Field>
+              <Field label="ประเภทการจ้าง">
+                <Pick value={f.employmentType} onChange={(v) => set({ employmentType: v as EmployeeInput["employmentType"] })} options={EMPLOYMENT_TYPES.map((t) => ({ value: t, label: t }))} />
+              </Field>
+              <Field label="ประเภทค่าจ้าง">
+                <Pick value={f.payType} onChange={(v) => set({ payType: v as PayType })} options={["รายเดือน", "รายวัน"].map((t) => ({ value: t, label: t }))} />
+              </Field>
+              <Field label={f.payType === "รายเดือน" ? "เงินเดือน (บาท)" : "ค่าจ้างต่อวัน (บาท)"} error={errors.salary}>
+                <Num value={f.payType === "รายเดือน" ? f.salary : f.dayRate} onChange={(v) => set(f.payType === "รายเดือน" ? { salary: v } : { dayRate: v })} min={0} error={!!errors.salary} />
+              </Field>
+            </div>
+          )}
+        </Section>
+
+        <Section title="ประกันสังคม กองทุน และภาษี">
+          <div className="grid gap-3 sm:grid-cols-4">
+            <div className="flex items-end pb-2">
+              <Check checked={f.sso} onChange={(v) => set({ sso: v })} label="อยู่ในระบบประกันสังคม" />
+            </div>
+            <Field label="สะสมกองทุนสำรองเลี้ยงชีพ (%)" error={errors.pvdRate} hint="0 = ไม่เป็นสมาชิก">
+              <Num value={f.pvdRate} onChange={(v) => set({ pvdRate: v })} min={0} />
+            </Field>
+            <Field label="เงื่อนไขการหักภาษี">
+              <Pick value={f.taxCondition} onChange={(v) => set({ taxCondition: v as EmployeeInput["taxCondition"] })} options={TAX_CONDITIONS.map((t, i) => ({ value: t, label: \`(\${i + 1}) \${t}\` }))} />
+            </Field>
+            <div className="flex items-end pb-2">
+              <Check checked={f.spouse} onChange={(v) => set({ spouse: v })} label="ลดหย่อนคู่สมรส" />
+            </div>
+            <Field label="บุตรที่ลดหย่อนได้ (คน)" error={errors.children}>
+              <Num value={f.children} onChange={(v) => set({ children: v })} min={0} step="1" />
+            </Field>
+            <Field label="ลดหย่อนอื่นต่อปี (บาท)" hint="เช่น เบี้ยประกันชีวิต ดอกเบี้ยบ้าน">
+              <Num value={f.otherAllowance} onChange={(v) => set({ otherAllowance: v })} min={0} />
+            </Field>
+          </div>
+        </Section>
+
+        <Section title="บัญชีรับเงินเดือน">
+          <div className="grid gap-3 sm:grid-cols-4">
+            <Field label="ธนาคาร">
+              <Pick value={f.bankName} onChange={(v) => set({ bankName: v })} options={BANKS.map((b) => ({ value: b, label: b }))} />
+            </Field>
+            <Field label="เลขที่บัญชี" error={errors.bankAccount}>
+              <Txt value={f.bankAccount} onChange={(v) => set({ bankAccount: v })} error={!!errors.bankAccount} />
+            </Field>
+          </div>
+        </Section>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button onClick={save}>{was ? "บันทึกการแก้ไข" : "เพิ่มพนักงาน"}</Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+export type MoveAct = { kind: Exclude<MovementKind, "รับเข้าทำงาน">; employee: string };
+
+export function MoveDialog({ act, onClose }: { act: MoveAct; onClose: () => void }) {
+  const e = employeeOf(act.employee)!;
+  const [date, setDate] = useState(act.kind === "ผ่านทดลองงาน" ? e.probationEnd : TODAY);
+  const [amount, setAmount] = useState(e.payType === "รายเดือน" ? e.salary : e.dayRate);
+  const [department, setDepartment] = useState(e.department);
+  const [position, setPosition] = useState(e.position);
+  const [note, setNote] = useState("");
+  const [problem, setProblem] = useState("");
+  const run = () => {
+    try {
+      if (act.kind === "ผ่านทดลองงาน") passProbation(e.code, date);
+      if (act.kind === "ปรับเงินเดือน") adjustSalary(e.code, date, amount, note);
+      if (act.kind === "เปลี่ยนตำแหน่ง") changePosition(e.code, date, department, position, note);
+      if (act.kind === "ลาออก") resign(e.code, date, note);
+      notify(\`บันทึก\${act.kind}ของ \${fullName(e)} แล้ว\`, act.kind === "ลาออก" ? "warn" : "ok");
+      onClose();
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
+    }
+  };
+  return (
+    <FormModal open title={\`\${act.kind} · \${fullName(e)}\`} subtitle={\`\${e.code} · \${departmentOf(e.department)?.name} · \${e.position}\`} onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="วันที่มีผล">
+          <Txt type="date" value={date} onChange={setDate} />
+        </Field>
+        {act.kind === "ปรับเงินเดือน" && (
+          <Field label={e.payType === "รายเดือน" ? "เงินเดือนใหม่ (บาท)" : "ค่าจ้างต่อวันใหม่ (บาท)"} hint={\`เดิม \${payText(e)} บาท\`}>
+            <Num value={amount} onChange={setAmount} min={0} />
+          </Field>
+        )}
+        {act.kind === "เปลี่ยนตำแหน่ง" && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="แผนก">
+              <Pick value={department} onChange={setDepartment} options={DEPARTMENTS.map((d) => ({ value: d.code, label: d.name }))} />
+            </Field>
+            <Field label="ตำแหน่ง">
+              <Txt value={position} onChange={setPosition} />
+            </Field>
+          </div>
+        )}
+        {act.kind === "ผ่านทดลองงาน" ? (
+          <Note tone="info">ครบทดลองงาน {thaiDate(e.probationEnd)} · เปลี่ยนเป็น{e.employmentType}</Note>
+        ) : (
+          <Field label={act.kind === "ลาออก" ? "เหตุผลที่ลาออก" : "หมายเหตุ"}>
+            <Txt value={note} onChange={setNote} placeholder={act.kind === "ลาออก" ? "เช่น ได้งานใหม่" : "ไม่บังคับ"} />
+          </Field>
+        )}
+        {act.kind === "ลาออก" && <Note tone="warn">หลังวันลาออก พนักงานไม่อยู่ในรอบเงินเดือนถัดไป รอบเดือนที่ลาออกคิดตามวันที่ยังทำงาน</Note>}
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button variant={act.kind === "ลาออก" ? "danger" : "primary"} onClick={run}>
+            บันทึก{act.kind}
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+export const moveSteps = (e: Employee, act: (a: MoveAct) => void) =>
+  e.status === "ลาออก"
+    ? []
+    : [
+        ...(!e.probationPassed ? [{ label: "ผ่านทดลองงาน", run: () => act({ kind: "ผ่านทดลองงาน", employee: e.code }) }] : []),
+        { label: "ปรับเงินเดือน", run: () => act({ kind: "ปรับเงินเดือน", employee: e.code }) },
+        { label: "เปลี่ยนตำแหน่ง/ย้ายแผนก", run: () => act({ kind: "เปลี่ยนตำแหน่ง", employee: e.code }) },
+        { label: "บันทึกลาออก", run: () => act({ kind: "ลาออก", employee: e.code }), danger: true },
+      ];
+
+export function EmployeeRecord({ code, onEdit, act }: { code: string; onEdit: () => void; act: (a: MoveAct) => void }) {
+  useData();
+  const e = employeeOf(code)!;
+  const moves = MOVEMENTS.filter((m) => m.employee === code).sort((a, b) => b.date.localeCompare(a.date));
+  const row = (label: string, value: React.ReactNode) => (
+    <>
+      <dt className="text-slate-500">{label}</dt>
+      <dd>{value || "—"}</dd>
+    </>
+  );
+  return (
+    <div className="space-y-3 text-[13px]">
+      <div className="flex flex-wrap items-center gap-2">
+        <StateBadge e={e} />
+        <span className="text-slate-500">อายุงาน {serviceText(e.startDate, e.endDate ?? TODAY)}</span>
+        <div className="ml-auto flex gap-2">
+          {moveSteps(e, act).length > 0 && <ActionMenu label="ความเคลื่อนไหว" steps={moveSteps(e, act)} />}
+          <Button variant="secondary" onClick={onEdit}>
+            แก้ไขข้อมูล
+          </Button>
+        </div>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          {row("ชื่อ (อังกฤษ)", \`\${e.firstNameEn} \${e.lastNameEn}\`.trim())}
+          {row("ชื่อเล่น", e.nickname)}
+          {row("เลขบัตรประชาชน", <span className="tabular-nums">{e.idCard}</span>)}
+          {row("วันเกิด", e.birthDate && thaiDate(e.birthDate))}
+          {row("โทรศัพท์", e.phone)}
+          {row("อีเมล", e.email)}
+          {row("ธนาคาร", \`\${e.bankName} \${e.bankAccount}\`)}
+        </dl>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          {row("แผนก", departmentOf(e.department)?.name)}
+          {row("ตำแหน่ง", e.position)}
+          {row("เริ่มงาน", thaiDate(e.startDate))}
+          {row("ทดลองงาน", e.probationPassed ? "ผ่านแล้ว" : \`ถึง \${thaiDate(e.probationEnd)}\`)}
+          {row("ค่าจ้าง", \`\${e.payType} \${payText(e)} บาท\`)}
+          {row("ประกันสังคม", e.sso ? "อยู่ในระบบ" : "ไม่อยู่ในระบบ")}
+          {row("กองทุนสำรองเลี้ยงชีพ", e.pvdRate ? \`สะสม \${e.pvdRate}%\` : "ไม่เป็นสมาชิก")}
+          {row("ภาษี", \`\${e.taxCondition}\${e.spouse ? " · คู่สมรส" : ""}\${e.children ? \` · บุตร \${e.children} คน\` : ""}\${e.otherAllowance ? \` · ลดหย่อนอื่น \${money(e.otherAllowance)}\` : ""}\`)}
+          {e.endDate && row("ลาออก", \`\${thaiDate(e.endDate)} · \${e.endReason}\`)}
+        </dl>
+      </div>
+      <p className="text-[12px] text-slate-500">ความเคลื่อนไหว</p>
+      <ol className="space-y-1.5 border-l border-slate-200 pl-4 dark:border-slate-700">
+        {moves.map((m, i) => (
+          <li key={i}>
+            <span className="tabular-nums text-slate-500">{thaiDate(m.date)}</span> · <span className="font-medium">{m.kind}</span>
+            {m.from && \` จาก \${m.from}\`}
+            {m.to && \` → \${m.to}\`}
+            {m.note && <span className="text-slate-500"> ({m.note})</span>}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+const TABS = ["ทำงานอยู่", "ทดลองงาน", "รายเดือน", "รายวัน", "ลาออก"];
+
+export function PeopleSection() {
+  useData();
+  const [tab, setTab] = useState("ทำงานอยู่");
+  const [dept, setDept] = useState("");
+  const [q, setQ] = useState("");
+  const [form, setForm] = useState<{ code?: string } | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [act, setAct] = useState<MoveAct | null>(null);
+  const inTab = (e: Employee, t: string) =>
+    t === "ลาออก" ? e.status === "ลาออก" : e.status === "ทำงานอยู่" && (t === "ทำงานอยู่" || (t === "ทดลองงาน" ? !e.probationPassed : e.payType === t));
+  const needle = q.trim().toLowerCase();
+  const rows = EMPLOYEES.filter((e) => inTab(e, tab) && (!dept || e.department === dept)).filter(
+    (e) => !needle || [e.code, e.firstName, e.lastName, e.nickname, e.position, e.idCard, e.firstNameEn, e.lastNameEn].some((x) => x.toLowerCase().includes(needle)),
+  );
+  const columns: Column<Employee>[] = [
+    { key: "code", header: "รหัส", cell: (e) => <span className="tabular-nums text-slate-500">{e.code}</span>, sort: (a, b) => a.code.localeCompare(b.code) },
+    {
+      key: "name",
+      header: "ชื่อ-นามสกุล",
+      cell: (e) => (
+        <div>
+          <p className="font-medium">{fullName(e)}</p>
+          {e.nickname && <p className="text-[12px] text-slate-500">({e.nickname})</p>}
+        </div>
+      ),
+      sort: (a, b) => a.firstName.localeCompare(b.firstName),
+    },
+    { key: "dept", header: "แผนก", cell: (e) => departmentOf(e.department)?.name },
+    { key: "pos", header: "ตำแหน่ง", cell: (e) => e.position },
+    { key: "start", header: "วันเริ่มงาน", cell: (e) => thaiDate(e.startDate), sort: (a, b) => a.startDate.localeCompare(b.startDate) },
+    { key: "pay", header: "ค่าจ้าง", align: "right", cell: (e) => <span className="tabular-nums">{payText(e)}</span>, sort: (a, b) => a.salary + a.dayRate * 26 - (b.salary + b.dayRate * 26) },
+    { key: "state", header: "สถานะ", cell: (e) => <StateBadge e={e} /> },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented options={TABS} value={tab} onChange={setTab} counts={Object.fromEntries(TABS.map((t) => [t, EMPLOYEES.filter((e) => inTab(e, t)).length]))} />
+        <select className={FIELD + " ml-auto w-48"} value={dept} onChange={(e) => setDept(e.target.value)}>
+          <option value="">ทุกแผนก</option>
+          {DEPARTMENTS.map((d) => (
+            <option key={d.code} value={d.code}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+        <input className={FIELD + " w-full max-w-56"} placeholder="ค้นหาชื่อ รหัส ตำแหน่ง" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Button
+          variant="secondary"
+          icon={<Download size={14} />}
+          onClick={() =>
+            downloadCsv(
+              \`รายชื่อพนักงาน-\${TODAY}.csv\`,
+              ["รหัส", "คำนำหน้า", "ชื่อ", "นามสกุล", "ชื่อเล่น", "เลขบัตรประชาชน", "แผนก", "ตำแหน่ง", "วันเริ่มงาน", "ประเภทค่าจ้าง", "ค่าจ้าง", "ธนาคาร", "เลขที่บัญชี", "สถานะ"],
+              rows.map((e) => [e.code, e.prefix, e.firstName, e.lastName, e.nickname, e.idCard, departmentOf(e.department)?.name ?? "", e.position, e.startDate, e.payType, e.payType === "รายเดือน" ? e.salary : e.dayRate, e.bankName, e.bankAccount, stateOf(e)]),
+            )
+          }
+        >
+          ส่งออก Excel
+        </Button>
+        <Button icon={<Plus size={14} />} onClick={() => setForm({})}>
+          เพิ่มพนักงาน
+        </Button>
+      </div>
+      <DataTable
+        rows={rows}
+        columns={columns}
+        getId={(e) => e.code}
+        onOpen={(e) => setViewing(e.code)}
+        trailing={(e) => <ActionMenu steps={[{ label: "ดูแฟ้มพนักงาน", run: () => setViewing(e.code) }, { label: "แก้ไขข้อมูล", run: () => setForm({ code: e.code }) }, ...moveSteps(e, setAct)]} />}
+        empty="ไม่พบพนักงานที่ตรงกับเงื่อนไข"
+      />
+      {form && (
+        <EmployeeForm
+          code={form.code}
+          onClose={() => setForm(null)}
+          onSaved={(c) => {
+            setForm(null);
+            setViewing(c);
+          }}
+        />
+      )}
+      <FormModal open={viewing !== null} size="lg" title={viewing ? \`\${viewing} \${fullName(employeeOf(viewing)!)}\` : ""} onClose={() => setViewing(null)}>
+        {viewing && (
+          <EmployeeRecord
+            code={viewing}
+            onEdit={() => {
+              setForm({ code: viewing });
+              setViewing(null);
+            }}
+            act={(a) => {
+              setViewing(null);
+              setAct(a);
+            }}
+          />
+        )}
+      </FormModal>
+      {act && <MoveDialog act={act} onClose={() => setAct(null)} />}
+    </div>
+  );
+}
+`,
+
+  "pe/screen.tsx": `import { useState } from "react";
+import { ArrowRight, Cake, CalendarClock, Plus, UserMinus, UserPlus, Users } from "lucide-react";
+import { Button, Card, Donut, Note, PageHead, StatStrip, swatchFor } from "../ui";
+import { useData } from "../kit";
+import { DEPARTMENTS, EMPLOYEES, MOVEMENTS, TODAY, addDays, employeeOf, fullName, thaiDate } from "./data";
+import { EmployeeForm, EmployeeRecord, MoveDialog } from "./people";
+import type { MoveAct } from "./people";
+import { ImportSection, MovementsSection, OrgSection } from "./org";
+import { PeopleSection } from "./people";
+import { FormModal } from "../kit";
+
+/**
+ * พนักงานและองค์กร — ทะเบียนพนักงานของระบบ Payroll โครงสร้างองค์กร ความเคลื่อนไหว
+ * และนำเข้าข้อมูลพนักงาน รอบเงินเดือนและการลาอ่านพนักงานจากที่นี่
+ */
+
+const TABS = ["รายชื่อพนักงาน", "โครงสร้างองค์กร", "ความเคลื่อนไหวพนักงาน", "นำเข้าข้อมูลพนักงาน"];
+
+function Overview({ onOpenSection, onNew, onView }: { onOpenSection?: (i: number) => void; onNew: () => void; onView: (code: string) => void }) {
+  useData();
+  const staff = EMPLOYEES.filter((e) => e.status === "ทำงานอยู่");
+  const year = TODAY.slice(0, 4);
+  const joined = EMPLOYEES.filter((e) => e.startDate.startsWith(year));
+  const left = EMPLOYEES.filter((e) => e.endDate?.startsWith(year));
+  const probation = staff.filter((e) => !e.probationPassed).sort((a, b) => a.probationEnd.localeCompare(b.probationEnd));
+  const month = TODAY.slice(5, 7);
+  const birthdays = staff.filter((e) => e.birthDate.slice(5, 7) === month).sort((a, b) => a.birthDate.slice(8).localeCompare(b.birthDate.slice(8)));
+  const recent = [...MOVEMENTS].sort((a, b) => b.date.localeCompare(a.date)).filter((m) => m.date <= TODAY).slice(0, 7);
+  const go = (tab: string) => onOpenSection?.(TABS.indexOf(tab));
+  return (
+    <div className="space-y-4">
+      <PageHead
+        title="พนักงานและองค์กร"
+        meta={\`ภาพรวม ณ \${thaiDate(TODAY)} · \${DEPARTMENTS.length} แผนก\`}
+        right={
+          <Button icon={<Plus size={14} />} onClick={onNew}>
+            เพิ่มพนักงาน
+          </Button>
+        }
+      />
+      <StatStrip
+        title="ตัวเลขสำคัญ"
+        icon={<Users size={15} />}
+        cells={[
+          { icon: <Users size={15} />, label: "พนักงานที่ทำงานอยู่", value: String(staff.length), sub: \`รายเดือน \${staff.filter((e) => e.payType === "รายเดือน").length} · รายวัน \${staff.filter((e) => e.payType === "รายวัน").length}\` },
+          { icon: <UserPlus size={15} />, label: \`รับเข้าปี \${Number(year) + 543}\`, value: String(joined.length), sub: "คน" },
+          { icon: <UserMinus size={15} />, label: \`ลาออกปี \${Number(year) + 543}\`, value: String(left.length), sub: "คน" },
+          { icon: <CalendarClock size={15} />, label: "อยู่ระหว่างทดลองงาน", value: String(probation.length), sub: probation[0] ? \`ครบคนแรก \${thaiDate(probation[0].probationEnd)}\` : "ไม่มี" },
+        ]}
+      />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card title="พนักงานแยกแผนก" subtitle="เฉพาะที่ทำงานอยู่" className="lg:col-span-2">
+          <div className="p-4">
+            <Donut segments={DEPARTMENTS.map((d) => ({ label: d.name, value: staff.filter((e) => e.department === d.code).length, swatch: swatchFor(d.code) }))} format={(n) => \`\${n} คน\`} center={<span className="text-[12px] text-slate-500">{staff.length} คน</span>} />
+          </div>
+        </Card>
+        <Card title="ครบทดลองงาน" subtitle="บันทึกผ่านทดลองงานจากแฟ้มพนักงาน">
+          <div className="space-y-2 p-4">
+            {probation.length === 0 && <Note tone="ok">ไม่มีพนักงานทดลองงาน</Note>}
+            {probation.map((e) => (
+              <button key={e.code} type="button" onClick={() => onView(e.code)} className="flex w-full items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-left text-[13px] hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50">
+                <span className="flex-1 truncate">{fullName(e)}</span>
+                <span className={"tabular-nums " + (e.probationEnd <= addDays(TODAY, 30) ? "font-semibold text-amber-600" : "text-slate-500")}>{thaiDate(e.probationEnd)}</span>
+                <ArrowRight size={14} className="text-slate-400" />
+              </button>
+            ))}
+          </div>
+        </Card>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card title="ความเคลื่อนไหวล่าสุด" className="lg:col-span-2" action={<Button variant="ghost" onClick={() => go("ความเคลื่อนไหวพนักงาน")}>ดูทั้งหมด</Button>}>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {recent.map((m, i) => (
+              <button key={i} type="button" onClick={() => onView(m.employee)} className="flex w-full items-center gap-3 px-4 py-2 text-left text-[13px] hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                <span className="w-24 tabular-nums text-slate-500">{thaiDate(m.date)}</span>
+                <span className="w-28 font-medium">{m.kind}</span>
+                <span className="flex-1 truncate">{fullName(employeeOf(m.employee)!)}</span>
+                <span className="truncate text-slate-500">{m.to}</span>
+              </button>
+            ))}
+          </div>
+        </Card>
+        <Card title="วันเกิดเดือนนี้" subtitle={\`\${birthdays.length} คน\`}>
+          <div className="space-y-2 p-4">
+            {birthdays.length === 0 && <p className="text-[13px] text-slate-500">ไม่มีวันเกิดเดือนนี้</p>}
+            {birthdays.map((e) => (
+              <div key={e.code} className="flex items-center gap-3 text-[13px]">
+                <Cake size={14} className="text-pink-500" />
+                <span className="flex-1">{fullName(e)}</span>
+                <span className="tabular-nums text-slate-500">{thaiDate(e.birthDate).slice(0, 5)}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+export default function PeScreen({ section, onOpenSection }: { section?: string; onOpenSection?: (index: number) => void }) {
+  useData();
+  const tab = section && TABS.includes(section) ? section : undefined;
+  const [form, setForm] = useState<{ code?: string } | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [act, setAct] = useState<MoveAct | null>(null);
+  const first = EMPLOYEES[0];
+  const doors = (
+    <div hidden data-fitt-index>
+      <button data-fitt-screen="ภาพรวมพนักงานและองค์กร" />
+      <button data-fitt-screen="เพิ่มพนักงาน" data-fitt-modal onClick={() => setForm({})} />
+      {first && <button data-fitt-screen="แฟ้มพนักงาน" data-fitt-modal onClick={() => setViewing(first.code)} />}
+    </div>
+  );
+  const dialogs = (
+    <>
+      {form && (
+        <EmployeeForm
+          code={form.code}
+          onClose={() => setForm(null)}
+          onSaved={(c) => {
+            setForm(null);
+            setViewing(c);
+          }}
+        />
+      )}
+      <FormModal open={viewing !== null} size="lg" title={viewing ? \`\${viewing} \${fullName(employeeOf(viewing)!)}\` : ""} onClose={() => setViewing(null)}>
+        {viewing && (
+          <EmployeeRecord
+            code={viewing}
+            onEdit={() => {
+              setForm({ code: viewing });
+              setViewing(null);
+            }}
+            act={(a) => {
+              setViewing(null);
+              setAct(a);
+            }}
+          />
+        )}
+      </FormModal>
+      {act && <MoveDialog act={act} onClose={() => setAct(null)} />}
+      {doors}
+    </>
+  );
+  if (!tab) {
+    return (
+      <>
+        <Overview onOpenSection={onOpenSection} onNew={() => setForm({})} onView={setViewing} />
+        {dialogs}
+      </>
+    );
+  }
+  const meta: Record<string, string> = {
+    รายชื่อพนักงาน: "ข้อมูลพนักงาน การจ้างงาน ประกันสังคม ภาษี และบัญชีรับเงินเดือน",
+    โครงสร้างองค์กร: "แผนก สายการบังคับบัญชา หัวหน้าแผนก และพนักงานในแต่ละแผนก",
+    ความเคลื่อนไหวพนักงาน: "รับเข้า ผ่านทดลองงาน ปรับเงินเดือน เปลี่ยนตำแหน่ง และลาออก ตามวันที่มีผล",
+    นำเข้าข้อมูลพนักงาน: "เพิ่มพนักงานหลายคนพร้อมกันจากไฟล์ CSV หรือวางจาก Excel",
+  };
+  return (
+    <div>
+      <PageHead title={tab} meta={meta[tab]} />
+      {tab === "รายชื่อพนักงาน" && <PeopleSection />}
+      {tab === "โครงสร้างองค์กร" && <OrgSection />}
+      {tab === "ความเคลื่อนไหวพนักงาน" && <MovementsSection />}
+      {tab === "นำเข้าข้อมูลพนักงาน" && <ImportSection />}
+      {dialogs}
+    </div>
+  );
+}
+`,
+
   "pp/data.ts": `import { commit } from "../kit";
 import { COMPANY as MM_COMPANY, FINISHED_GOODS, MATERIALS, TODAY, material, onOrderQty, postStockMove } from "../mm/data";
 
@@ -37301,6 +39466,1932 @@ function OrderRecord({ order, onAct }: { order: ProductionOrder; onAct: (a: Act)
             </ul>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+`,
+
+  "pr/data.ts": `import { commit } from "../kit";
+import { COMPANY, EMPLOYEES, TODAY, employedOn, employeeOf, fullName } from "../pe/data";
+import type { Employee } from "../pe/data";
+
+/**
+ * เงินเดือนและค่าจ้าง — รอบเงินเดือนรายเดือนและรายวัน คำนวณประกันสังคมและภาษีหัก ณ ที่จ่ายจริง
+ *
+ * กติกาปี 2569:
+ * - ประกันสังคม 5% ของค่าจ้างที่อยู่ระหว่าง 1,650–17,500 บาท (สูงสุด 875) ปัดเป็นบาท นายจ้างสมทบเท่ากัน
+ * - ภาษีหัก ณ ที่จ่ายแบบคำนวณทั้งปี: ค่าใช้จ่าย 50% ไม่เกิน 100,000 ลดหย่อนส่วนตัว 60,000
+ *   คู่สมรส 60,000 บุตรคนละ 30,000 ประกันสังคม กองทุนสำรองเลี้ยงชีพ และลดหย่อนอื่น แล้วคิดอัตราก้าวหน้า
+ * - เงินได้ไม่ประจำ (เช่น โบนัส) คิดภาษีส่วนที่ทำให้ภาษีทั้งปีเพิ่มขึ้น หักทั้งหมดในเดือนที่จ่าย
+ * - รอบที่อนุมัติแล้วเก็บตัวเลขไว้ตามวันอนุมัติ เงินเดือนที่ปรับภายหลังไม่ย้อนไปเปลี่ยนสลิปที่จ่ายแล้ว
+ */
+
+export { COMPANY, TODAY };
+
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/* -------------------------------------------------------------- settings */
+
+export const SETTINGS = {
+  ssoRate: 5,
+  ssoMinWage: 1650,
+  ssoMaxWage: 17500,
+  /** เลขที่บัญชีนายจ้างประกันสังคม และลำดับสาขา */
+  ssoAccount: "10-1234567-8",
+  ssoBranch: "000000",
+  /** กองทุนสงเคราะห์ลูกจ้าง — นายจ้างและลูกจ้างจ่ายเท่ากัน เริ่ม 1 ม.ค. 2570 สำหรับพนักงานที่ไม่ได้เป็นสมาชิกกองทุนสำรองเลี้ยงชีพ */
+  welfareStart: "2027-01-01",
+  welfareRate: 0.25,
+  /** บัญชีที่จ่ายเงินเดือน */
+  payAccount: "กสิกรไทย 123-1-23456-7",
+  /** วันจ่ายเงินเดือนประจำเดือน */
+  payDay: 25,
+};
+
+export function updateSettings(next: Partial<typeof SETTINGS>): typeof SETTINGS {
+  if (next.ssoRate !== undefined && (next.ssoRate < 0 || next.ssoRate > 10)) throw new Error("อัตราประกันสังคม 0–10%");
+  if (next.payDay !== undefined && (next.payDay < 1 || next.payDay > 31)) throw new Error("วันจ่ายเงินเดือน 1–31");
+  if (next.welfareRate !== undefined && (next.welfareRate < 0 || next.welfareRate > 5)) throw new Error("อัตรากองทุนสงเคราะห์ลูกจ้าง 0–5%");
+  return commit(() => Object.assign(SETTINGS, next));
+}
+
+/* ------------------------------------------------------------ the items */
+
+export type ItemKind = "เงินได้" | "รายการหัก";
+export type PayItem = {
+  code: string;
+  name: string;
+  kind: ItemKind;
+  /** เงินได้ตามมาตรา 40(1) ต้องคิดภาษี หรือไม่คิดภาษี */
+  tax: "40(1)" | "ไม่คิดภาษี";
+  /** นับเป็นค่าจ้างที่คิดประกันสังคม */
+  sso: boolean;
+  /** เงินได้ประจำ — ไม่ประจำ (เช่น โบนัส) คิดภาษีแบบส่วนเพิ่มของทั้งปี */
+  regular: boolean;
+  /** รายการหักที่ลดค่าจ้าง (ขาด สาย ลาไม่รับค่าจ้าง) — ลดทั้งเงินได้ที่คิดภาษีและประกันสังคม */
+  reducesPay: boolean;
+  active: boolean;
+};
+
+const add = (code: string, name: string, tax: PayItem["tax"], sso: boolean, regular = true): PayItem => ({ code, name, kind: "เงินได้", tax, sso, regular, reducesPay: false, active: true });
+const ded = (code: string, name: string, reducesPay = false): PayItem => ({ code, name, kind: "รายการหัก", tax: "40(1)", sso: reducesPay, regular: true, reducesPay, active: true });
+
+export const ITEMS: PayItem[] = [
+  add("A001", "ค่าล่วงเวลา 1.5 เท่า", "40(1)", true),
+  add("A002", "ค่าล่วงเวลา 2 เท่า", "40(1)", true),
+  add("A003", "ค่าล่วงเวลา 3 เท่า", "40(1)", true),
+  add("A004", "ค่าทำงานในวันหยุด", "40(1)", true),
+  add("A005", "ค่าคอมมิชชั่น", "40(1)", true),
+  add("A006", "เบี้ยขยัน", "40(1)", true),
+  add("A007", "ค่าตำแหน่ง", "40(1)", true),
+  add("A008", "ค่าครองชีพ", "40(1)", true),
+  add("A009", "ค่าวิชาชีพ", "40(1)", true),
+  add("A010", "ค่าภาษา", "40(1)", true),
+  add("A011", "ค่ากะ", "40(1)", true),
+  add("A012", "ค่าเดินทาง", "40(1)", false),
+  add("A013", "ค่าน้ำมันรถ", "40(1)", false),
+  add("A014", "ค่าโทรศัพท์", "40(1)", false),
+  add("A015", "ค่าอาหาร", "40(1)", false),
+  add("A016", "ค่าที่พัก", "40(1)", false),
+  add("A017", "โบนัส", "40(1)", false, false),
+  add("A018", "เงินรางวัล", "40(1)", false, false),
+  add("A019", "เงินช่วยเหลือ", "40(1)", false, false),
+  add("A020", "เบี้ยเลี้ยงเดินทาง (จ่ายตามจริง)", "ไม่คิดภาษี", false),
+  add("A021", "ค่ารักษาพยาบาล", "ไม่คิดภาษี", false),
+  add("A022", "ค่าชดเชยตามกฎหมาย", "40(1)", false, false),
+  add("A023", "ค่าจ้างตกเบิก", "40(1)", true, false),
+  add("A024", "ค่าตอบแทนพิเศษ", "40(1)", false, false),
+  add("A025", "เงินได้อื่นที่คิดภาษี", "40(1)", false),
+  add("A026", "เงินได้อื่นที่ไม่คิดภาษี", "ไม่คิดภาษี", false),
+  ded("D001", "หักขาดงาน", true),
+  ded("D002", "หักมาสาย", true),
+  ded("D003", "หักลาไม่รับค่าจ้าง", true),
+  ded("D004", "ผ่อนชำระเงินกู้บริษัท"),
+  ded("D005", "หักเงินเบิกล่วงหน้า"),
+  ded("D006", "กยศ."),
+  ded("D007", "อายัดเงินเดือน (กรมบังคับคดี)"),
+  ded("D008", "ค่าเสียหาย"),
+  ded("D009", "ค่าเครื่องแบบ"),
+  ded("D010", "เงินประกันการทำงาน"),
+  ded("D011", "สหกรณ์ออมทรัพย์"),
+  ded("D012", "หักคืนเงินจ่ายเกิน"),
+  ded("D013", "รายการหักอื่น"),
+];
+
+export const itemOf = (code: string) => ITEMS.find((i) => i.code === code);
+
+export function updateItem(code: string, patch: Partial<Pick<PayItem, "name" | "tax" | "sso" | "regular" | "active">>): PayItem {
+  const it = itemOf(code);
+  if (!it) throw new Error(\`ไม่พบรายการ \${code}\`);
+  if (patch.name !== undefined && !patch.name.trim()) throw new Error("ใส่ชื่อรายการ");
+  return commit(() => Object.assign(it, patch, patch.name ? { name: patch.name.trim() } : {}));
+}
+
+/* ----------------------------------------------------- the calculations */
+
+/** เงินสมทบประกันสังคมฝ่ายลูกจ้าง (ฝ่ายนายจ้างเท่ากัน) — ปัดเศษ 50 สตางค์ขึ้น */
+export function ssoOf(wage: number): number {
+  const held = Math.min(Math.max(wage, SETTINGS.ssoMinWage), SETTINGS.ssoMaxWage);
+  return Math.round((held * SETTINGS.ssoRate) / 100 + 1e-9);
+}
+
+export const TAX_BANDS: { upTo: number; rate: number }[] = [
+  { upTo: 150000, rate: 0 },
+  { upTo: 300000, rate: 5 },
+  { upTo: 500000, rate: 10 },
+  { upTo: 750000, rate: 15 },
+  { upTo: 1000000, rate: 20 },
+  { upTo: 2000000, rate: 25 },
+  { upTo: 5000000, rate: 30 },
+  { upTo: Infinity, rate: 35 },
+];
+
+/** ภาษีทั้งปีจากเงินได้สุทธิ ตามอัตราก้าวหน้า */
+export function annualTax(net: number): number {
+  let tax = 0;
+  let from = 0;
+  for (const b of TAX_BANDS) {
+    if (net <= from) break;
+    tax += ((Math.min(net, b.upTo) - from) * b.rate) / 100;
+    from = b.upTo;
+  }
+  return round2(tax);
+}
+
+type Allowance = { ssoMonth: number; pvdMonth: number; spouse: boolean; children: number; other: number };
+
+/** เงินได้สุทธิทั้งปีหลังหักค่าใช้จ่ายและลดหย่อน */
+function annualNet(income: number, regularYear: number, a: Allowance): number {
+  const expenses = Math.min(income * 0.5, 100000);
+  const pvd = Math.min(a.pvdMonth * 12, regularYear * 0.15, 500000);
+  return Math.max(0, income - expenses - 60000 - (a.spouse ? 60000 : 0) - a.children * 30000 - a.ssoMonth * 12 - pvd - a.other);
+}
+
+/** ภาษีของเดือน (ยังไม่ปัด): เงินได้ประจำคูณ 12 หาร 12 บวกส่วนเพิ่มทั้งปีของเงินได้ไม่ประจำ */
+function monthTaxRaw(regular: number, irregular: number, a: Allowance): number {
+  const year = regular * 12;
+  const base = annualTax(annualNet(year, year, a));
+  const withExtra = annualTax(annualNet(year + irregular, year, a));
+  return base / 12 + (withExtra - base);
+}
+
+/* ------------------------------------------------------------- the runs */
+
+export type RunKind = "รายเดือน" | "รายวัน";
+export type RunStatus = "ร่าง" | "อนุมัติแล้ว" | "ชำระเงินแล้ว";
+export type RunLine = { employee: string; days: number; items: { code: string; amount: number }[] };
+
+export type Slip = {
+  employee: string;
+  days: number;
+  base: number;
+  additions: { code: string; name: string; amount: number }[];
+  deductions: { code: string; name: string; amount: number }[];
+  /** เงินได้รวม = ค่าจ้าง + เงินได้ − รายการหักที่ลดค่าจ้าง */
+  gross: number;
+  /** เงินได้ตามมาตรา 40(1) ของเดือน (รวมภาษีที่บริษัทออกให้) */
+  taxable: number;
+  ssoWage: number;
+  sso: number;
+  ssoEmployer: number;
+  pvd: number;
+  pvdEmployer: number;
+  welfare: number;
+  welfareEmployer: number;
+  tax: number;
+  /** บริษัทออกภาษีให้ (ไม่หักจากเงินเดือน) */
+  taxByEmployer: boolean;
+  /** รายการหักหลังภาษี เช่น เงินกู้ กยศ. */
+  otherDeductions: number;
+  net: number;
+  employerCost: number;
+};
+
+export type Run = {
+  id: string;
+  kind: RunKind;
+  month: string;
+  from: string;
+  to: string;
+  payDate: string;
+  status: RunStatus;
+  lines: RunLine[];
+  /** ตัวเลขที่ล็อกไว้ตอนอนุมัติ */
+  slips?: Slip[];
+  approvedAt?: string;
+  paidAt?: string;
+  history: { date: string; text: string }[];
+};
+
+export const RUNS: Run[] = [];
+export const runOf = (id: string) => RUNS.find((r) => r.id === id);
+
+const lastDay = (ym: string) => {
+  const [y, m] = ym.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+};
+const dateOf = (ym: string, d: number) => \`\${ym}-\${String(d).padStart(2, "0")}\`;
+const weekday = (date: string) => new Date(\`\${date}T00:00:00Z\`).getUTCDay();
+
+/** วันในเดือนที่ยังเป็นพนักงาน (รายเดือนนับทุกวัน รายวันนับจันทร์–เสาร์) */
+function daysEmployed(e: Employee, ym: string): number {
+  let n = 0;
+  for (let d = 1; d <= lastDay(ym); d++) {
+    const date = dateOf(ym, d);
+    if (!employedOn(e, date)) continue;
+    if (e.payType === "รายวัน" && weekday(date) === 0) continue;
+    n++;
+  }
+  return n;
+}
+
+const fits = (e: Employee, kind: RunKind, ym: string) => e.payType === kind && daysEmployed(e, ym) > 0;
+
+/** คำนวณสลิปจากข้อมูลพนักงานปัจจุบัน */
+function compute(run: Pick<Run, "kind" | "month">, line: RunLine): Slip {
+  const e = employeeOf(line.employee)!;
+  const base = run.kind === "รายเดือน" ? round2((e.salary * line.days) / lastDay(run.month)) : round2(e.dayRate * line.days);
+  const pick = (kind: ItemKind) =>
+    line.items
+      .map((i) => ({ ...i, item: itemOf(i.code)! }))
+      .filter((i) => i.item.kind === kind && i.amount)
+      .map((i) => ({ code: i.code, name: i.item.name, amount: round2(i.amount), item: i.item }));
+  const adds = pick("เงินได้");
+  const deds = pick("รายการหัก");
+  const sum = (xs: { amount: number }[]) => round2(xs.reduce((n, x) => n + x.amount, 0));
+  const lowers = sum(deds.filter((d) => d.item.reducesPay));
+  const gross = round2(base + sum(adds) - lowers);
+  const regular = round2(base + sum(adds.filter((a) => a.item.tax === "40(1)" && a.item.regular)) - lowers);
+  const irregular = sum(adds.filter((a) => a.item.tax === "40(1)" && !a.item.regular));
+  const ssoWage = round2(base + sum(adds.filter((a) => a.item.sso)) - lowers);
+  const sso = e.sso ? ssoOf(ssoWage) : 0;
+  const pvd = e.pvdRate ? round2((base * e.pvdRate) / 100) : 0;
+  const welfareOn = !e.pvdRate && dateOf(run.month, 1) >= SETTINGS.welfareStart;
+  const welfare = welfareOn ? round2((ssoWage * SETTINGS.welfareRate) / 100) : 0;
+  const allowance: Allowance = { ssoMonth: sso, pvdMonth: pvd, spouse: e.spouse, children: e.children, other: e.otherAllowance };
+
+  let tax = monthTaxRaw(regular, irregular, allowance);
+  let taxable = round2(regular + irregular);
+  if (e.taxCondition === "ออกให้ตลอดไป") {
+    // ภาษีที่บริษัทออกให้เป็นเงินได้ด้วย: หา T ที่ T = ภาษีของ (เงินได้ + T)
+    let t = tax;
+    for (let i = 0; i < 100; i++) {
+      const next = monthTaxRaw(regular + t, irregular, allowance);
+      if (Math.abs(next - t) < 1e-9) break;
+      t = next;
+    }
+    tax = t;
+    taxable = round2(regular + irregular + round2(t));
+  }
+  tax = round2(Math.max(0, tax));
+  const taxByEmployer = e.taxCondition !== "หัก ณ ที่จ่าย";
+  const otherDeductions = sum(deds.filter((d) => !d.item.reducesPay));
+  const net = round2(gross - sso - pvd - welfare - (taxByEmployer ? 0 : tax) - otherDeductions);
+  const strip = (xs: { code: string; name: string; amount: number }[]) => xs.map(({ code, name, amount }) => ({ code, name, amount }));
+  return {
+    employee: e.code,
+    days: line.days,
+    base,
+    additions: strip(adds),
+    deductions: strip(deds),
+    gross,
+    taxable,
+    ssoWage,
+    sso,
+    ssoEmployer: sso,
+    pvd,
+    pvdEmployer: pvd,
+    welfare,
+    welfareEmployer: welfare,
+    tax,
+    taxByEmployer,
+    otherDeductions,
+    net,
+    employerCost: round2(gross + sso + pvd + welfare + (taxByEmployer ? tax : 0)),
+  };
+}
+
+/** สลิปของทุกคนในรอบ — รอบที่อนุมัติแล้วใช้ตัวเลขที่ล็อกไว้ */
+export function slipsOf(id: string): Slip[] {
+  const run = runOf(id);
+  if (!run) throw new Error(\`ไม่พบรอบ \${id}\`);
+  return run.slips ?? run.lines.map((l) => compute(run, l));
+}
+
+export function slipOf(id: string, employee: string): Slip {
+  const s = slipsOf(id).find((x) => x.employee === employee);
+  if (!s) throw new Error(\`\${employee} ไม่อยู่ในรอบ \${id}\`);
+  return s;
+}
+
+export type RunTotals = { people: number; gross: number; sso: number; ssoEmployer: number; pvd: number; welfare: number; tax: number; otherDeductions: number; net: number; employerCost: number };
+
+export function runTotals(id: string): RunTotals {
+  const s = slipsOf(id);
+  const sum = (f: (x: Slip) => number) => round2(s.reduce((n, x) => n + f(x), 0));
+  return {
+    people: s.length,
+    gross: sum((x) => x.gross),
+    sso: sum((x) => x.sso),
+    ssoEmployer: sum((x) => x.ssoEmployer),
+    pvd: sum((x) => x.pvd),
+    welfare: sum((x) => x.welfare),
+    tax: sum((x) => x.tax),
+    otherDeductions: sum((x) => x.otherDeductions),
+    net: sum((x) => x.net),
+    employerCost: sum((x) => x.employerCost),
+  };
+}
+
+export const runName = (r: Pick<Run, "kind" | "month">) => {
+  const months = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+  return \`\${r.kind === "รายเดือน" ? "เงินเดือน" : "ค่าจ้างรายวัน"} \${months[Number(r.month.slice(5, 7)) - 1]} \${Number(r.month.slice(0, 4)) + 543}\`;
+};
+
+export function createRun(input: { kind: RunKind; month: string; payDate: string }): Run {
+  if (!/^\\d{4}-\\d{2}$/.test(input.month)) throw new Error("เลือกเดือน");
+  if (!input.payDate) throw new Error("ใส่วันจ่าย");
+  const id = \`PR-\${input.month}-\${input.kind === "รายเดือน" ? "M" : "D"}\`;
+  if (runOf(id)) throw new Error(\`รอบ\${runName(input)}มีแล้ว\`);
+  const people = EMPLOYEES.filter((e) => fits(e, input.kind, input.month));
+  if (!people.length) throw new Error(\`ไม่มีพนักงาน\${input.kind}ในเดือนนี้\`);
+  return commit(() => {
+    const run: Run = {
+      id,
+      kind: input.kind,
+      month: input.month,
+      from: dateOf(input.month, 1),
+      to: dateOf(input.month, lastDay(input.month)),
+      payDate: input.payDate,
+      status: "ร่าง",
+      lines: people.map((e) => ({ employee: e.code, days: daysEmployed(e, input.month), items: [] })),
+      history: [{ date: TODAY, text: \`สร้างรอบ \${people.length} คน\` }],
+    };
+    RUNS.push(run);
+    return run;
+  });
+}
+
+const draft = (id: string) => {
+  const run = runOf(id);
+  if (!run) throw new Error(\`ไม่พบรอบ \${id}\`);
+  if (run.status !== "ร่าง") throw new Error(\`รอบ\${runName(run)}\${run.status} แก้ไขไม่ได้ — ยกเลิกอนุมัติก่อน\`);
+  return run;
+};
+
+const lineOf = (run: Run, employee: string) => {
+  const l = run.lines.find((x) => x.employee === employee);
+  if (!l) throw new Error(\`\${employee} ไม่อยู่ในรอบนี้\`);
+  return l;
+};
+
+/** ใส่หรือแก้ยอดเงินได้/รายการหักของพนักงานในรอบ (0 = เอาออก) */
+export function setItem(id: string, employee: string, code: string, amount: number): Run {
+  const run = draft(id);
+  const l = lineOf(run, employee);
+  const it = itemOf(code);
+  if (!it) throw new Error(\`ไม่พบรายการ \${code}\`);
+  if (amount < 0) throw new Error("จำนวนเงินต้องไม่ติดลบ");
+  return commit(() => {
+    l.items = l.items.filter((i) => i.code !== code);
+    if (amount > 0) l.items.push({ code, amount: round2(amount) });
+    return run;
+  });
+}
+
+/** วันทำงานของพนักงานรายวันในรอบ */
+export function setDays(id: string, employee: string, days: number): Run {
+  const run = draft(id);
+  if (run.kind !== "รายวัน") throw new Error("แก้วันทำงานได้เฉพาะรอบค่าจ้างรายวัน");
+  if (days < 0 || days > 31) throw new Error("วันทำงาน 0–31 วัน");
+  const l = lineOf(run, employee);
+  return commit(() => {
+    l.days = days;
+    return run;
+  });
+}
+
+/** เพิ่มพนักงานที่เข้าเงื่อนไขแต่ยังไม่อยู่ในรอบ (เช่น รับเข้าหลังสร้างรอบ) */
+export function syncRun(id: string): number {
+  const run = draft(id);
+  const missing = EMPLOYEES.filter((e) => fits(e, run.kind, run.month) && !run.lines.some((l) => l.employee === e.code));
+  if (!missing.length) return 0;
+  commit(() => {
+    for (const e of missing) run.lines.push({ employee: e.code, days: daysEmployed(e, run.month), items: [] });
+    run.history.push({ date: TODAY, text: \`เพิ่มพนักงาน \${missing.length} คน\` });
+  });
+  return missing.length;
+}
+
+export function approveRun(id: string): Run {
+  const run = draft(id);
+  const slips = slipsOf(id);
+  const bad = slips.find((s) => s.net < 0);
+  if (bad) throw new Error(\`\${fullName(employeeOf(bad.employee)!)} ได้รับสุทธิติดลบ \${bad.net.toLocaleString("th-TH")} บาท — ลดรายการหักก่อนอนุมัติ\`);
+  return commit(() => {
+    run.slips = slips;
+    run.status = "อนุมัติแล้ว";
+    run.approvedAt = TODAY;
+    run.history.push({ date: TODAY, text: "อนุมัติรอบ" });
+    return run;
+  });
+}
+
+export function unapproveRun(id: string): Run {
+  const run = runOf(id);
+  if (!run) throw new Error(\`ไม่พบรอบ \${id}\`);
+  if (run.status === "ชำระเงินแล้ว") throw new Error("รอบนี้ชำระเงินแล้ว ยกเลิกอนุมัติไม่ได้");
+  if (run.status !== "อนุมัติแล้ว") throw new Error("รอบนี้ยังไม่ได้อนุมัติ");
+  return commit(() => {
+    run.slips = undefined;
+    run.status = "ร่าง";
+    run.approvedAt = undefined;
+    run.history.push({ date: TODAY, text: "ยกเลิกอนุมัติ กลับเป็นร่าง" });
+    return run;
+  });
+}
+
+export function payRun(id: string, date: string): Run {
+  const run = runOf(id);
+  if (!run) throw new Error(\`ไม่พบรอบ \${id}\`);
+  if (run.status !== "อนุมัติแล้ว") throw new Error("อนุมัติรอบก่อนบันทึกจ่ายเงิน");
+  return commit(() => {
+    run.status = "ชำระเงินแล้ว";
+    run.paidAt = date;
+    run.history.push({ date, text: \`จ่ายเงินเดือนจากบัญชี \${SETTINGS.payAccount}\` });
+    return run;
+  });
+}
+
+export function deleteRun(id: string): void {
+  const run = draft(id);
+  commit(() => {
+    RUNS.splice(RUNS.indexOf(run), 1);
+  });
+}
+
+/* ------------------------------------------------------------ the forms */
+
+const closed = (r: Run) => r.status !== "ร่าง";
+
+/** ภ.ง.ด.1 — เงินได้ 40(1) และภาษีที่หักของเดือน ต่อคน จากรอบที่อนุมัติแล้ว */
+export function pnd1(month: string): { employee: string; idCard: string; name: string; payDate: string; income: number; tax: number; condition: string }[] {
+  const rows = new Map<string, { employee: string; idCard: string; name: string; payDate: string; income: number; tax: number; condition: string }>();
+  for (const r of RUNS.filter((x) => x.month === month && closed(x))) {
+    for (const s of slipsOf(r.id)) {
+      const e = employeeOf(s.employee)!;
+      const row = rows.get(s.employee) ?? { employee: s.employee, idCard: e.idCard, name: fullName(e), payDate: r.payDate, income: 0, tax: 0, condition: e.taxCondition };
+      row.income = round2(row.income + s.taxable);
+      row.tax = round2(row.tax + s.tax);
+      rows.set(s.employee, row);
+    }
+  }
+  return [...rows.values()];
+}
+
+/** สปส.1-10 — ค่าจ้างที่ใช้คำนวณ (ภายในเพดาน) และเงินสมทบทั้งสองฝ่าย */
+export function sso110(month: string): { employee: string; idCard: string; name: string; wage: number; contribution: number; employer: number }[] {
+  const rows = new Map<string, { employee: string; idCard: string; name: string; wage: number; contribution: number; employer: number }>();
+  for (const r of RUNS.filter((x) => x.month === month && closed(x))) {
+    for (const s of slipsOf(r.id).filter((x) => x.sso > 0)) {
+      const e = employeeOf(s.employee)!;
+      const row = rows.get(s.employee) ?? { employee: s.employee, idCard: e.idCard, name: fullName(e), wage: 0, contribution: 0, employer: 0 };
+      row.wage = Math.min(Math.max(round2(row.wage + s.ssoWage), SETTINGS.ssoMinWage), SETTINGS.ssoMaxWage);
+      row.contribution += s.sso;
+      row.employer += s.ssoEmployer;
+      rows.set(s.employee, row);
+    }
+  }
+  return [...rows.values()];
+}
+
+/** หนังสือรับรอง 50 ทวิ ของพนักงานหนึ่งคนทั้งปี */
+export function cert50(year: string, employee: string): { income: number; tax: number; sso: number; pvd: number; months: number; condition: string } {
+  const e = employeeOf(employee);
+  if (!e) throw new Error(\`ไม่พบพนักงาน \${employee}\`);
+  let income = 0;
+  let tax = 0;
+  let sso = 0;
+  let pvd = 0;
+  const months = new Set<string>();
+  for (const r of RUNS.filter((x) => x.month.startsWith(year) && closed(x))) {
+    const s = slipsOf(r.id).find((x) => x.employee === employee);
+    if (!s) continue;
+    income += s.taxable;
+    tax += s.tax;
+    sso += s.sso;
+    pvd += s.pvd;
+    months.add(r.month);
+  }
+  return { income: round2(income), tax: round2(tax), sso: round2(sso), pvd: round2(pvd), months: months.size, condition: e.taxCondition };
+}
+
+/** กท.20ก — ค่าจ้างที่จ่ายทั้งปีแยกเดือน (เพดานต่อคน 240,000 บาทต่อปี) */
+export function kt20k(year: string): { month: string; wages: number; people: number }[] {
+  const perPerson = new Map<string, number>();
+  const out: { month: string; wages: number; people: number }[] = [];
+  for (let m = 1; m <= 12; m++) {
+    const ym = \`\${year}-\${String(m).padStart(2, "0")}\`;
+    let wages = 0;
+    const people = new Set<string>();
+    for (const r of RUNS.filter((x) => x.month === ym && closed(x))) {
+      for (const s of slipsOf(r.id)) {
+        const used = perPerson.get(s.employee) ?? 0;
+        const counted = Math.max(0, Math.min(s.gross, 240000 - used));
+        perPerson.set(s.employee, used + counted);
+        wages += counted;
+        people.add(s.employee);
+      }
+    }
+    out.push({ month: ym, wages: round2(wages), people: people.size });
+  }
+  return out;
+}
+
+/** รายการโอนเงินเข้าบัญชีพนักงาน */
+export function bankFile(id: string): { employee: string; name: string; bank: string; account: string; amount: number }[] {
+  return slipsOf(id)
+    .filter((s) => s.net > 0)
+    .map((s) => {
+      const e = employeeOf(s.employee)!;
+      return { employee: s.employee, name: fullName(e), bank: e.bankName, account: e.bankAccount, amount: s.net };
+    });
+}
+
+/* ------------------------------------------------------- sample records */
+
+function seed() {
+  const monthly = (ym: string, items: Record<string, Record<string, number>>, pay: boolean) => {
+    const r = createRun({ kind: "รายเดือน", month: ym, payDate: \`\${ym}-25\` });
+    for (const [emp, xs] of Object.entries(items)) for (const [code, amount] of Object.entries(xs)) if (r.lines.some((l) => l.employee === emp)) setItem(r.id, emp, code, amount);
+    if (pay) {
+      approveRun(r.id);
+      payRun(r.id, \`\${ym}-25\`);
+    }
+  };
+  const daily = (ym: string, days: Record<string, number>, items: Record<string, Record<string, number>>, pay: boolean) => {
+    const r = createRun({ kind: "รายวัน", month: ym, payDate: \`\${ym}-\${String(lastDay(ym)).padStart(2, "0")}\` });
+    for (const [emp, d] of Object.entries(days)) if (r.lines.some((l) => l.employee === emp)) setDays(r.id, emp, d);
+    for (const [emp, xs] of Object.entries(items)) for (const [code, amount] of Object.entries(xs)) if (r.lines.some((l) => l.employee === emp)) setItem(r.id, emp, code, amount);
+    if (pay) {
+      approveRun(r.id);
+      payRun(r.id, r.payDate);
+    }
+  };
+  const fixed = { "EMP-0002": { A007: 5000 }, "EMP-0003": { A007: 5000 }, "EMP-0008": { A007: 3000 }, "EMP-0006": { D006: 1250 } };
+  monthly("2026-07", { ...fixed, "EMP-0004": { A005: 3500 }, "EMP-0005": { A005: 2800 }, "EMP-0012": { A005: 3000 } }, true);
+  monthly("2026-08", { ...fixed, "EMP-0004": { A005: 4200 }, "EMP-0005": { A005: 3100, D005: 2000 } }, true);
+  monthly("2026-09", { ...fixed, "EMP-0004": { A005: 3900 }, "EMP-0005": { A005: 2500 }, "EMP-0013": { D001: 766.67 }, "EMP-0007": { A006: 500 } }, false);
+  daily("2026-07", { "EMP-0009": 26, "EMP-0010": 27 }, { "EMP-0009": { A001: 1260 }, "EMP-0010": { A020: 600 } }, true);
+  daily("2026-08", { "EMP-0009": 25, "EMP-0010": 26 }, { "EMP-0009": { A001: 945 }, "EMP-0010": { A020: 600 } }, true);
+  daily("2026-09", { "EMP-0009": 25, "EMP-0010": 26 }, { "EMP-0009": { A001: 1575 }, "EMP-0010": { A020: 600 } }, false);
+}
+
+seed();
+`,
+
+  "pr/forms.tsx": `import { useState } from "react";
+import { Download, Printer } from "lucide-react";
+import { Badge, Button, Card, Note, Segmented } from "../ui";
+import { FormModal, Paper, bahtText, downloadCsv, money, printDocument, useData } from "../kit";
+import { COMPANY, EMPLOYEES, employeeOf, fullName, thaiDate, thaiMonth } from "../pe/data";
+import { Pick } from "../pe/inputs";
+import { RUNS, SETTINGS, TODAY, cert50, kt20k, pnd1, sso110 } from "./data";
+
+/**
+ * ภ.ง.ด.1 และ 50 ทวิ · ประกันสังคมและกองทุน — ตัวเลขจากรอบเงินเดือนที่อนุมัติแล้วเท่านั้น
+ * แบบฟอร์มที่พิมพ์ออกเป็นใบแนบสรุปของบริษัท ใช้กรอกลงแบบของกรมสรรพากรและสำนักงานประกันสังคม
+ */
+
+const closedMonths = () => [...new Set(RUNS.filter((r) => r.status !== "ร่าง").map((r) => r.month))].sort().reverse();
+const years = () => [...new Set(RUNS.map((r) => r.month.slice(0, 4)))].sort().reverse();
+const dueDate = (month: string, day: number) => {
+  const [y, m] = month.split("-").map(Number);
+  const next = m === 12 ? \`\${y + 1}-01\` : \`\${y}-\${String(m + 1).padStart(2, "0")}\`;
+  return \`\${next}-\${String(day).padStart(2, "0")}\`;
+};
+
+function Table({ head, rows, right, total }: { head: string[]; rows: (string | number)[][]; right: number[]; total?: (string | number)[] }) {
+  const cell = (v: string | number) => (typeof v === "number" ? money(v) : v);
+  return (
+    <table className="w-full border-collapse text-[12.5px]">
+      <thead className="bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+        <tr>
+          {head.map((h, i) => (
+            <th key={h} className={"px-3 py-2 font-medium " + (right.includes(i) ? "text-right" : "text-left")}>
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i} className="border-t border-slate-100 dark:border-slate-800">
+            {r.map((v, j) => (
+              <td key={j} className={"px-3 py-1.5 " + (right.includes(j) ? "text-right tabular-nums" : "")}>
+                {cell(v)}
+              </td>
+            ))}
+          </tr>
+        ))}
+        {total && (
+          <tr className="border-t-2 border-slate-300 font-semibold dark:border-slate-600">
+            {total.map((v, j) => (
+              <td key={j} className={"px-3 py-2 " + (right.includes(j) ? "text-right tabular-nums" : "")}>
+                {cell(v)}
+              </td>
+            ))}
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+}
+
+function PrintBox({ title, sub, children, onClose }: { title: string; sub: string; children: React.ReactNode; onClose: () => void }) {
+  return (
+    <FormModal open size="lg" title={title} onClose={onClose}>
+      <div className="mb-3 flex justify-end">
+        <Button icon={<Printer size={14} />} onClick={printDocument}>
+          พิมพ์ / บันทึกเป็น PDF
+        </Button>
+      </div>
+      <Paper>
+        <div className="flex items-start justify-between">
+          <div>
+            <p className="font-semibold">{COMPANY.name}</p>
+            <p className="text-slate-600">เลขประจำตัวผู้เสียภาษีอากร {COMPANY.taxId} · {COMPANY.branch}</p>
+          </div>
+          <div className="text-right">
+            <p className="text-[15px] font-bold">{title}</p>
+            <p className="text-slate-600">{sub}</p>
+          </div>
+        </div>
+        <div className="mt-4">{children}</div>
+      </Paper>
+    </FormModal>
+  );
+}
+
+/* --------------------------------------------------- ภ.ง.ด.1 · 50 ทวิ */
+
+function Cert50Paper({ year, employee }: { year: string; employee: string }) {
+  const e = employeeOf(employee)!;
+  const c = cert50(year, employee);
+  const condition = ["หัก ณ ที่จ่าย", "ออกให้ตลอดไป", "ออกให้ครั้งเดียว"].indexOf(c.condition) + 1;
+  return (
+    <Paper>
+      <p className="text-center text-[16px] font-bold">หนังสือรับรองการหักภาษี ณ ที่จ่าย</p>
+      <p className="text-center text-slate-600">ตามมาตรา 50 ทวิ แห่งประมวลรัษฎากร · ปีภาษี {Number(year) + 543}</p>
+      <div className="mt-4 space-y-3">
+        <div className="rounded-md border border-slate-300 p-3">
+          <p className="text-[11px] text-slate-500">ผู้มีหน้าที่หักภาษี ณ ที่จ่าย</p>
+          <p className="font-semibold">{COMPANY.name}</p>
+          <p className="text-slate-600">{COMPANY.address}</p>
+          <p className="text-slate-600">เลขประจำตัวผู้เสียภาษีอากร {COMPANY.taxId}</p>
+        </div>
+        <div className="rounded-md border border-slate-300 p-3">
+          <p className="text-[11px] text-slate-500">ผู้ถูกหักภาษี ณ ที่จ่าย</p>
+          <p className="font-semibold">{fullName(e)}</p>
+          <p className="text-slate-600">{e.address || "—"}</p>
+          <p className="text-slate-600">เลขประจำตัวผู้เสียภาษีอากร {e.idCard}</p>
+        </div>
+        <p>
+          ลำดับที่ในแบบ: <span className="font-semibold">ภ.ง.ด.1ก</span>
+        </p>
+        <table className="w-full border-collapse">
+          <thead>
+            <tr className="bg-slate-100 text-[11.5px] text-slate-600">
+              <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">ประเภทเงินได้พึงประเมินที่จ่าย</th>
+              <th className="border border-slate-300 px-2 py-1.5 font-medium">ปีภาษีที่จ่าย</th>
+              <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">จำนวนเงินที่จ่าย</th>
+              <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">ภาษีที่หักและนำส่งไว้</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="border border-slate-300 px-2 py-1.5">1. เงินเดือน ค่าจ้าง เบี้ยเลี้ยง โบนัส ฯลฯ ตามมาตรา 40 (1)</td>
+              <td className="border border-slate-300 px-2 py-1.5 text-center">{Number(year) + 543}</td>
+              <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(c.income)}</td>
+              <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(c.tax)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p className="rounded-md bg-slate-100 px-3 py-2">ภาษีที่หักนำส่ง (ตัวอักษร) ({bahtText(c.tax)})</p>
+        <p className="text-slate-600">
+          เงินสมทบกองทุนประกันสังคม {money(c.sso)} บาท{c.pvd ? \` · เงินสะสมกองทุนสำรองเลี้ยงชีพ \${money(c.pvd)} บาท\` : ""}
+        </p>
+        <p className="text-slate-600">
+          ผู้จ่ายเงิน: {[1, 2, 3].map((n) => \`(\${n === condition ? "✓" : " "}) \${["หัก ณ ที่จ่าย", "ออกให้ตลอดไป", "ออกให้ครั้งเดียว"][n - 1]}\`).join("   ")}
+        </p>
+      </div>
+      <div className="mt-12 text-center">
+        <div className="mx-auto h-10 w-56 border-b border-dotted border-slate-500" />
+        <p className="mt-1.5 text-slate-600">ผู้มีหน้าที่หักภาษี ณ ที่จ่าย</p>
+        <p className="text-[11px] text-slate-400">วันที่ {thaiDate(TODAY)}</p>
+      </div>
+    </Paper>
+  );
+}
+
+export function TaxSection() {
+  useData();
+  const [view, setView] = useState("ภ.ง.ด.1");
+  const months = closedMonths();
+  const [month, setMonth] = useState(months[0] ?? TODAY.slice(0, 7));
+  const [year, setYear] = useState(years()[0] ?? TODAY.slice(0, 4));
+  const [printing, setPrinting] = useState(false);
+  const [cert, setCert] = useState<string | null>(null);
+  const rows = pnd1(month);
+  const total = { income: rows.reduce((n, r) => n + r.income, 0), tax: rows.reduce((n, r) => n + r.tax, 0) };
+  const paidIn = EMPLOYEES.filter((e) => cert50(year, e.code).months > 0);
+  const head = ["ลำดับ", "เลขประจำตัวผู้เสียภาษี", "ชื่อผู้มีเงินได้", "วันที่จ่าย", "เงินได้ 40(1)", "ภาษีที่หัก", "เงื่อนไข"];
+  const body = rows.map((r, i) => [String(i + 1), r.idCard, r.name, thaiDate(r.payDate), r.income, r.tax, \`(\${["หัก ณ ที่จ่าย", "ออกให้ตลอดไป", "ออกให้ครั้งเดียว"].indexOf(r.condition) + 1})\`]);
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented options={["ภ.ง.ด.1", "50 ทวิ"]} value={view} onChange={setView} />
+        {view === "ภ.ง.ด.1" ? (
+          <div className="ml-auto flex flex-wrap gap-2">
+            <div className="w-48">
+              <Pick value={month} onChange={setMonth} options={months.map((m) => ({ value: m, label: thaiMonth(m) }))} />
+            </div>
+            <Button variant="secondary" icon={<Download size={14} />} onClick={() => downloadCsv(\`ภงด1-\${month}.csv\`, head, body)}>
+              ส่งออก Excel
+            </Button>
+            <Button variant="secondary" icon={<Printer size={14} />} onClick={() => setPrinting(true)} disabled={!rows.length}>
+              พิมพ์ใบแนบ
+            </Button>
+          </div>
+        ) : (
+          <div className="ml-auto w-40">
+            <Pick value={year} onChange={setYear} options={years().map((y) => ({ value: y, label: \`ปีภาษี \${Number(y) + 543}\` }))} />
+          </div>
+        )}
+      </div>
+      {view === "ภ.ง.ด.1" ? (
+        <>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Card title="ผู้มีเงินได้">
+              <p className="px-4 py-3 text-[20px] font-semibold tabular-nums">{rows.length} ราย</p>
+            </Card>
+            <Card title="เงินได้รวม">
+              <p className="px-4 py-3 text-[20px] font-semibold tabular-nums">{money(total.income)}</p>
+            </Card>
+            <Card title="ภาษีที่นำส่ง">
+              <p className="px-4 py-3 text-[20px] font-semibold tabular-nums">{money(total.tax)}</p>
+            </Card>
+          </div>
+          <Note tone="info">
+            ยื่น ภ.ง.ด.1 เดือน{thaiMonth(month)} ภายใน {thaiDate(dueDate(month, 7))} (ยื่นออนไลน์ได้ถึง {thaiDate(dueDate(month, 15))}) · นับเฉพาะรอบที่อนุมัติแล้ว
+          </Note>
+          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+            <Table head={head} rows={body} right={[4, 5]} total={["", "", "รวม", "", total.income, total.tax, ""]} />
+          </div>
+          {printing && (
+            <PrintBox title="ใบแนบ ภ.ง.ด.1" sub={\`เดือนที่จ่ายเงินได้ \${thaiMonth(month)}\`} onClose={() => setPrinting(false)}>
+              <Table head={head} rows={body} right={[4, 5]} total={["", "", "รวม", "", total.income, total.tax, ""]} />
+            </PrintBox>
+          )}
+        </>
+      ) : (
+        <>
+          <Note tone="info">ออกให้พนักงานทุกคนที่มีเงินได้ในปี ภายในเดือนกุมภาพันธ์ของปีถัดไป และเมื่อพนักงานลาออก</Note>
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-[13px] dark:divide-slate-800 dark:border-slate-700">
+            {paidIn.map((e) => {
+              const c = cert50(year, e.code);
+              return (
+                <div key={e.code} className="flex flex-wrap items-center gap-3 px-4 py-2">
+                  <span className="w-20 tabular-nums text-slate-500">{e.code}</span>
+                  <span className="flex-1">{fullName(e)}</span>
+                  {e.status === "ลาออก" && <Badge tone="idle">ลาออก</Badge>}
+                  <span className="w-20 text-right text-slate-500">{c.months} เดือน</span>
+                  <span className="w-32 text-right tabular-nums">{money(c.income)}</span>
+                  <span className="w-28 text-right tabular-nums">ภาษี {money(c.tax)}</span>
+                  <Button variant="ghost" icon={<Printer size={14} />} onClick={() => setCert(e.code)}>
+                    50 ทวิ
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+          {cert && (
+            <FormModal open size="lg" title={\`50 ทวิ · \${fullName(employeeOf(cert)!)}\`} onClose={() => setCert(null)}>
+              <div className="mb-3 flex justify-end">
+                <Button icon={<Printer size={14} />} onClick={printDocument}>
+                  พิมพ์ / บันทึกเป็น PDF
+                </Button>
+              </div>
+              <Cert50Paper year={year} employee={cert} />
+            </FormModal>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------- ประกันสังคมและกองทุน */
+
+export function SsoSection() {
+  useData();
+  const [view, setView] = useState("สปส.1-10");
+  const months = closedMonths();
+  const [month, setMonth] = useState(months[0] ?? TODAY.slice(0, 7));
+  const [year, setYear] = useState(years()[0] ?? TODAY.slice(0, 4));
+  const [printing, setPrinting] = useState(false);
+  const rows = sso110(month);
+  const wage = rows.reduce((n, r) => n + r.wage, 0);
+  const mine = rows.reduce((n, r) => n + r.contribution, 0);
+  const theirs = rows.reduce((n, r) => n + r.employer, 0);
+  const head = ["ลำดับ", "เลขประจำตัวประชาชน", "ชื่อ-นามสกุล", "ค่าจ้างที่ใช้คำนวณ", "เงินสมทบลูกจ้าง", "เงินสมทบนายจ้าง"];
+  const body = rows.map((r, i) => [String(i + 1), r.idCard, r.name, r.wage, r.contribution, r.employer]);
+  const k = kt20k(year);
+  const welfareStarted = TODAY >= SETTINGS.welfareStart;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented options={["สปส.1-10", "กองทุนสงเคราะห์ลูกจ้าง", "กท.20ก"]} value={view} onChange={setView} />
+        {view === "สปส.1-10" && (
+          <div className="ml-auto flex flex-wrap gap-2">
+            <div className="w-48">
+              <Pick value={month} onChange={setMonth} options={months.map((m) => ({ value: m, label: thaiMonth(m) }))} />
+            </div>
+            <Button variant="secondary" icon={<Download size={14} />} onClick={() => downloadCsv(\`สปส1-10-\${month}.csv\`, head, body)}>
+              ส่งออก Excel
+            </Button>
+            <Button variant="secondary" icon={<Printer size={14} />} onClick={() => setPrinting(true)} disabled={!rows.length}>
+              พิมพ์แบบรายงาน
+            </Button>
+          </div>
+        )}
+        {view === "กท.20ก" && (
+          <div className="ml-auto w-40">
+            <Pick value={year} onChange={setYear} options={years().map((y) => ({ value: y, label: \`ปี \${Number(y) + 543}\` }))} />
+          </div>
+        )}
+      </div>
+      {view === "สปส.1-10" && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-4">
+            {[
+              ["ผู้ประกันตน", \`\${rows.length} คน\`],
+              ["ค่าจ้างที่ใช้คำนวณ", money(wage)],
+              ["เงินสมทบลูกจ้าง", money(mine)],
+              ["เงินสมทบนายจ้าง", money(theirs)],
+            ].map(([l, v]) => (
+              <Card key={l} title={l}>
+                <p className="px-4 py-3 text-[20px] font-semibold tabular-nums">{v}</p>
+              </Card>
+            ))}
+          </div>
+          <Note tone="info">
+            นำส่งเงินสมทบเดือน{thaiMonth(month)} รวม {money(mine + theirs)} บาท ภายใน {thaiDate(dueDate(month, 15))} · บัญชีนายจ้าง {SETTINGS.ssoAccount} สาขา {SETTINGS.ssoBranch} · อัตรา {SETTINGS.ssoRate}% ค่าจ้าง {money(SETTINGS.ssoMinWage)}–{money(SETTINGS.ssoMaxWage)}
+          </Note>
+          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+            <Table head={head} rows={body} right={[3, 4, 5]} total={["", "", "รวม", wage, mine, theirs]} />
+          </div>
+          {printing && (
+            <PrintBox title="แบบรายการแสดงการส่งเงินสมทบ (สปส.1-10)" sub={\`ค่าจ้างเดือน \${thaiMonth(month)} · บัญชีนายจ้าง \${SETTINGS.ssoAccount}\`} onClose={() => setPrinting(false)}>
+              <Table head={head} rows={body} right={[3, 4, 5]} total={["", "", "รวม", wage, mine, theirs]} />
+              <p className="mt-3">รวมเงินสมทบทั้งสิ้น {money(mine + theirs)} บาท ({bahtText(mine + theirs)})</p>
+            </PrintBox>
+          )}
+        </>
+      )}
+      {view === "กองทุนสงเคราะห์ลูกจ้าง" && (
+        <Card title="กองทุนสงเคราะห์ลูกจ้าง (สกล.3)" subtitle="สำหรับพนักงานที่ไม่ได้เป็นสมาชิกกองทุนสำรองเลี้ยงชีพ">
+          <div className="space-y-3 p-4 text-[13px]">
+            <div className="flex items-center gap-2">
+              <Badge tone={welfareStarted ? "ok" : "warn"} dot>
+                {welfareStarted ? "เริ่มหักแล้ว" : "ยังไม่เริ่ม"}
+              </Badge>
+              <span>
+                เริ่มหัก {thaiDate(SETTINGS.welfareStart)} · ลูกจ้างและนายจ้างฝ่ายละ {SETTINGS.welfareRate}% ของค่าจ้าง
+              </span>
+            </div>
+            <p className="text-slate-600">
+              พนักงานที่อยู่ในเกณฑ์ตอนนี้ {EMPLOYEES.filter((e) => e.status === "ทำงานอยู่" && !e.pvdRate).length} คน · สมาชิกกองทุนสำรองเลี้ยงชีพ{" "}
+              {EMPLOYEES.filter((e) => e.status === "ทำงานอยู่" && e.pvdRate).length} คนไม่ต้องจ่าย
+            </p>
+            <Note tone="info">รอบเงินเดือนตั้งแต่เดือนที่เริ่มหักคำนวณเงินสะสมให้อัตโนมัติ ปรับวันเริ่มและอัตราได้ที่ตั้งค่าเงินเดือน ตรวจกับประกาศล่าสุดก่อนใช้จริง</Note>
+          </div>
+        </Card>
+      )}
+      {view === "กท.20ก" && (
+        <>
+          <Note tone="info">แบบแสดงเงินค่าจ้างประจำปีเพื่อคำนวณเงินสมทบกองทุนเงินทดแทน ยื่นภายในวันที่ 28 กุมภาพันธ์ของปีถัดไป · ค่าจ้างต่อคนนับไม่เกิน 240,000 บาทต่อปี</Note>
+          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+            <Table
+              head={["เดือน", "จำนวนลูกจ้าง", "ค่าจ้าง"]}
+              rows={k.map((x) => [thaiMonth(x.month), \`\${x.people} คน\`, x.wages])}
+              right={[1, 2]}
+              total={["รวมทั้งปี", "", k.reduce((n, x) => n + x.wages, 0)]}
+            />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+`,
+
+  "pr/runs.tsx": `import { useState } from "react";
+import { Banknote, CheckCircle2, Download, Plus, Printer, Receipt, RotateCcw, ShieldCheck, Trash2, UserPlus, Users, Wallet } from "lucide-react";
+import { Badge, Button, FIELD, Note, Segmented, StatStrip } from "../ui";
+import { ConfirmDialog, DataTable, Field, FormModal, Paper, bahtText, downloadCsv, money, notify, printDocument, useData } from "../kit";
+import type { Column } from "../kit";
+import { COMPANY, departmentOf, employeeOf, fullName, thaiDate, thaiMonth } from "../pe/data";
+import { ActionMenu, Num, Pick, Txt } from "../pe/inputs";
+import {
+  ITEMS, RUNS, SETTINGS, TODAY, approveRun, bankFile, createRun, deleteRun, itemOf, payRun, runName, runOf, runTotals, setDays, setItem, slipOf, slipsOf, syncRun,
+  unapproveRun,
+} from "./data";
+import type { Run, RunKind, RunStatus, Slip } from "./data";
+
+/**
+ * รอบเงินเดือน/ค่าจ้าง — สร้างรอบ ใส่เงินได้และรายการหักรายคน อนุมัติ บันทึกจ่าย
+ * ไฟล์โอนเงิน และสลิปเงินเดือน
+ */
+
+export const statusTone = (s: RunStatus) => (s === "ชำระเงินแล้ว" ? "ok" : s === "อนุมัติแล้ว" ? "info" : "warn");
+
+/* ------------------------------------------------------------- the slip */
+
+export function SlipPaper({ run, slip }: { run: Run; slip: Slip }) {
+  const e = employeeOf(slip.employee)!;
+  const incomes = [{ name: run.kind === "รายเดือน" ? \`เงินเดือน\${slip.days < 28 ? \` (\${slip.days} วัน)\` : ""}\` : \`ค่าจ้าง \${slip.days} วัน × \${money(e.dayRate)}\`, amount: slip.base }, ...slip.additions];
+  const lowers = slip.deductions.filter((d) => itemOf(d.code)?.reducesPay);
+  const outs = [
+    ...lowers,
+    ...(slip.sso ? [{ name: "ประกันสังคม", amount: slip.sso }] : []),
+    ...(slip.pvd ? [{ name: "กองทุนสำรองเลี้ยงชีพ", amount: slip.pvd }] : []),
+    ...(slip.welfare ? [{ name: "กองทุนสงเคราะห์ลูกจ้าง", amount: slip.welfare }] : []),
+    ...(slip.tax && !slip.taxByEmployer ? [{ name: "ภาษีหัก ณ ที่จ่าย", amount: slip.tax }] : []),
+    ...slip.deductions.filter((d) => !itemOf(d.code)?.reducesPay),
+  ];
+  const totalIn = incomes.reduce((n, x) => n + x.amount, 0);
+  const totalOut = outs.reduce((n, x) => n + x.amount, 0);
+  const rows = Math.max(incomes.length, outs.length);
+  return (
+    <Paper className="break-after-page">
+      <div className="flex items-start justify-between">
+        <div>
+          <p className="text-[14px] font-semibold">{COMPANY.name}</p>
+          <p className="text-slate-600">{COMPANY.address}</p>
+        </div>
+        <div className="text-right">
+          <p className="text-[16px] font-bold">ใบแจ้งเงินเดือน</p>
+          <p className="text-slate-600">{runName(run)}</p>
+          <p className="text-slate-500">จ่ายวันที่ {thaiDate(run.payDate)}</p>
+        </div>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-0.5 rounded-md border border-slate-300 p-3">
+        <p>
+          รหัส <span className="font-medium">{e.code}</span>
+        </p>
+        <p>
+          แผนก <span className="font-medium">{departmentOf(e.department)?.name}</span>
+        </p>
+        <p>
+          ชื่อ <span className="font-medium">{fullName(e)}</span>
+        </p>
+        <p>
+          ตำแหน่ง <span className="font-medium">{e.position}</span>
+        </p>
+        <p>
+          โอนเข้า <span className="font-medium">{e.bankName} {e.bankAccount}</span>
+        </p>
+        <p>
+          ช่วง <span className="font-medium">{thaiDate(run.from)} – {thaiDate(run.to)}</span>
+        </p>
+      </div>
+      <table className="mt-4 w-full border-collapse">
+        <thead>
+          <tr className="bg-slate-100 text-[11.5px] text-slate-600">
+            <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">เงินได้</th>
+            <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">จำนวนเงิน</th>
+            <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">รายการหัก</th>
+            <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">จำนวนเงิน</th>
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: rows }, (_, i) => (
+            <tr key={i}>
+              <td className="border-x border-slate-300 px-2 py-1">{incomes[i]?.name}</td>
+              <td className="border-x border-slate-300 px-2 py-1 text-right tabular-nums">{incomes[i] ? money(incomes[i].amount) : ""}</td>
+              <td className="border-x border-slate-300 px-2 py-1">{outs[i]?.name}</td>
+              <td className="border-x border-slate-300 px-2 py-1 text-right tabular-nums">{outs[i] ? money(outs[i].amount) : ""}</td>
+            </tr>
+          ))}
+          <tr className="font-semibold">
+            <td className="border border-slate-300 px-2 py-1.5">รวมเงินได้</td>
+            <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(totalIn)}</td>
+            <td className="border border-slate-300 px-2 py-1.5">รวมรายการหัก</td>
+            <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(totalOut)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div className="mt-3 flex items-center justify-between rounded-md bg-slate-100 px-3 py-2">
+        <span>({bahtText(slip.net)})</span>
+        <span className="text-[15px] font-bold tabular-nums">เงินได้สุทธิ {money(slip.net)}</span>
+      </div>
+      <p className="mt-2 text-[11px] text-slate-500">
+        บริษัทสมทบประกันสังคม {money(slip.ssoEmployer)}
+        {slip.pvdEmployer ? \` · สมทบกองทุนสำรองเลี้ยงชีพ \${money(slip.pvdEmployer)}\` : ""}
+        {slip.taxByEmployer && slip.tax ? \` · บริษัทออกภาษีให้ \${money(slip.tax)}\` : ""}
+      </p>
+    </Paper>
+  );
+}
+
+export function SlipsModal({ id, employee, onClose }: { id: string; employee?: string; onClose: () => void }) {
+  const run = runOf(id)!;
+  const slips = employee ? [slipOf(id, employee)] : slipsOf(id);
+  return (
+    <FormModal open size="lg" title={employee ? \`สลิป \${fullName(employeeOf(employee)!)}\` : \`สลิปทั้งรอบ \${runName(run)} (\${slips.length} ใบ)\`} onClose={onClose}>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        {run.status === "ร่าง" ? <Note tone="warn">รอบนี้ยังเป็นร่าง ตัวเลขอาจเปลี่ยน</Note> : <span />}
+        <Button icon={<Printer size={14} />} onClick={printDocument}>
+          พิมพ์ / บันทึกเป็น PDF
+        </Button>
+      </div>
+      <div className="space-y-6">
+        {slips.map((s) => (
+          <SlipPaper key={s.employee} run={run} slip={s} />
+        ))}
+      </div>
+    </FormModal>
+  );
+}
+
+/* ----------------------------------------------------------- new run */
+
+export function NewRunDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
+  const [kind, setKind] = useState<RunKind>("รายเดือน");
+  const next = (() => {
+    const [y, m] = TODAY.slice(0, 7).split("-").map(Number);
+    return \`\${y}-\${String(m).padStart(2, "0")}\`;
+  })();
+  const [month, setMonth] = useState(next);
+  const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+  const [payDate, setPayDate] = useState(\`\${next}-\${String(SETTINGS.payDay).padStart(2, "0")}\`);
+  const [problem, setProblem] = useState("");
+  return (
+    <FormModal open title="สร้างรอบเงินเดือน/ค่าจ้าง" subtitle="ดึงพนักงานตามประเภทค่าจ้างที่ทำงานอยู่ในเดือนนั้น คนที่เข้าหรือออกกลางเดือนคิดตามวัน" onClose={onClose}>
+      <div className="space-y-3">
+        <Segmented
+          options={["รายเดือน", "รายวัน"]}
+          value={kind}
+          onChange={(v) => {
+            setKind(v as RunKind);
+            setPayDate(\`\${month}-\${v === "รายเดือน" ? String(SETTINGS.payDay).padStart(2, "0") : String(last).padStart(2, "0")}\`);
+          }}
+        />
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="เดือน">
+            <input
+              type="month"
+              className={FIELD + " w-full"}
+              value={month}
+              onChange={(e) => {
+                setMonth(e.target.value);
+                const l = new Date(Date.UTC(Number(e.target.value.slice(0, 4)), Number(e.target.value.slice(5, 7)), 0)).getUTCDate();
+                setPayDate(\`\${e.target.value}-\${kind === "รายเดือน" ? String(Math.min(SETTINGS.payDay, l)).padStart(2, "0") : String(l).padStart(2, "0")}\`);
+              }}
+            />
+          </Field>
+          <Field label="วันจ่าย">
+            <Txt type="date" value={payDate} onChange={setPayDate} />
+          </Field>
+        </div>
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            onClick={() => {
+              try {
+                const r = createRun({ kind, month, payDate });
+                notify(\`สร้างรอบ\${runName(r)} \${r.lines.length} คนแล้ว\`);
+                onDone(r.id);
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "สร้างไม่สำเร็จ");
+              }
+            }}
+          >
+            สร้างรอบ
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+/* ------------------------------------------------------- one person */
+
+function LineEditor({ id, employee, onClose }: { id: string; employee: string; onClose: () => void }) {
+  useData();
+  const run = runOf(id)!;
+  const line = run.lines.find((l) => l.employee === employee)!;
+  const slip = slipOf(id, employee);
+  const e = employeeOf(employee)!;
+  const [code, setCode] = useState("");
+  const [amount, setAmount] = useState(0);
+  const [problem, setProblem] = useState("");
+  const editable = run.status === "ร่าง";
+  const put = (c: string, a: number) => {
+    try {
+      setItem(id, employee, c, a);
+      setProblem("");
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
+    }
+  };
+  const row = (label: string, value: number, strong = false) => (
+    <div className={"flex justify-between " + (strong ? "border-t border-slate-200 pt-1.5 font-semibold dark:border-slate-700" : "")}>
+      <span>{label}</span>
+      <span className="tabular-nums">{money(value)}</span>
+    </div>
+  );
+  return (
+    <FormModal open size="lg" title={\`\${fullName(e)} · \${runName(run)}\`} subtitle={\`\${e.code} · \${departmentOf(e.department)?.name} · \${e.position} · \${e.taxCondition}\`} onClose={onClose}>
+      <div className="grid gap-4 md:grid-cols-[1fr_260px]">
+        <div className="space-y-3 text-[13px]">
+          {run.kind === "รายวัน" && (
+            <Field label={\`วันทำงาน (ค่าจ้างวันละ \${money(e.dayRate)})\`}>
+              <Num value={line.days} onChange={(v) => editable && setDays(id, employee, v)} min={0} step="0.5" />
+            </Field>
+          )}
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+            {line.items.length === 0 && <p className="p-3 text-slate-500">ยังไม่มีเงินได้หรือรายการหักเพิ่มเติม</p>}
+            {line.items.map((i) => {
+              const it = itemOf(i.code)!;
+              return (
+                <div key={i.code} className="flex items-center gap-3 px-3 py-2">
+                  <Badge tone={it.kind === "เงินได้" ? "ok" : "bad"}>{it.kind}</Badge>
+                  <span className="flex-1">
+                    {it.code} {it.name}
+                  </span>
+                  <div className="w-32">
+                    <Num value={i.amount} onChange={(v) => editable && put(i.code, v)} min={0} />
+                  </div>
+                  {editable && (
+                    <button type="button" aria-label="เอาออก" className="text-slate-400 hover:text-rose-500" onClick={() => put(i.code, 0)}>
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {editable ? (
+            <div className="grid grid-cols-[1fr_8rem_auto] items-end gap-2">
+              <Field label="เพิ่มรายการ">
+                <select className={FIELD + " w-full"} value={code} onChange={(ev) => setCode(ev.target.value)}>
+                  <option value="">— เลือกเงินได้หรือรายการหัก —</option>
+                  {(["เงินได้", "รายการหัก"] as const).map((k) => (
+                    <optgroup key={k} label={k}>
+                      {ITEMS.filter((i) => i.kind === k && i.active && !line.items.some((x) => x.code === i.code)).map((i) => (
+                        <option key={i.code} value={i.code}>
+                          {i.code} {i.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </Field>
+              <Field label="จำนวนเงิน">
+                <Num value={amount} onChange={setAmount} min={0} />
+              </Field>
+              <Button
+                disabled={!code || !(amount > 0)}
+                onClick={() => {
+                  put(code, amount);
+                  setCode("");
+                  setAmount(0);
+                }}
+              >
+                เพิ่ม
+              </Button>
+            </div>
+          ) : (
+            <Note tone="info">รอบนี้{run.status} แก้ไขไม่ได้ — ยกเลิกอนุมัติก่อนถ้ายังไม่ได้จ่าย</Note>
+          )}
+          {problem && <Note tone="bad">{problem}</Note>}
+        </div>
+        <div className="space-y-1 rounded-xl bg-slate-50 p-4 text-[13px] dark:bg-slate-800/50">
+          {row(run.kind === "รายเดือน" ? \`เงินเดือน (\${slip.days} วัน)\` : \`ค่าจ้าง \${slip.days} วัน\`, slip.base)}
+          {slip.additions.length > 0 && row("เงินได้เพิ่ม", slip.additions.reduce((n, a) => n + a.amount, 0))}
+          {row("เงินได้รวม", slip.gross, true)}
+          {row("ประกันสังคม", slip.sso)}
+          {slip.pvd > 0 && row("กองทุนสำรองเลี้ยงชีพ", slip.pvd)}
+          {slip.welfare > 0 && row("กองทุนสงเคราะห์ลูกจ้าง", slip.welfare)}
+          {row(slip.taxByEmployer ? "ภาษี (บริษัทออกให้)" : "ภาษีหัก ณ ที่จ่าย", slip.tax)}
+          {slip.otherDeductions > 0 && row("รายการหักอื่น", slip.otherDeductions)}
+          {row("เงินได้สุทธิ", slip.net, true)}
+          <p className="pt-2 text-[11.5px] text-slate-500">เงินได้ที่คิดภาษีเดือนนี้ {money(slip.taxable)} · ค่าจ้างคิดประกันสังคม {money(slip.ssoWage)}</p>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+/* ----------------------------------------------------------- one run */
+
+export function RunDesk({ id, onClose }: { id: string; onClose: () => void }) {
+  useData();
+  const run = runOf(id);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [slips, setSlips] = useState<{ employee?: string } | null>(null);
+  const [paying, setPaying] = useState(false);
+  const [payDate, setPayDate] = useState(run?.payDate ?? TODAY);
+  const [deleting, setDeleting] = useState(false);
+  const [problem, setProblem] = useState("");
+  if (!run) return null;
+  const t = runTotals(id);
+  const rows = slipsOf(id);
+  const doNow = (f: () => void) => {
+    try {
+      f();
+      setProblem("");
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "ทำรายการไม่สำเร็จ");
+    }
+  };
+  const columns: Column<Slip>[] = [
+    { key: "who", header: "พนักงาน", cell: (s) => <div><p className="font-medium">{fullName(employeeOf(s.employee)!)}</p><p className="text-[12px] text-slate-500">{s.employee} · {employeeOf(s.employee)!.position}</p></div> },
+    { key: "days", header: run.kind === "รายเดือน" ? "วัน" : "วันทำงาน", align: "right", cell: (s) => <span className="tabular-nums">{s.days}</span> },
+    { key: "base", header: "ค่าจ้าง", align: "right", cell: (s) => <span className="tabular-nums">{money(s.base)}</span> },
+    { key: "add", header: "เงินได้เพิ่ม", align: "right", cell: (s) => <span className="tabular-nums text-emerald-600">{s.additions.length ? money(s.additions.reduce((n, a) => n + a.amount, 0)) : "—"}</span> },
+    { key: "gross", header: "เงินได้รวม", align: "right", cell: (s) => <span className="tabular-nums">{money(s.gross)}</span>, sort: (a, b) => a.gross - b.gross },
+    { key: "sso", header: "ประกันสังคม", align: "right", cell: (s) => <span className="tabular-nums">{money(s.sso)}</span> },
+    { key: "tax", header: "ภาษี", align: "right", cell: (s) => <span className="tabular-nums">{money(s.tax)}{s.taxByEmployer && s.tax ? "*" : ""}</span> },
+    { key: "ded", header: "หักอื่น", align: "right", cell: (s) => <span className="tabular-nums text-rose-600">{s.otherDeductions || s.pvd || s.welfare ? money(s.otherDeductions + s.pvd + s.welfare) : "—"}</span> },
+    { key: "net", header: "สุทธิ", align: "right", cell: (s) => <span className="font-semibold tabular-nums">{money(s.net)}</span>, sort: (a, b) => a.net - b.net },
+  ];
+  return (
+    <FormModal open size="xl" title={runName(run)} subtitle={\`\${thaiDate(run.from)} – \${thaiDate(run.to)} · จ่ายวันที่ \${thaiDate(run.payDate)}\`} onClose={onClose}>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={statusTone(run.status)} dot>
+            {run.status}
+          </Badge>
+          <div className="ml-auto flex flex-wrap gap-2">
+            {run.status === "ร่าง" && (
+              <>
+                <Button
+                  variant="ghost"
+                  icon={<UserPlus size={14} />}
+                  onClick={() =>
+                    doNow(() => {
+                      const n = syncRun(id);
+                      notify(n ? \`เพิ่มพนักงาน \${n} คนเข้ารอบแล้ว\` : "พนักงานครบทุกคนแล้ว");
+                    })
+                  }
+                >
+                  ดึงพนักงานล่าสุด
+                </Button>
+                <Button variant="ghost" icon={<Trash2 size={14} />} onClick={() => setDeleting(true)}>
+                  ลบรอบ
+                </Button>
+                <Button icon={<CheckCircle2 size={14} />} onClick={() => doNow(() => (approveRun(id), notify(\`อนุมัติรอบ\${runName(run)}แล้ว\`)))}>
+                  อนุมัติรอบ
+                </Button>
+              </>
+            )}
+            {run.status === "อนุมัติแล้ว" && (
+              <>
+                <Button variant="ghost" icon={<RotateCcw size={14} />} onClick={() => doNow(() => (unapproveRun(id), notify("ยกเลิกอนุมัติ กลับเป็นร่างแล้ว", "warn")))}>
+                  ยกเลิกอนุมัติ
+                </Button>
+                <Button icon={<Banknote size={14} />} onClick={() => setPaying(true)}>
+                  บันทึกจ่ายเงิน
+                </Button>
+              </>
+            )}
+            {run.status !== "ร่าง" && (
+              <Button
+                variant="secondary"
+                icon={<Download size={14} />}
+                onClick={() => downloadCsv(\`โอนเงินเดือน-\${run.id}.csv\`, ["รหัส", "ชื่อ", "ธนาคาร", "เลขที่บัญชี", "จำนวนเงิน"], bankFile(id).map((b) => [b.employee, b.name, b.bank, b.account, b.amount]))}
+              >
+                ไฟล์โอนเงิน
+              </Button>
+            )}
+            <Button variant="secondary" icon={<Printer size={14} />} onClick={() => setSlips({})}>
+              สลิปทั้งรอบ
+            </Button>
+          </div>
+        </div>
+        <StatStrip
+          title="ยอดรวมรอบ"
+          icon={<Banknote size={15} />}
+          cells={[
+            { icon: <Users size={15} />, label: "เงินได้รวม", value: money(t.gross), sub: \`\${t.people} คน\` },
+            { icon: <Receipt size={15} />, label: "ภาษีหัก ณ ที่จ่าย", value: money(t.tax), sub: "ยื่น ภ.ง.ด.1" },
+            { icon: <ShieldCheck size={15} />, label: "ประกันสังคม", value: money(t.sso + t.ssoEmployer), sub: \`ลูกจ้าง \${money(t.sso)} · นายจ้าง \${money(t.ssoEmployer)}\` },
+            { icon: <Wallet size={15} />, label: "จ่ายสุทธิ", value: money(t.net), sub: \`ต้นทุนนายจ้าง \${money(t.employerCost)}\` },
+          ]}
+        />
+        {problem && <Note tone="bad">{problem}</Note>}
+        <DataTable
+          rows={rows}
+          columns={columns}
+          getId={(s) => s.employee}
+          onOpen={(s) => setEditing(s.employee)}
+          trailing={(s) => (
+            <ActionMenu
+              steps={[
+                { label: run.status === "ร่าง" ? "แก้เงินได้/รายการหัก" : "ดูรายละเอียด", run: () => setEditing(s.employee) },
+                { label: "ดูสลิป", run: () => setSlips({ employee: s.employee }) },
+              ]}
+            />
+          )}
+          empty="ไม่มีพนักงานในรอบ"
+        />
+        {rows.some((s) => s.taxByEmployer && s.tax) && <p className="text-[12px] text-slate-500">* บริษัทออกภาษีให้ ไม่หักจากเงินเดือน</p>}
+        <div className="rounded-xl border border-slate-200 p-3 text-[12.5px] dark:border-slate-700">
+          <p className="mb-1 font-medium">ประวัติรอบ</p>
+          {run.history.map((h, i) => (
+            <p key={i} className="text-slate-500">
+              {thaiDate(h.date)} · {h.text}
+            </p>
+          ))}
+        </div>
+      </div>
+      {editing && <LineEditor id={id} employee={editing} onClose={() => setEditing(null)} />}
+      {slips && <SlipsModal id={id} employee={slips.employee} onClose={() => setSlips(null)} />}
+      {paying && (
+        <ConfirmDialog
+          open
+          title={\`บันทึกจ่ายเงิน\${runName(run)}\`}
+          subject={\`จ่ายสุทธิ \${money(t.net)} บาท · \${t.people} คน · จากบัญชี \${SETTINGS.payAccount}\`}
+          body="หลังบันทึกจ่าย รอบนี้แก้ไขหรือยกเลิกอนุมัติไม่ได้ ตัวเลขใช้ใน ภ.ง.ด.1 สปส.1-10 และ 50 ทวิ"
+          fields={
+            <Field label="วันที่จ่าย">
+              <Txt type="date" value={payDate} onChange={setPayDate} />
+            </Field>
+          }
+          confirmLabel="บันทึกจ่ายเงิน"
+          onConfirm={() => {
+            doNow(() => {
+              payRun(id, payDate);
+              notify(\`บันทึกจ่าย\${runName(run)}แล้ว\`);
+            });
+            setPaying(false);
+          }}
+          onCancel={() => setPaying(false)}
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          open
+          title={\`ลบรอบ\${runName(run)}\`}
+          body="ลบรอบร่างนี้พร้อมเงินได้และรายการหักที่ใส่ไว้ สร้างใหม่ได้ภายหลัง"
+          confirmLabel="ลบรอบ"
+          onConfirm={() => {
+            doNow(() => {
+              deleteRun(id);
+              notify(\`ลบรอบ\${runName(run)}แล้ว\`, "warn");
+              onClose();
+            });
+            setDeleting(false);
+          }}
+          onCancel={() => setDeleting(false)}
+        />
+      )}
+    </FormModal>
+  );
+}
+
+/* ---------------------------------------------------------- the list */
+
+export function RunsSection({ open }: { open: (id: string) => void }) {
+  useData();
+  const [tab, setTab] = useState("ทั้งหมด");
+  const [creating, setCreating] = useState(false);
+  const STATES = ["ทั้งหมด", "ร่าง", "อนุมัติแล้ว", "ชำระเงินแล้ว"];
+  const rows = RUNS.filter((r) => tab === "ทั้งหมด" || r.status === tab).sort((a, b) => (a.month === b.month ? a.kind.localeCompare(b.kind) : b.month.localeCompare(a.month)));
+  const columns: Column<Run>[] = [
+    { key: "name", header: "รอบ", cell: (r) => <span className="font-medium">{runName(r)}</span>, sort: (a, b) => a.month.localeCompare(b.month) },
+    { key: "kind", header: "ประเภท", cell: (r) => r.kind },
+    { key: "period", header: "ช่วง", cell: (r) => \`\${thaiDate(r.from)} – \${thaiDate(r.to)}\` },
+    { key: "pay", header: "วันจ่าย", cell: (r) => thaiDate(r.payDate) },
+    { key: "people", header: "คน", align: "right", cell: (r) => <span className="tabular-nums">{r.lines.length}</span> },
+    { key: "net", header: "จ่ายสุทธิ", align: "right", cell: (r) => <span className="tabular-nums">{money(runTotals(r.id).net)}</span> },
+    { key: "cost", header: "ต้นทุนนายจ้าง", align: "right", cell: (r) => <span className="tabular-nums">{money(runTotals(r.id).employerCost)}</span> },
+    { key: "status", header: "สถานะ", cell: (r) => <Badge tone={statusTone(r.status)} dot>{r.status}</Badge> },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented options={STATES} value={tab} onChange={setTab} counts={Object.fromEntries(STATES.map((s) => [s, RUNS.filter((r) => s === "ทั้งหมด" || r.status === s).length]))} />
+        <Button className="ml-auto" icon={<Plus size={14} />} onClick={() => setCreating(true)}>
+          สร้างรอบเงินเดือน
+        </Button>
+      </div>
+      <DataTable rows={rows} columns={columns} getId={(r) => r.id} onOpen={(r) => open(r.id)} trailing={(r) => <ActionMenu steps={[{ label: "เปิดรอบ", run: () => open(r.id) }]} />} empty="ยังไม่มีรอบเงินเดือน" />
+      {creating && (
+        <NewRunDialog
+          onClose={() => setCreating(false)}
+          onDone={(id) => {
+            setCreating(false);
+            open(id);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/* --------------------------------------------------------- the slips */
+
+export function SlipSection() {
+  useData();
+  const runs = [...RUNS].sort((a, b) => b.month.localeCompare(a.month));
+  const [id, setId] = useState(runs.find((r) => r.status !== "ร่าง")?.id ?? runs[0]?.id ?? "");
+  const run = runOf(id);
+  const [employee, setEmployee] = useState("");
+  const slips = run ? slipsOf(run.id) : [];
+  const shown = slips.find((s) => s.employee === employee) ?? slips[0];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-64">
+          <Pick value={id} onChange={(v) => (setId(v), setEmployee(""))} options={runs.map((r) => ({ value: r.id, label: \`\${runName(r)} · \${r.status}\` }))} />
+        </div>
+        <div className="w-72">
+          <Pick value={shown?.employee ?? ""} onChange={setEmployee} options={slips.map((s) => ({ value: s.employee, label: \`\${s.employee} · \${fullName(employeeOf(s.employee)!)}\` }))} />
+        </div>
+        <Button className="ml-auto" icon={<Printer size={14} />} onClick={printDocument} disabled={!shown}>
+          พิมพ์สลิป
+        </Button>
+      </div>
+      {run?.status === "ร่าง" && <Note tone="warn">รอบนี้ยังเป็นร่าง ตัวเลขอาจเปลี่ยนจนกว่าจะอนุมัติ</Note>}
+      {run && shown ? (
+        <div className="mx-auto max-w-3xl">
+          <SlipPaper run={run} slip={shown} />
+        </div>
+      ) : (
+        <Note tone="info">ยังไม่มีรอบเงินเดือน</Note>
+      )}
+      <p className="text-center text-[12px] text-slate-500">ข้อมูลเดือน {run ? thaiMonth(run.month) : "—"} · พิมพ์ทั้งรอบได้จากหน้ารอบเงินเดือน</p>
+    </div>
+  );
+}
+`,
+
+  "pr/screen.tsx": `import { useState } from "react";
+import { ArrowRight, Banknote, ClipboardList, Landmark, Plus, Receipt, ShieldCheck, Wallet } from "lucide-react";
+import { Badge, Button, Card, ColumnChart, PageHead, StatStrip } from "../ui";
+import { money, useData } from "../kit";
+import { thaiDate, thaiMonth } from "../pe/data";
+import { RUNS, TODAY, runName, runTotals } from "./data";
+import { NewRunDialog, RunDesk, RunsSection, SlipSection, statusTone } from "./runs";
+import { SsoSection, TaxSection } from "./forms";
+import { ItemsSection, ReportsSection, SettingsSection } from "./setup";
+
+/**
+ * เงินเดือนและค่าจ้าง — รอบเงินเดือนรายเดือนและรายวัน สลิป ภ.ง.ด.1 50 ทวิ
+ * ประกันสังคมและกองทุน รายงาน และตั้งค่า
+ */
+
+const TABS = ["รอบเงินเดือน/ค่าจ้าง", "ปรับเพิ่ม/ปรับลด", "สลิปเงินเดือน", "ภ.ง.ด.1 และ 50 ทวิ", "ประกันสังคมและกองทุน", "รายงานเงินเดือน", "ตั้งค่าเงินเดือน"];
+
+const nextMonth = (ym: string, day: number) => {
+  const [y, m] = ym.split("-").map(Number);
+  return \`\${m === 12 ? y + 1 : y}-\${String(m === 12 ? 1 : m + 1).padStart(2, "0")}-\${String(day).padStart(2, "0")}\`;
+};
+
+function Overview({ onOpenSection, open, onNew }: { onOpenSection?: (i: number) => void; open: (id: string) => void; onNew: () => void }) {
+  useData();
+  const months = [...new Set(RUNS.map((r) => r.month))].sort();
+  const sumOf = (m: string, f: (t: ReturnType<typeof runTotals>) => number) => RUNS.filter((r) => r.month === m).reduce((n, r) => n + f(runTotals(r.id)), 0);
+  const latest = months.at(-1) ?? TODAY.slice(0, 7);
+  // แบบที่ต้องยื่นถัดไป: เดือนล่าสุดที่ยังไม่พ้นกำหนดยื่นประกันสังคม (วันที่ 15 ของเดือนถัดไป)
+  const filing = [...months].reverse().find((m) => nextMonth(m, 15) >= TODAY);
+  const drafts = RUNS.filter((r) => r.status === "ร่าง");
+  const approved = RUNS.filter((r) => r.status === "อนุมัติแล้ว");
+  const go = (tab: string) => onOpenSection?.(TABS.indexOf(tab));
+  const todo = [
+    ...drafts.map((r) => ({ label: \`ตรวจและอนุมัติ \${runName(r)}\`, hint: \`\${r.lines.length} คน · จ่าย \${thaiDate(r.payDate)}\`, run: () => open(r.id) })),
+    ...approved.map((r) => ({ label: \`บันทึกจ่าย \${runName(r)}\`, hint: \`จ่ายสุทธิ \${money(runTotals(r.id).net)}\`, run: () => open(r.id) })),
+    ...(filing
+      ? [
+          ...(nextMonth(filing, 7) >= TODAY ? [{ label: \`ยื่น ภ.ง.ด.1 เดือน\${thaiMonth(filing)}\`, hint: \`ภายใน \${thaiDate(nextMonth(filing, 7))}\`, run: () => go("ภ.ง.ด.1 และ 50 ทวิ") }] : []),
+          { label: \`นำส่งประกันสังคมเดือน\${thaiMonth(filing)}\`, hint: \`ภายใน \${thaiDate(nextMonth(filing, 15))}\`, run: () => go("ประกันสังคมและกองทุน") },
+        ]
+      : []),
+  ];
+  return (
+    <div className="space-y-4">
+      <PageHead
+        title="เงินเดือนและค่าจ้าง"
+        meta={\`ภาพรวม ณ \${thaiDate(TODAY)} · \${RUNS.length} รอบ\`}
+        right={
+          <Button icon={<Plus size={14} />} onClick={onNew}>
+            สร้างรอบเงินเดือน
+          </Button>
+        }
+      />
+      <StatStrip
+        title={\`เดือน\${thaiMonth(latest)}\`}
+        icon={<Banknote size={15} />}
+        cells={[
+          { icon: <Wallet size={15} />, label: "จ่ายสุทธิ", value: money(sumOf(latest, (t) => t.net)), sub: \`\${sumOf(latest, (t) => t.people)} คน\` },
+          { icon: <Landmark size={15} />, label: "ต้นทุนนายจ้าง", value: money(sumOf(latest, (t) => t.employerCost)), sub: "รวมเงินสมทบ" },
+          { icon: <Receipt size={15} />, label: "ภาษีหัก ณ ที่จ่าย", value: money(sumOf(latest, (t) => t.tax)), sub: "ภ.ง.ด.1" },
+          { icon: <ShieldCheck size={15} />, label: "ประกันสังคม", value: money(sumOf(latest, (t) => t.sso + t.ssoEmployer)), sub: "ลูกจ้าง + นายจ้าง" },
+        ]}
+      />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card title="ต้นทุนนายจ้างรายเดือน" subtitle="เงินได้รวม + เงินสมทบ ทุกรอบในเดือน" className="lg:col-span-2">
+          <ColumnChart data={months.map((m) => ({ label: thaiMonth(m).replace(/ \\d+$/, ""), value: sumOf(m, (t) => t.employerCost) }))} format={(n) => money(n)} />
+        </Card>
+        <Card title="งานที่ต้องทำ" subtitle="กดเพื่อเปิด">
+          <div className="space-y-2 p-4">
+            {todo.length === 0 && <p className="text-[13px] text-slate-500">ไม่มีงานค้าง</p>}
+            {todo.map((t) => (
+              <button key={t.label} type="button" onClick={t.run} className="flex w-full items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-left text-[13px] hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50">
+                <ClipboardList size={14} className="text-slate-400" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{t.label}</span>
+                  <span className="block text-[11.5px] text-slate-500">{t.hint}</span>
+                </span>
+                <ArrowRight size={14} className="text-slate-400" />
+              </button>
+            ))}
+          </div>
+        </Card>
+      </div>
+      <Card title="รอบล่าสุด" action={<Button variant="ghost" onClick={() => go("รอบเงินเดือน/ค่าจ้าง")}>ดูทั้งหมด</Button>}>
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {[...RUNS]
+            .sort((a, b) => b.month.localeCompare(a.month) || a.kind.localeCompare(b.kind))
+            .slice(0, 6)
+            .map((r) => (
+              <button key={r.id} type="button" onClick={() => open(r.id)} className="flex w-full items-center gap-3 px-4 py-2 text-left text-[13px] hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                <span className="flex-1 font-medium">{runName(r)}</span>
+                <span className="w-28 text-slate-500">จ่าย {thaiDate(r.payDate)}</span>
+                <span className="w-16 text-right text-slate-500">{r.lines.length} คน</span>
+                <span className="w-32 text-right tabular-nums">{money(runTotals(r.id).net)}</span>
+                <Badge tone={statusTone(r.status)} dot>
+                  {r.status}
+                </Badge>
+              </button>
+            ))}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+export default function PrScreen({ section, onOpenSection }: { section?: string; onOpenSection?: (index: number) => void }) {
+  useData();
+  const tab = section && TABS.includes(section) ? section : undefined;
+  const [desk, setDesk] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const draft = RUNS.find((r) => r.status === "ร่าง");
+  const dialogs = (
+    <>
+      {desk && <RunDesk id={desk} onClose={() => setDesk(null)} />}
+      {creating && (
+        <NewRunDialog
+          onClose={() => setCreating(false)}
+          onDone={(id) => {
+            setCreating(false);
+            setDesk(id);
+          }}
+        />
+      )}
+      <div hidden data-fitt-index>
+        <button data-fitt-screen="ภาพรวมเงินเดือนและค่าจ้าง" />
+        <button data-fitt-screen="สร้างรอบเงินเดือน" data-fitt-modal onClick={() => setCreating(true)} />
+        {draft && <button data-fitt-screen="รอบเงินเดือน (รายละเอียด)" data-fitt-modal onClick={() => setDesk(draft.id)} />}
+      </div>
+    </>
+  );
+  if (!tab) {
+    return (
+      <>
+        <Overview onOpenSection={onOpenSection} open={setDesk} onNew={() => setCreating(true)} />
+        {dialogs}
+      </>
+    );
+  }
+  const meta: Record<string, string> = {
+    "รอบเงินเดือน/ค่าจ้าง": "สร้างรอบ ใส่เงินได้และรายการหักรายคน อนุมัติ บันทึกจ่าย และไฟล์โอนเงิน",
+    "ปรับเพิ่ม/ปรับลด": "ผังเงินได้ 26 รายการและรายการหัก 13 รายการ พร้อมการคิดภาษีและประกันสังคม",
+    สลิปเงินเดือน: "ใบแจ้งเงินเดือนรายคน พิมพ์หรือบันทึกเป็น PDF",
+    "ภ.ง.ด.1 และ 50 ทวิ": "ภาษีหัก ณ ที่จ่ายรายเดือนและหนังสือรับรองรายปีของพนักงาน",
+    ประกันสังคมและกองทุน: "เงินสมทบรายเดือน (สปส.1-10) กองทุนสงเคราะห์ลูกจ้าง และค่าจ้างประจำปี (กท.20ก)",
+    รายงานเงินเดือน: "สรุปรายเดือน แยกแผนก ทะเบียนเงินเดือน และเงินได้สะสมทั้งปี",
+    ตั้งค่าเงินเดือน: "วันจ่าย บัญชีจ่ายเงิน ประกันสังคม และกองทุนสงเคราะห์ลูกจ้าง",
+  };
+  return (
+    <div>
+      <PageHead title={tab} meta={meta[tab]} />
+      {tab === "รอบเงินเดือน/ค่าจ้าง" && <RunsSection open={setDesk} />}
+      {tab === "ปรับเพิ่ม/ปรับลด" && <ItemsSection />}
+      {tab === "สลิปเงินเดือน" && <SlipSection />}
+      {tab === "ภ.ง.ด.1 และ 50 ทวิ" && <TaxSection />}
+      {tab === "ประกันสังคมและกองทุน" && <SsoSection />}
+      {tab === "รายงานเงินเดือน" && <ReportsSection />}
+      {tab === "ตั้งค่าเงินเดือน" && <SettingsSection />}
+      {dialogs}
+    </div>
+  );
+}
+`,
+
+  "pr/setup.tsx": `import { useState } from "react";
+import { Download, Printer } from "lucide-react";
+import { Badge, Button, Note, Segmented } from "../ui";
+import { DataTable, Field, FormModal, Paper, downloadCsv, money, notify, printDocument, useData } from "../kit";
+import type { Column } from "../kit";
+import { COMPANY, DEPARTMENTS, departmentOf, employeeOf, fullName, thaiMonth } from "../pe/data";
+import { ActionMenu, Check, Num, Pick, Txt } from "../pe/inputs";
+import { ITEMS, RUNS, SETTINGS, TODAY, cert50, runName, runTotals, slipsOf, updateItem, updateSettings } from "./data";
+import type { PayItem } from "./data";
+
+/**
+ * ปรับเพิ่ม/ปรับลด (ผังเงินได้และรายการหัก) · รายงานเงินเดือน · ตั้งค่าเงินเดือน
+ */
+
+/* ------------------------------------------------------ the item master */
+
+function ItemForm({ code, onClose }: { code: string; onClose: () => void }) {
+  const it = ITEMS.find((i) => i.code === code)!;
+  const [f, setF] = useState({ name: it.name, tax: it.tax, sso: it.sso, regular: it.regular, active: it.active });
+  const [problem, setProblem] = useState("");
+  return (
+    <FormModal open title={\`แก้ไข \${it.code}\`} subtitle={it.kind} onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="ชื่อรายการ">
+          <Txt value={f.name} onChange={(v) => setF({ ...f, name: v })} />
+        </Field>
+        {it.kind === "เงินได้" && (
+          <>
+            <Field label="ภาษี">
+              <Pick value={f.tax} onChange={(v) => setF({ ...f, tax: v as PayItem["tax"] })} options={[{ value: "40(1)", label: "เงินได้ตามมาตรา 40(1) — คิดภาษี" }, { value: "ไม่คิดภาษี", label: "ไม่คิดภาษี" }]} />
+            </Field>
+            <Check checked={f.sso} onChange={(v) => setF({ ...f, sso: v })} label="นับเป็นค่าจ้างที่คิดประกันสังคม" />
+            <Check checked={f.regular} onChange={(v) => setF({ ...f, regular: v })} label="เงินได้ประจำ (ไม่ติ๊ก = ไม่ประจำ เช่น โบนัส คิดภาษีส่วนเพิ่มของทั้งปีในเดือนที่จ่าย)" />
+          </>
+        )}
+        {it.reducesPay && <Note tone="info">รายการนี้ลดค่าจ้าง จึงลดทั้งเงินได้ที่คิดภาษีและค่าจ้างที่คิดประกันสังคม</Note>}
+        <Check checked={f.active} onChange={(v) => setF({ ...f, active: v })} label="ใช้งาน (ไม่ติ๊ก = ซ่อนจากรายการให้เลือกในรอบใหม่)" />
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            onClick={() => {
+              try {
+                updateItem(it.code, f);
+                notify(\`บันทึก \${it.code} \${f.name} แล้ว\`);
+                onClose();
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+              }
+            }}
+          >
+            บันทึก
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+export function ItemsSection() {
+  useData();
+  const [kind, setKind] = useState("เงินได้");
+  const [editing, setEditing] = useState<string | null>(null);
+  const rows = ITEMS.filter((i) => i.kind === kind);
+  const columns: Column<PayItem>[] = [
+    { key: "code", header: "รหัส", cell: (i) => <span className="tabular-nums text-slate-500">{i.code}</span> },
+    { key: "name", header: "ชื่อรายการ", cell: (i) => <span className="font-medium">{i.name}</span> },
+    ...(kind === "เงินได้"
+      ? [
+          { key: "tax", header: "ภาษี", cell: (i: PayItem) => <Badge tone={i.tax === "40(1)" ? "info" : "idle"}>{i.tax === "40(1)" ? "40(1) คิดภาษี" : "ไม่คิดภาษี"}</Badge> },
+          { key: "sso", header: "ประกันสังคม", cell: (i: PayItem) => (i.sso ? "คิด" : "ไม่คิด") },
+          { key: "regular", header: "ลักษณะ", cell: (i: PayItem) => (i.regular ? "ประจำ" : "ไม่ประจำ") },
+        ]
+      : [{ key: "type", header: "ผลต่อการคำนวณ", cell: (i: PayItem) => (i.reducesPay ? "ลดค่าจ้าง (ลดภาษีและประกันสังคม)" : "หักหลังภาษี") }]),
+    { key: "active", header: "สถานะ", cell: (i) => <Badge tone={i.active ? "ok" : "idle"} dot>{i.active ? "ใช้งาน" : "ปิดใช้งาน"}</Badge> },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented options={["เงินได้", "รายการหัก"]} value={kind} onChange={setKind} counts={{ เงินได้: ITEMS.filter((i) => i.kind === "เงินได้").length, รายการหัก: ITEMS.filter((i) => i.kind === "รายการหัก").length }} />
+        <p className="ml-auto text-[12.5px] text-slate-500">ใส่ยอดรายคนได้ในหน้ารอบเงินเดือน</p>
+      </div>
+      <DataTable rows={rows} columns={columns} getId={(i) => i.code} onOpen={(i) => setEditing(i.code)} trailing={(i) => <ActionMenu steps={[{ label: "แก้ไข", run: () => setEditing(i.code) }]} />} empty="ไม่มีรายการ" />
+      {editing && <ItemForm code={editing} onClose={() => setEditing(null)} />}
+    </div>
+  );
+}
+
+/* --------------------------------------------------------- the reports */
+
+const REPORTS = ["สรุปรายเดือน", "แยกแผนก", "ทะเบียนเงินเดือน", "เงินได้สะสมทั้งปี"];
+
+export function ReportsSection() {
+  useData();
+  const [report, setReport] = useState(REPORTS[0]);
+  const closed = RUNS.filter((r) => r.status !== "ร่าง").sort((a, b) => b.month.localeCompare(a.month));
+  const [runId, setRunId] = useState(closed[0]?.id ?? RUNS[0]?.id ?? "");
+  const [year, setYear] = useState(TODAY.slice(0, 4));
+  const [printing, setPrinting] = useState(false);
+  const months = [...new Set(RUNS.map((r) => r.month))].sort().reverse();
+  let head: string[] = [];
+  let body: (string | number)[][] = [];
+  let right: number[] = [];
+  if (report === "สรุปรายเดือน") {
+    head = ["เดือน", "สถานะ", "คน", "เงินได้รวม", "ภาษี", "ประกันสังคมลูกจ้าง", "ประกันสังคมนายจ้าง", "จ่ายสุทธิ", "ต้นทุนนายจ้าง"];
+    body = months.map((m) => {
+      const runs = RUNS.filter((r) => r.month === m);
+      const t = runs.map((r) => runTotals(r.id));
+      const sum = (f: (x: ReturnType<typeof runTotals>) => number) => t.reduce((n, x) => n + f(x), 0);
+      return [thaiMonth(m), runs.map((r) => \`\${r.kind} \${r.status}\`).join(" · "), String(sum((x) => x.people)), sum((x) => x.gross), sum((x) => x.tax), sum((x) => x.sso), sum((x) => x.ssoEmployer), sum((x) => x.net), sum((x) => x.employerCost)];
+    });
+    right = [2, 3, 4, 5, 6, 7, 8];
+  }
+  if (report === "แยกแผนก" && runId) {
+    head = ["แผนก", "คน", "เงินได้รวม", "ภาษี", "ประกันสังคม", "จ่ายสุทธิ", "ต้นทุนนายจ้าง"];
+    const slips = RUNS.filter((r) => r.month === RUNS.find((x) => x.id === runId)?.month).flatMap((r) => slipsOf(r.id));
+    body = DEPARTMENTS.map((d) => {
+      const s = slips.filter((x) => employeeOf(x.employee)?.department === d.code);
+      const sum = (f: (x: (typeof s)[number]) => number) => s.reduce((n, x) => n + f(x), 0);
+      return [d.name, String(s.length), sum((x) => x.gross), sum((x) => x.tax), sum((x) => x.sso), sum((x) => x.net), sum((x) => x.employerCost)];
+    }).filter((r) => r[1] !== "0");
+    right = [1, 2, 3, 4, 5, 6];
+  }
+  if (report === "ทะเบียนเงินเดือน" && runId) {
+    const slips = slipsOf(runId);
+    const codes = [...new Set(slips.flatMap((s) => [...s.additions, ...s.deductions].map((x) => x.code)))].sort();
+    head = ["รหัส", "ชื่อ", "แผนก", "ค่าจ้าง", ...codes.map((c) => ITEMS.find((i) => i.code === c)?.name ?? c), "ประกันสังคม", "ภาษี", "สุทธิ"];
+    body = slips.map((s) => [s.employee, fullName(employeeOf(s.employee)!), departmentOf(employeeOf(s.employee)!.department)?.name ?? "", s.base, ...codes.map((c) => [...s.additions, ...s.deductions].find((x) => x.code === c)?.amount ?? 0), s.sso, s.tax, s.net]);
+    right = head.map((_, i) => i).filter((i) => i >= 3);
+  }
+  if (report === "เงินได้สะสมทั้งปี") {
+    head = ["รหัส", "ชื่อ", "เดือนที่จ่าย", "เงินได้ 40(1)", "ภาษีที่หัก", "ประกันสังคม", "กองทุนสำรองเลี้ยงชีพ"];
+    const people = [...new Set(RUNS.filter((r) => r.month.startsWith(year) && r.status !== "ร่าง").flatMap((r) => slipsOf(r.id).map((s) => s.employee)))].sort();
+    body = people.map((code) => {
+      const c = cert50(year, code);
+      return [code, fullName(employeeOf(code)!), String(c.months), c.income, c.tax, c.sso, c.pvd];
+    });
+    right = [2, 3, 4, 5, 6];
+  }
+  const totals: (string | number)[] = head.map((_, i) => (right.includes(i) && i > 0 && body.length && body.every((r) => typeof r[i] === "number") ? body.reduce((n, r) => n + (r[i] as number), 0) : ""));
+  totals[0] = "รวม";
+  const table = (
+    <table className="w-full border-collapse text-[12.5px]">
+      <thead className="bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+        <tr>
+          {head.map((h, i) => (
+            <th key={h + i} className={"px-3 py-2 font-medium " + (right.includes(i) ? "text-right" : "text-left")}>
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {[...body, totals].map((r, i) => (
+          <tr key={i} className={"border-t border-slate-100 dark:border-slate-800 " + (i === body.length ? "font-semibold" : "")}>
+            {r.map((v, j) => (
+              <td key={j} className={"px-3 py-1.5 " + (right.includes(j) ? "text-right tabular-nums" : "")}>
+                {typeof v === "number" ? money(v) : v}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented options={REPORTS} value={report} onChange={setReport} />
+        <div className="ml-auto flex flex-wrap gap-2">
+          {(report === "แยกแผนก" || report === "ทะเบียนเงินเดือน") && (
+            <div className="w-64">
+              <Pick value={runId} onChange={setRunId} options={[...RUNS].sort((a, b) => b.month.localeCompare(a.month)).map((r) => ({ value: r.id, label: \`\${runName(r)} · \${r.status}\` }))} />
+            </div>
+          )}
+          {report === "เงินได้สะสมทั้งปี" && (
+            <div className="w-36">
+              <Pick value={year} onChange={setYear} options={[...new Set(RUNS.map((r) => r.month.slice(0, 4)))].map((y) => ({ value: y, label: \`ปี \${Number(y) + 543}\` }))} />
+            </div>
+          )}
+          <Button variant="secondary" icon={<Download size={14} />} onClick={() => downloadCsv(\`รายงานเงินเดือน-\${report}-\${TODAY}.csv\`, head, body)}>
+            ส่งออก Excel
+          </Button>
+          <Button variant="secondary" icon={<Printer size={14} />} onClick={() => setPrinting(true)}>
+            พิมพ์รายงาน
+          </Button>
+        </div>
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">{table}</div>
+      {report !== "สรุปรายเดือน" && report !== "เงินได้สะสมทั้งปี" && RUNS.find((r) => r.id === runId)?.status === "ร่าง" && <Note tone="warn">รอบนี้ยังเป็นร่าง ตัวเลขอาจเปลี่ยน</Note>}
+      {printing && (
+        <FormModal open size="xl" title={\`พิมพ์รายงาน\${report}\`} onClose={() => setPrinting(false)}>
+          <div className="mb-3 flex justify-end">
+            <Button icon={<Printer size={14} />} onClick={printDocument}>
+              พิมพ์ / บันทึกเป็น PDF
+            </Button>
+          </div>
+          <Paper>
+            <div className="mb-3 flex justify-between">
+              <p className="font-semibold">{COMPANY.name}</p>
+              <p className="font-semibold">รายงานเงินเดือน · {report}</p>
+            </div>
+            {table}
+          </Paper>
+        </FormModal>
+      )}
+    </div>
+  );
+}
+
+/* --------------------------------------------------------- the settings */
+
+export function SettingsSection() {
+  useData();
+  const [f, setF] = useState({ ...SETTINGS });
+  const [problem, setProblem] = useState("");
+  const set = (patch: Partial<typeof SETTINGS>) => setF((x) => ({ ...x, ...patch }));
+  const block = (title: string, children: React.ReactNode) => (
+    <div className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+      <p className="text-[13px] font-semibold">{title}</p>
+      <div className="grid gap-3 sm:grid-cols-3">{children}</div>
+    </div>
+  );
+  return (
+    <div className="max-w-4xl space-y-4">
+      {block(
+        "การจ่ายเงินเดือน",
+        <>
+          <Field label="วันจ่ายเงินเดือนประจำเดือน">
+            <Num value={f.payDay} onChange={(v) => set({ payDay: v })} min={1} step="1" />
+          </Field>
+          <Field label="บัญชีที่จ่ายเงินเดือน">
+            <Txt value={f.payAccount} onChange={(v) => set({ payAccount: v })} />
+          </Field>
+        </>,
+      )}
+      {block(
+        "ประกันสังคม",
+        <>
+          <Field label="เลขที่บัญชีนายจ้าง">
+            <Txt value={f.ssoAccount} onChange={(v) => set({ ssoAccount: v })} />
+          </Field>
+          <Field label="ลำดับที่สาขา">
+            <Txt value={f.ssoBranch} onChange={(v) => set({ ssoBranch: v })} />
+          </Field>
+          <Field label="อัตราเงินสมทบ (%)">
+            <Num value={f.ssoRate} onChange={(v) => set({ ssoRate: v })} min={0} />
+          </Field>
+          <Field label="ค่าจ้างขั้นต่ำที่ใช้คำนวณ">
+            <Num value={f.ssoMinWage} onChange={(v) => set({ ssoMinWage: v })} min={0} />
+          </Field>
+          <Field label="ค่าจ้างสูงสุดที่ใช้คำนวณ" hint={\`เงินสมทบสูงสุด \${money((f.ssoMaxWage * f.ssoRate) / 100)} บาท\`}>
+            <Num value={f.ssoMaxWage} onChange={(v) => set({ ssoMaxWage: v })} min={0} />
+          </Field>
+        </>,
+      )}
+      {block(
+        "กองทุนสงเคราะห์ลูกจ้าง",
+        <>
+          <Field label="เริ่มหักตั้งแต่">
+            <Txt type="date" value={f.welfareStart} onChange={(v) => set({ welfareStart: v })} />
+          </Field>
+          <Field label="อัตราฝ่ายละ (%)">
+            <Num value={f.welfareRate} onChange={(v) => set({ welfareRate: v })} min={0} />
+          </Field>
+        </>,
+      )}
+      <Note tone="info">ภาษีหัก ณ ที่จ่ายคำนวณทั้งปีตามอัตราก้าวหน้า: ค่าใช้จ่าย 50% ไม่เกิน 100,000 บาท ลดหย่อนส่วนตัว 60,000 คู่สมรส 60,000 บุตรคนละ 30,000 ประกันสังคม กองทุนสำรองเลี้ยงชีพ และลดหย่อนอื่นของแต่ละคน</Note>
+      {problem && <Note tone="bad">{problem}</Note>}
+      <div className="flex justify-end">
+        <Button
+          onClick={() => {
+            try {
+              updateSettings(f);
+              setProblem("");
+              notify("บันทึกตั้งค่าเงินเดือนแล้ว — ใช้กับรอบที่ยังเป็นร่าง");
+            } catch (e) {
+              setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+            }
+          }}
+        >
+          บันทึกตั้งค่า
+        </Button>
       </div>
     </div>
   );

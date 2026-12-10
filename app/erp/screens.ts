@@ -21,6 +21,9 @@ import TpmScreen from "@/demo/modules/tpm/screen";
 import SlScreen from "@/demo/modules/sl/screen";
 import PuScreen from "@/demo/modules/pu/screen";
 import IvScreen from "@/demo/modules/iv/screen";
+import PeScreen from "@/demo/modules/pe/screen";
+import PrScreen from "@/demo/modules/pr/screen";
+import LvScreen from "@/demo/modules/lv/screen";
 
 /** The same components the WebContainer build gets as text. */
 /** What a screen may be handed: which capability to show, and a way to move to another. */
@@ -53,4 +56,7 @@ export const SCREENS: Record<string, ComponentType<ScreenProps>> = {
   sl: SlScreen,
   pu: PuScreen,
   iv: IvScreen,
+  pe: PeScreen,
+  pr: PrScreen,
+  lv: LvScreen,
 };

@@ -28,7 +28,7 @@ export const ROLES: Role[] = [
     name: "สมชาย รักดี",
     title: "ผู้ดูแลระบบ",
     email: "admin@demo.co.th",
-    modules: ["pa", "om", "tm", "py", "mm", "pp", "sd", "wm", "fi", "co", "ex", "exa", "ims", "qm", "em", "ct", "iatf", "tpm", "sl", "pu", "iv"],
+    modules: ["pa", "om", "tm", "py", "mm", "pp", "sd", "wm", "fi", "co", "ex", "exa", "ims", "qm", "em", "ct", "iatf", "tpm", "sl", "pu", "iv", "pe", "pr", "lv"],
   },
   {
     id: "hr",
@@ -36,7 +36,7 @@ export const ROLES: Role[] = [
     title: "ฝ่ายบุคคล",
     email: "hr@demo.co.th",
     // The HR system minus payroll: the same screens, one part withheld.
-    modules: ["pa", "om", "tm", "ex"],
+    modules: ["pa", "om", "tm", "ex", "pe", "lv"],
   },
   {
     id: "payroll",
@@ -44,7 +44,7 @@ export const ROLES: Role[] = [
     title: "ฝ่ายเงินเดือน",
     email: "payroll@demo.co.th",
     // Payroll reads the register and the time data it pays from, and nothing else.
-    modules: ["py", "pa", "tm", "ex"],
+    modules: ["py", "pa", "tm", "ex", "pe", "pr", "lv"],
   },
   {
     id: "ops",

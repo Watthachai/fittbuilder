@@ -214,11 +214,13 @@ export type ModuleContext = {
 /** The system context of a project the caller was already allowed to build (null = in no system). */
 export async function moduleContext(projectId: string, withBaseFiles: boolean): Promise<ModuleContext | null> {
   const admin = createAdminClient();
-  const { data: me, error } = await admin.from("fittbuilder_projects").select("name, system_id, module_seq").eq("id", projectId).maybeSingle();
+  const { data: me, error } = await admin.from("fittbuilder_projects").select("name, org_id, system_id, module_seq").eq("id", projectId).maybeSingle();
   if (error) throw error;
   if (!me?.system_id || !me.module_seq) return null;
   const view = await loadSystem(admin, me.system_id);
-  if (!view) return null;
+  // A project row can be written outside the system routes; only a project in
+  // the system's own workspace may read its B-01.
+  if (!view || me.org_id !== view.orgId) return null;
   const isBase = view.baseProjectId === projectId;
   let baseFiles: Record<string, string> | null = null;
   if (withBaseFiles && !isBase) {

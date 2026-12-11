@@ -64,7 +64,7 @@ const fakeDb = {
 };
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => fakeDb }));
 
-const { createSystem, linkProject, createModuleProject, unlinkProject, loadSystem, SystemError } = await import("@/lib/systems-server");
+const { createSystem, linkProject, createModuleProject, unlinkProject, loadSystem, moduleContext, SystemError } = await import("@/lib/systems-server");
 
 const project = (id: string, over: Row = {}): Row => ({ id, name: id, org_id: "org-1", skill_id: "erp", system_id: null, module_seq: null, phase: "build", runner_last: null, updated_at: "2026-12-09", ...over });
 
@@ -140,5 +140,22 @@ describe("taking a module out", () => {
     await expect(unlinkProject(id, "p1")).rejects.toThrow(/B-01/);
     tables.fittbuilder_projects.find((p) => p.id === "p2")!.runner_last = { sentAt: "2026-12-09" };
     await expect(unlinkProject(id, "p2")).rejects.toThrow(/Code Runner/);
+  });
+});
+
+describe("a module's build context", () => {
+  it("hands a module B-01's files for its first build", async () => {
+    const id = await createSystem("p1", "x", "u1");
+    tables.fittbuilder_projects.find((p) => p.id === "p1")!.files = { "src/index.css": ":root{}" };
+    await linkProject(id, "p2");
+    expect(await moduleContext("p2", true)).toMatchObject({ code: "B-02", isBase: false, baseFiles: { "src/index.css": ":root{}" } });
+  });
+
+  it("gives nothing to a project of another workspace that points itself at the system", async () => {
+    // a direct write to the project row, bypassing the system routes
+    const id = await createSystem("p1", "x", "u1");
+    tables.fittbuilder_projects.find((p) => p.id === "p1")!.files = { "src/index.css": ":root{}" };
+    Object.assign(tables.fittbuilder_projects.find((p) => p.id === "other")!, { system_id: id, module_seq: 7 });
+    expect(await moduleContext("other", true)).toBeNull();
   });
 });

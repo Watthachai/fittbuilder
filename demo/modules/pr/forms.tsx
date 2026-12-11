@@ -337,6 +337,20 @@ export function SsoSection() {
               total={["รวมทั้งปี", "", k.reduce((n, x) => n + x.wages, 0)]}
             />
           </div>
+          <div className="grid gap-2 rounded-xl border border-slate-200 p-3 text-[13px] sm:grid-cols-2 dark:border-slate-700">
+            <p>
+              สำนักงาน <span className="font-medium">{SETTINGS.wcOffice || "—"}</span>
+            </p>
+            <p>
+              รหัสกิจการ <span className="font-medium">{SETTINGS.wcCode || "ยังไม่ได้ตั้งค่า"}</span>
+            </p>
+            <p>
+              อัตราเงินสมทบ <span className="font-medium">{SETTINGS.wcRate}%</span>
+            </p>
+            <p>
+              เงินสมทบโดยประมาณ <span className="font-semibold tabular-nums">{money((k.reduce((n, x) => n + x.wages, 0) * SETTINGS.wcRate) / 100)} บาท</span>
+            </p>
+          </div>
         </>
       )}
     </div>

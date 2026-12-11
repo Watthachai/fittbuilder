@@ -5,8 +5,9 @@ import { DataTable, Field, FormModal, Paper, downloadCsv, money, notify, printDo
 import type { Column } from "../kit";
 import { COMPANY, DEPARTMENTS, departmentOf, employeeOf, fullName, thaiMonth } from "../pe/data";
 import { ActionMenu, Check, Num, Pick, Txt } from "../pe/inputs";
-import { ITEMS, RUNS, SETTINGS, TODAY, cert50, runName, runTotals, slipsOf, updateItem, updateSettings } from "./data";
-import type { PayItem } from "./data";
+import { ITEMS, RUNS, SETTINGS, SLIP_SETTINGS, TODAY, cert50, runName, runTotals, slipsOf, updateItem, updateSettings, updateSlipSettings } from "./data";
+import type { AccountShown, PayItem } from "./data";
+import { SlipPaper } from "./runs";
 
 /**
  * ปรับเพิ่ม/ปรับลด (ผังเงินได้และรายการหัก) · รายงานเงินเดือน · ตั้งค่าเงินเดือน
@@ -214,7 +215,7 @@ export function ReportsSection() {
 
 /* --------------------------------------------------------- the settings */
 
-export function SettingsSection() {
+function PayrollSettings() {
   useData();
   const [f, setF] = useState({ ...SETTINGS });
   const [problem, setProblem] = useState("");
@@ -269,6 +270,23 @@ export function SettingsSection() {
           </Field>
         </>,
       )}
+      {block(
+        "กองทุนเงินทดแทน",
+        <>
+          <Field label="สำนักงานประกันสังคม">
+            <Txt value={f.wcOffice} onChange={(v) => set({ wcOffice: v })} placeholder="สำนักงานที่ขึ้นทะเบียน" />
+          </Field>
+          <Field label="เบอร์โทร">
+            <Txt value={f.wcPhone} onChange={(v) => set({ wcPhone: v })} />
+          </Field>
+          <Field label="รหัสกิจการ">
+            <Txt value={f.wcCode} onChange={(v) => set({ wcCode: v })} placeholder="เช่น 1000123456" />
+          </Field>
+          <Field label="อัตราเงินสมทบ (%)" hint="ตามประเภทกิจการ 0.1–3% ใช้คิดเงินสมทบใน กท.20ก">
+            <Num value={f.wcRate} onChange={(v) => set({ wcRate: v })} min={0} />
+          </Field>
+        </>,
+      )}
       <Note tone="info">ภาษีหัก ณ ที่จ่ายคำนวณทั้งปีตามอัตราก้าวหน้า: ค่าใช้จ่าย 50% ไม่เกิน 100,000 บาท ลดหย่อนส่วนตัว 60,000 คู่สมรส 60,000 บุตรคนละ 30,000 ประกันสังคม กองทุนสำรองเลี้ยงชีพ และลดหย่อนอื่นของแต่ละคน</Note>
       {problem && <Note tone="bad">{problem}</Note>}
       <div className="flex justify-end">
@@ -286,6 +304,141 @@ export function SettingsSection() {
           บันทึกตั้งค่า
         </Button>
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ slip setup */
+
+const SLIP_DEFAULTS = { ...SLIP_SETTINGS };
+
+function SlipSettings() {
+  useData();
+  const [f, setF] = useState({ ...SLIP_SETTINGS });
+  const [problem, setProblem] = useState("");
+  const set = (patch: Partial<typeof SLIP_SETTINGS>) => setF((x) => ({ ...x, ...patch }));
+  const sample = [...RUNS].reverse().find((r) => slipsOf(r.id).length > 0);
+  const group = (title: string, children: React.ReactNode) => (
+    <div className="space-y-2.5 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+      <p className="text-[13px] font-semibold text-violet-700 dark:text-violet-300">{title}</p>
+      {children}
+    </div>
+  );
+  return (
+    <div className="grid gap-4 xl:grid-cols-[360px_1fr]">
+      <div className="space-y-3">
+        {group(
+          "รูปแบบ ภาษาและการพิมพ์",
+          <>
+            <Field label="ขนาด">
+              <Pick value={f.size} onChange={(v) => set({ size: v as "A4" | "A5" })} options={[{ value: "A4", label: "A4" }, { value: "A5", label: "A5 (ครึ่ง A4)" }]} />
+            </Field>
+            <Field label="ภาษาเอกสาร">
+              <Pick value={f.language} onChange={(v) => set({ language: v as "ไทย" | "อังกฤษ" })} options={[{ value: "ไทย", label: "ภาษาไทย" }, { value: "อังกฤษ", label: "English" }]} />
+            </Field>
+          </>,
+        )}
+        {group(
+          "โลโก้และหัวสลิป",
+          <>
+            <div className="flex items-center gap-3">
+              <div className="flex h-14 w-36 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/40">
+                {f.logo ? <img src={f.logo} alt="โลโก้" className="max-h-12 max-w-32 object-contain" /> : <span className="text-[11px] text-slate-400">ไม่มีโลโก้</span>}
+              </div>
+              <label className="cursor-pointer rounded-lg border border-slate-200 px-3 py-1.5 text-[12.5px] hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+                เลือกรูป
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    if (file.size > 3 * 1024 * 1024) return setProblem("โลโก้ต้องไม่เกิน 3 MB");
+                    const reader = new FileReader();
+                    reader.onload = () => set({ logo: String(reader.result) });
+                    reader.readAsDataURL(file);
+                  }}
+                />
+              </label>
+              {f.logo && (
+                <Button variant="ghost" onClick={() => set({ logo: "" })}>
+                  เอาออก
+                </Button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="ตำแหน่งโลโก้">
+                <Pick value={f.logoPosition} onChange={(v) => set({ logoPosition: v as "ชิดซ้าย" | "ตรงกลาง" })} options={[{ value: "ชิดซ้าย", label: "ชิดซ้าย" }, { value: "ตรงกลาง", label: "ตรงกลาง" }]} />
+              </Field>
+              <Field label="ขนาดโลโก้">
+                <Pick value={f.logoSize} onChange={(v) => set({ logoSize: v as "ใหญ่" | "กลาง" | "เล็ก" })} options={["ใหญ่", "กลาง", "เล็ก"].map((x) => ({ value: x, label: x }))} />
+              </Field>
+            </div>
+          </>,
+        )}
+        {group(
+          "ข้อมูลพนักงานที่แสดง",
+          <>
+            <Check checked={f.showDepartment} onChange={(v) => set({ showDepartment: v })} label="แผนก" />
+            <Check checked={f.showPosition} onChange={(v) => set({ showPosition: v })} label="ตำแหน่ง" />
+            <Check checked={f.showCode} onChange={(v) => set({ showCode: v })} label="รหัสพนักงาน" />
+            <Field label="เลขบัญชีธนาคาร" hint="เลือกวิธีแสดงเลขบัญชีรับเงินเดือน">
+              <Pick value={f.bankAccount} onChange={(v) => set({ bankAccount: v as AccountShown })} options={[{ value: "แสดงเต็ม", label: "แสดงเต็ม" }, { value: "แสดงบางส่วน", label: "แสดงเฉพาะเลข 4 หลักท้าย" }, { value: "ไม่แสดง", label: "ไม่แสดง" }]} />
+            </Field>
+          </>,
+        )}
+        {group(
+          "ลายเซ็นผู้จ่าย",
+          <>
+            <Check checked={f.signature} onChange={(v) => set({ signature: v })} label="แสดงช่องลายเซ็นผู้จ่าย" />
+            {f.signature && (
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="ชื่อ-นามสกุล">
+                  <Txt value={f.signerName} onChange={(v) => set({ signerName: v })} />
+                </Field>
+                <Field label="ตำแหน่ง">
+                  <Txt value={f.signerTitle} onChange={(v) => set({ signerTitle: v })} />
+                </Field>
+              </div>
+            )}
+          </>,
+        )}
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-between gap-2">
+          <Button variant="ghost" onClick={() => setF({ ...SLIP_DEFAULTS })}>
+            รีเซ็ตการตั้งค่า
+          </Button>
+          <Button
+            onClick={() => {
+              try {
+                updateSlipSettings(f);
+                setProblem("");
+                notify("บันทึกตั้งค่าสลิปเงินเดือนแล้ว");
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+              }
+            }}
+          >
+            บันทึกข้อมูล
+          </Button>
+        </div>
+      </div>
+      <div className="min-w-0">
+        <p className="mb-2 text-[12.5px] text-slate-500">ตัวอย่างสลิปหลังบันทึก{sample ? ` — ${runName(sample)}` : ""}</p>
+        {sample ? <SlipPaper run={sample} slip={slipsOf(sample.id)[0]} /> : <Note tone="info">ยังไม่มีรอบเงินเดือนให้ดูตัวอย่าง</Note>}
+      </div>
+    </div>
+  );
+}
+
+export function SettingsSection() {
+  const [at, setAt] = useState("ตั้งค่าเงินเดือน");
+  return (
+    <div className="space-y-4">
+      <Segmented options={["ตั้งค่าเงินเดือน", "ตั้งค่าสลิปเงินเดือน"]} value={at} onChange={setAt} />
+      {at === "ตั้งค่าเงินเดือน" ? <PayrollSettings /> : <SlipSettings />}
     </div>
   );
 }

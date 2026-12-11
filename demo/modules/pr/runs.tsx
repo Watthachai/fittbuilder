@@ -6,8 +6,8 @@ import type { Column } from "../kit";
 import { COMPANY, departmentOf, employeeOf, fullName, thaiDate, thaiMonth } from "../pe/data";
 import { ActionMenu, Num, Pick, Txt } from "../pe/inputs";
 import {
-  ITEMS, RUNS, SETTINGS, TODAY, approveRun, bankFile, createRun, deleteRun, itemOf, payRun, runName, runOf, runTotals, setDays, setItem, slipOf, slipsOf, syncRun,
-  unapproveRun,
+  ITEMS, RUNS, SETTINGS, SLIP_SETTINGS, TODAY, approveRun, bankFile, createRun, deleteRun, itemOf, maskAccount, payRun, runName, runOf, runTotals, setDays, setItem,
+  slipOf, slipsOf, syncRun, unapproveRun, ytdOf,
 } from "./data";
 import type { Run, RunKind, RunStatus, Slip } from "./data";
 
@@ -20,89 +20,166 @@ export const statusTone = (s: RunStatus) => (s === "ชำระเงินแ�
 
 /* ------------------------------------------------------------- the slip */
 
+/** ข้อความบนสลิปสองภาษา — ชื่อรายการเงินได้และรายการหักใช้ตามผังที่ตั้งไว้ */
+const SLIP_TEXT = {
+  ไทย: {
+    title: "ใบแจ้งเงินเดือน", pay: "จ่ายวันที่", code: "รหัส", dept: "แผนก", name: "ชื่อ", position: "ตำแหน่ง", bank: "โอนเข้า", period: "ช่วง",
+    income: "เงินได้", deduction: "รายการหัก", amount: "จำนวนเงิน", totalIn: "รวมเงินได้", totalOut: "รวมรายการหัก", net: "เงินได้สุทธิ",
+    ytd: "สะสมปี", ytdIncome: "เงินได้สะสม", ytdTax: "ภาษีสะสม", ytdSso: "ประกันสังคมสะสม", ytdWelfare: "กองทุนสงเคราะห์ลูกจ้างสะสม",
+    salary: "เงินเดือน", wage: "ค่าจ้าง", days: "วัน", sso: "ประกันสังคม", pvd: "กองทุนสำรองเลี้ยงชีพ", welfare: "กองทุนสงเคราะห์ลูกจ้าง", tax: "ภาษีหัก ณ ที่จ่าย",
+    payer: "ผู้จ่ายเงิน", employer: "บริษัทสมทบประกันสังคม", private: "ข้อมูลเงินเดือนเป็นความลับเฉพาะบุคคล",
+  },
+  อังกฤษ: {
+    title: "Payslip", pay: "Pay date", code: "Code", dept: "Department", name: "Name", position: "Position", bank: "Paid to", period: "Period",
+    income: "Earnings", deduction: "Deductions", amount: "Amount", totalIn: "Total earnings", totalOut: "Total deductions", net: "Net pay",
+    ytd: "Year to date", ytdIncome: "Earnings YTD", ytdTax: "Tax YTD", ytdSso: "Social security YTD", ytdWelfare: "Welfare fund YTD",
+    salary: "Salary", wage: "Wage", days: "days", sso: "Social security", pvd: "Provident fund", welfare: "Employee welfare fund", tax: "Withholding tax",
+    payer: "Paid by", employer: "Employer social security", private: "This payslip is personal and confidential",
+  },
+};
+
+const LOGO_HEIGHT = { ใหญ่: "max-h-14", กลาง: "max-h-10", เล็ก: "max-h-7" };
+
 export function SlipPaper({ run, slip }: { run: Run; slip: Slip }) {
   const e = employeeOf(slip.employee)!;
-  const incomes = [{ name: run.kind === "รายเดือน" ? `เงินเดือน${slip.days < 28 ? ` (${slip.days} วัน)` : ""}` : `ค่าจ้าง ${slip.days} วัน × ${money(e.dayRate)}`, amount: slip.base }, ...slip.additions];
+  const S = SLIP_SETTINGS;
+  const t = SLIP_TEXT[S.language];
+  const ytd = ytdOf(run.id, slip.employee);
+  const incomes = [{ name: run.kind === "รายเดือน" ? `${t.salary}${slip.days < 28 ? ` (${slip.days} ${t.days})` : ""}` : `${t.wage} ${slip.days} ${t.days} × ${money(e.dayRate)}`, amount: slip.base }, ...slip.additions];
   const lowers = slip.deductions.filter((d) => itemOf(d.code)?.reducesPay);
   const outs = [
     ...lowers,
-    ...(slip.sso ? [{ name: "ประกันสังคม", amount: slip.sso }] : []),
-    ...(slip.pvd ? [{ name: "กองทุนสำรองเลี้ยงชีพ", amount: slip.pvd }] : []),
-    ...(slip.welfare ? [{ name: "กองทุนสงเคราะห์ลูกจ้าง", amount: slip.welfare }] : []),
-    ...(slip.tax && !slip.taxByEmployer ? [{ name: "ภาษีหัก ณ ที่จ่าย", amount: slip.tax }] : []),
+    ...(slip.sso ? [{ name: t.sso, amount: slip.sso }] : []),
+    ...(slip.pvd ? [{ name: t.pvd, amount: slip.pvd }] : []),
+    ...(slip.welfare ? [{ name: t.welfare, amount: slip.welfare }] : []),
+    ...(slip.tax && !slip.taxByEmployer ? [{ name: t.tax, amount: slip.tax }] : []),
     ...slip.deductions.filter((d) => !itemOf(d.code)?.reducesPay),
   ];
   const totalIn = incomes.reduce((n, x) => n + x.amount, 0);
   const totalOut = outs.reduce((n, x) => n + x.amount, 0);
   const rows = Math.max(incomes.length, outs.length);
+  const account = maskAccount(e.bankAccount, S.bankAccount);
+  const ytdRows = [
+    [t.ytdIncome, ytd.income],
+    [t.ytdTax, ytd.tax],
+    [t.ytdSso, ytd.sso],
+    ...(ytd.welfare ? [[t.ytdWelfare, ytd.welfare] as [string, number]] : []),
+  ] as [string, number][];
   return (
-    <Paper className="break-after-page">
+    <Paper className={"break-after-page " + (S.size === "A5" ? "mx-auto max-w-[620px] text-[12px]" : "")}>
+      {S.logo && (
+        <div className={S.logoPosition === "ตรงกลาง" ? "mb-2 flex justify-center" : "mb-2"}>
+          <img src={S.logo} alt="โลโก้" className={LOGO_HEIGHT[S.logoSize] + " max-w-60 object-contain"} />
+        </div>
+      )}
       <div className="flex items-start justify-between">
         <div>
           <p className="text-[14px] font-semibold">{COMPANY.name}</p>
           <p className="text-slate-600">{COMPANY.address}</p>
         </div>
         <div className="text-right">
-          <p className="text-[16px] font-bold">ใบแจ้งเงินเดือน</p>
+          <p className="text-[16px] font-bold">{t.title}</p>
           <p className="text-slate-600">{runName(run)}</p>
-          <p className="text-slate-500">จ่ายวันที่ {thaiDate(run.payDate)}</p>
+          <p className="text-slate-500">
+            {t.pay} {thaiDate(run.payDate)}
+          </p>
         </div>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-0.5 rounded-md border border-slate-300 p-3">
         <p>
-          รหัส <span className="font-medium">{e.code}</span>
+          {t.name} <span className="font-medium">{fullName(e)}</span>
+          {S.showCode && <span className="text-slate-500"> ({e.code})</span>}
         </p>
+        {S.showDepartment && (
+          <p>
+            {t.dept} <span className="font-medium">{departmentOf(e.department)?.name}</span>
+          </p>
+        )}
+        {S.showPosition && (
+          <p>
+            {t.position} <span className="font-medium">{e.position}</span>
+          </p>
+        )}
+        {account && (
+          <p>
+            {t.bank}{" "}
+            <span className="font-medium tabular-nums">
+              {e.bankName} {account}
+            </span>
+          </p>
+        )}
         <p>
-          แผนก <span className="font-medium">{departmentOf(e.department)?.name}</span>
-        </p>
-        <p>
-          ชื่อ <span className="font-medium">{fullName(e)}</span>
-        </p>
-        <p>
-          ตำแหน่ง <span className="font-medium">{e.position}</span>
-        </p>
-        <p>
-          โอนเข้า <span className="font-medium">{e.bankName} {e.bankAccount}</span>
-        </p>
-        <p>
-          ช่วง <span className="font-medium">{thaiDate(run.from)} – {thaiDate(run.to)}</span>
+          {t.period}{" "}
+          <span className="font-medium">
+            {thaiDate(run.from)} – {thaiDate(run.to)}
+          </span>
         </p>
       </div>
-      <table className="mt-4 w-full border-collapse">
-        <thead>
-          <tr className="bg-slate-100 text-[11.5px] text-slate-600">
-            <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">เงินได้</th>
-            <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">จำนวนเงิน</th>
-            <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">รายการหัก</th>
-            <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">จำนวนเงิน</th>
-          </tr>
-        </thead>
-        <tbody>
-          {Array.from({ length: rows }, (_, i) => (
-            <tr key={i}>
-              <td className="border-x border-slate-300 px-2 py-1">{incomes[i]?.name}</td>
-              <td className="border-x border-slate-300 px-2 py-1 text-right tabular-nums">{incomes[i] ? money(incomes[i].amount) : ""}</td>
-              <td className="border-x border-slate-300 px-2 py-1">{outs[i]?.name}</td>
-              <td className="border-x border-slate-300 px-2 py-1 text-right tabular-nums">{outs[i] ? money(outs[i].amount) : ""}</td>
+      <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_190px]">
+        <table className="w-full border-collapse">
+          <thead>
+            <tr className="bg-slate-100 text-[11.5px] text-slate-600">
+              <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">{t.income}</th>
+              <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">{t.amount}</th>
+              <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">{t.deduction}</th>
+              <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">{t.amount}</th>
             </tr>
-          ))}
-          <tr className="font-semibold">
-            <td className="border border-slate-300 px-2 py-1.5">รวมเงินได้</td>
-            <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(totalIn)}</td>
-            <td className="border border-slate-300 px-2 py-1.5">รวมรายการหัก</td>
-            <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(totalOut)}</td>
-          </tr>
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {Array.from({ length: rows }, (_, i) => (
+              <tr key={i}>
+                <td className="border-x border-slate-300 px-2 py-1">{incomes[i]?.name}</td>
+                <td className="border-x border-slate-300 px-2 py-1 text-right tabular-nums">{incomes[i] ? money(incomes[i].amount) : ""}</td>
+                <td className="border-x border-slate-300 px-2 py-1">{outs[i]?.name}</td>
+                <td className="border-x border-slate-300 px-2 py-1 text-right tabular-nums">{outs[i] ? money(outs[i].amount) : ""}</td>
+              </tr>
+            ))}
+            <tr className="font-semibold">
+              <td className="border border-slate-300 px-2 py-1.5">{t.totalIn}</td>
+              <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(totalIn)}</td>
+              <td className="border border-slate-300 px-2 py-1.5">{t.totalOut}</td>
+              <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(totalOut)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div className="rounded-md border border-slate-300">
+          <p className="border-b border-slate-300 bg-slate-100 px-2 py-1.5 text-center text-[11.5px] font-medium text-slate-600">
+            {t.ytd} {Number(run.month.slice(0, 4)) + (S.language === "ไทย" ? 543 : 0)}
+          </p>
+          <dl className="space-y-1 px-2 py-1.5">
+            {ytdRows.map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-2">
+                <dt className="text-slate-600">{label}</dt>
+                <dd className="tabular-nums">{money(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </div>
       <div className="mt-3 flex items-center justify-between rounded-md bg-slate-100 px-3 py-2">
-        <span>({bahtText(slip.net)})</span>
-        <span className="text-[15px] font-bold tabular-nums">เงินได้สุทธิ {money(slip.net)}</span>
+        <span>{S.language === "ไทย" ? `(${bahtText(slip.net)})` : ""}</span>
+        <span className="text-[15px] font-bold tabular-nums">
+          {t.net} {money(slip.net)}
+        </span>
       </div>
       <p className="mt-2 text-[11px] text-slate-500">
-        บริษัทสมทบประกันสังคม {money(slip.ssoEmployer)}
-        {slip.pvdEmployer ? ` · สมทบกองทุนสำรองเลี้ยงชีพ ${money(slip.pvdEmployer)}` : ""}
-        {slip.taxByEmployer && slip.tax ? ` · บริษัทออกภาษีให้ ${money(slip.tax)}` : ""}
+        {t.employer} {money(slip.ssoEmployer)}
+        {slip.pvdEmployer ? ` · ${S.language === "ไทย" ? "สมทบกองทุนสำรองเลี้ยงชีพ" : "Employer provident fund"} ${money(slip.pvdEmployer)}` : ""}
+        {slip.taxByEmployer && slip.tax ? ` · ${S.language === "ไทย" ? "บริษัทออกภาษีให้" : "Tax paid by employer"} ${money(slip.tax)}` : ""}
       </p>
+      {S.signature && (
+        <div className="mt-8 flex justify-end">
+          <div className="w-56 text-center">
+            <div className="h-8 border-b border-dotted border-slate-500" />
+            <p className="mt-1 text-slate-700">{S.signerName}</p>
+            <p className="text-[11px] text-slate-500">
+              {t.payer}
+              {S.signerTitle ? ` · ${S.signerTitle}` : ""}
+            </p>
+          </div>
+        </div>
+      )}
+      <p className="mt-4 border-t border-slate-200 pt-2 text-center text-[10.5px] text-slate-400">{t.private}</p>
     </Paper>
   );
 }

@@ -99,10 +99,34 @@ export function removeHoliday(date: string): void {
   });
 }
 
-const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
-export const isWorkday = (date: string) => weekday(date) !== 0 && weekday(date) !== 6 && !holidayOn(date);
+/* ------------------------------------------------------- work calendar */
 
-/** วันทำงานในช่วง (จันทร์–ศุกร์ ไม่รวมวันหยุดบริษัท) */
+/** ตั้งค่าปฏิทินการทำงาน: วันเริ่มรอบการลา และวันทำงานของบริษัท (0 = อาทิตย์ … 6 = เสาร์) */
+export const WORK_CALENDAR = { yearStartDay: 1, yearStartMonth: 1, workdays: [1, 2, 3, 4, 5] };
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+export function updateWorkCalendar(next: Partial<typeof WORK_CALENDAR>): typeof WORK_CALENDAR {
+  const c = { ...WORK_CALENDAR, ...next };
+  if (c.workdays.length === 0) throw new Error("เลือกวันทำงานอย่างน้อยหนึ่งวัน");
+  // 29 ก.พ. ไม่มีทุกปี รอบการลาจึงเริ่มได้ถึงวันที่ 28
+  const last = c.yearStartMonth === 2 ? 28 : MONTH_DAYS[c.yearStartMonth - 1];
+  if (!(c.yearStartDay >= 1 && c.yearStartDay <= last)) throw new Error(`เดือนนั้นไม่มีวันที่ ${c.yearStartDay}`);
+  return commit(() => Object.assign(WORK_CALENDAR, { ...c, workdays: [...c.workdays].sort() }));
+}
+
+/** รอบการลาที่วันนั้นอยู่ */
+export function leaveYearOf(date: string): { from: string; to: string } {
+  const mmdd = `${String(WORK_CALENDAR.yearStartMonth).padStart(2, "0")}-${String(WORK_CALENDAR.yearStartDay).padStart(2, "0")}`;
+  const y = Number(date.slice(0, 4));
+  const startYear = date.slice(5) >= mmdd ? y : y - 1;
+  const from = `${startYear}-${mmdd}`;
+  return { from, to: addDays(`${startYear + 1}-${mmdd}`, -1) };
+}
+
+const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
+export const isWorkday = (date: string) => WORK_CALENDAR.workdays.includes(weekday(date)) && !holidayOn(date);
+
+/** วันทำงานในช่วง (วันทำงานของบริษัท ไม่รวมวันหยุดบริษัท) */
 export function workingDays(from: string, to: string): number {
   let n = 0;
   for (let d = from; d <= to; d = addDays(d, 1)) if (isWorkday(d)) n++;
@@ -144,8 +168,8 @@ export function balanceOf(employee: string, type: string, on: string = TODAY): B
   const t = typeOf(type);
   const e = employeeOf(employee);
   if (!t || !e) throw new Error("ไม่พบพนักงานหรือประเภทการลา");
-  const year = on.slice(0, 4);
-  const mine = REQUESTS.filter((r) => r.employee === employee && r.type === type && r.from.startsWith(year));
+  const year = leaveYearOf(on);
+  const mine = REQUESTS.filter((r) => r.employee === employee && r.type === type && r.from >= year.from && r.from <= year.to);
   const used = mine.filter((r) => r.status === "อนุมัติ").reduce((n, r) => n + r.days, 0);
   const pending = mine.filter((r) => r.status === "รออนุมัติ").reduce((n, r) => n + r.days, 0);
   if (!t.daysPerYear) return { entitled: null, used, pending, left: null };

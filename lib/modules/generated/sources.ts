@@ -21640,10 +21640,34 @@ export function removeHoliday(date: string): void {
   });
 }
 
-const weekday = (date: string) => new Date(\`\${date}T00:00:00Z\`).getUTCDay();
-export const isWorkday = (date: string) => weekday(date) !== 0 && weekday(date) !== 6 && !holidayOn(date);
+/* ------------------------------------------------------- work calendar */
 
-/** วันทำงานในช่วง (จันทร์–ศุกร์ ไม่รวมวันหยุดบริษัท) */
+/** ตั้งค่าปฏิทินการทำงาน: วันเริ่มรอบการลา และวันทำงานของบริษัท (0 = อาทิตย์ … 6 = เสาร์) */
+export const WORK_CALENDAR = { yearStartDay: 1, yearStartMonth: 1, workdays: [1, 2, 3, 4, 5] };
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+export function updateWorkCalendar(next: Partial<typeof WORK_CALENDAR>): typeof WORK_CALENDAR {
+  const c = { ...WORK_CALENDAR, ...next };
+  if (c.workdays.length === 0) throw new Error("เลือกวันทำงานอย่างน้อยหนึ่งวัน");
+  // 29 ก.พ. ไม่มีทุกปี รอบการลาจึงเริ่มได้ถึงวันที่ 28
+  const last = c.yearStartMonth === 2 ? 28 : MONTH_DAYS[c.yearStartMonth - 1];
+  if (!(c.yearStartDay >= 1 && c.yearStartDay <= last)) throw new Error(\`เดือนนั้นไม่มีวันที่ \${c.yearStartDay}\`);
+  return commit(() => Object.assign(WORK_CALENDAR, { ...c, workdays: [...c.workdays].sort() }));
+}
+
+/** รอบการลาที่วันนั้นอยู่ */
+export function leaveYearOf(date: string): { from: string; to: string } {
+  const mmdd = \`\${String(WORK_CALENDAR.yearStartMonth).padStart(2, "0")}-\${String(WORK_CALENDAR.yearStartDay).padStart(2, "0")}\`;
+  const y = Number(date.slice(0, 4));
+  const startYear = date.slice(5) >= mmdd ? y : y - 1;
+  const from = \`\${startYear}-\${mmdd}\`;
+  return { from, to: addDays(\`\${startYear + 1}-\${mmdd}\`, -1) };
+}
+
+const weekday = (date: string) => new Date(\`\${date}T00:00:00Z\`).getUTCDay();
+export const isWorkday = (date: string) => WORK_CALENDAR.workdays.includes(weekday(date)) && !holidayOn(date);
+
+/** วันทำงานในช่วง (วันทำงานของบริษัท ไม่รวมวันหยุดบริษัท) */
 export function workingDays(from: string, to: string): number {
   let n = 0;
   for (let d = from; d <= to; d = addDays(d, 1)) if (isWorkday(d)) n++;
@@ -21685,8 +21709,8 @@ export function balanceOf(employee: string, type: string, on: string = TODAY): B
   const t = typeOf(type);
   const e = employeeOf(employee);
   if (!t || !e) throw new Error("ไม่พบพนักงานหรือประเภทการลา");
-  const year = on.slice(0, 4);
-  const mine = REQUESTS.filter((r) => r.employee === employee && r.type === type && r.from.startsWith(year));
+  const year = leaveYearOf(on);
+  const mine = REQUESTS.filter((r) => r.employee === employee && r.type === type && r.from >= year.from && r.from <= year.to);
   const used = mine.filter((r) => r.status === "อนุมัติ").reduce((n, r) => n + r.days, 0);
   const pending = mine.filter((r) => r.status === "รออนุมัติ").reduce((n, r) => n + r.days, 0);
   if (!t.daysPerYear) return { entitled: null, used, pending, left: null };
@@ -22032,11 +22056,31 @@ export function BalancesSection() {
   "lv/screen.tsx": `import { useState } from "react";
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { Badge, Button, Note, PageHead } from "../ui";
-import { ConfirmDialog, DataTable, Field, FormModal, notify, useData } from "../kit";
+import {
+  ConfirmDialog,
+  DataTable,
+  Field,
+  FormModal,
+  notify,
+  useData,
+} from "../kit";
 import type { Column } from "../kit";
 import { thaiDate, thaiMonth } from "../pe/data";
-import { ActionMenu, Check, Num, Txt } from "../pe/inputs";
-import { HOLIDAYS, LEAVE_TYPES, REQUESTS, TODAY, addHoliday, isWorkday, removeHoliday, saveLeaveType, typeOf } from "./data";
+import { ActionMenu, Check, Num, Pick, Txt } from "../pe/inputs";
+import {
+  HOLIDAYS,
+  LEAVE_TYPES,
+  REQUESTS,
+  TODAY,
+  WORK_CALENDAR,
+  addHoliday,
+  isWorkday,
+  leaveYearOf,
+  removeHoliday,
+  saveLeaveType,
+  typeOf,
+  updateWorkCalendar,
+} from "./data";
 import type { LeaveType } from "./data";
 import { BalancesSection, RequestForm, RequestsSection } from "./requests";
 
@@ -22048,27 +22092,69 @@ const TABS = ["รายละเอียดการลา", "วันลา�
 
 function TypeForm({ code, onClose }: { code?: string; onClose: () => void }) {
   const was = code ? typeOf(code) : undefined;
-  const [t, setT] = useState<Omit<LeaveType, "code">>(was ? { ...was } : { name: "", daysPerYear: 0, paid: true, minServiceMonths: 0, halfDay: true, active: true, note: "" });
+  const [t, setT] = useState<Omit<LeaveType, "code">>(
+    was
+      ? { ...was }
+      : {
+          name: "",
+          daysPerYear: 0,
+          paid: true,
+          minServiceMonths: 0,
+          halfDay: true,
+          active: true,
+          note: "",
+        },
+  );
   const [problem, setProblem] = useState("");
   return (
-    <FormModal open title={was ? \`แก้ไข\${was.name}\` : "เพิ่มประเภทการลา"} onClose={onClose}>
+    <FormModal
+      open
+      title={was ? \`แก้ไข\${was.name}\` : "เพิ่มประเภทการลา"}
+      onClose={onClose}
+    >
       <div className="space-y-3">
         <Field label="ชื่อประเภท">
           <Txt value={t.name} onChange={(v) => setT({ ...t, name: v })} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="สิทธิ์ต่อปี (วัน)" hint="0 = ไม่จำกัด">
-            <Num value={t.daysPerYear} onChange={(v) => setT({ ...t, daysPerYear: v })} min={0} step="0.5" />
+            <Num
+              value={t.daysPerYear}
+              onChange={(v) => setT({ ...t, daysPerYear: v })}
+              min={0}
+              step="0.5"
+            />
           </Field>
           <Field label="ต้องทำงานครบ (เดือน)">
-            <Num value={t.minServiceMonths} onChange={(v) => setT({ ...t, minServiceMonths: v })} min={0} step="1" />
+            <Num
+              value={t.minServiceMonths}
+              onChange={(v) => setT({ ...t, minServiceMonths: v })}
+              min={0}
+              step="1"
+            />
           </Field>
         </div>
-        <Check checked={t.paid} onChange={(v) => setT({ ...t, paid: v })} label="ได้รับค่าจ้างระหว่างลา" />
-        <Check checked={t.halfDay} onChange={(v) => setT({ ...t, halfDay: v })} label="ลาครึ่งวันได้" />
-        <Check checked={t.active} onChange={(v) => setT({ ...t, active: v })} label="ใช้งาน" />
+        <Check
+          checked={t.paid}
+          onChange={(v) => setT({ ...t, paid: v })}
+          label="ได้รับค่าจ้างระหว่างลา"
+        />
+        <Check
+          checked={t.halfDay}
+          onChange={(v) => setT({ ...t, halfDay: v })}
+          label="ลาครึ่งวันได้"
+        />
+        <Check
+          checked={t.active}
+          onChange={(v) => setT({ ...t, active: v })}
+          label="ใช้งาน"
+        />
         <Field label="หมายเหตุ">
-          <Txt value={t.note} onChange={(v) => setT({ ...t, note: v })} placeholder="เช่น ต้องแนบใบรับรองแพทย์" />
+          <Txt
+            value={t.note}
+            onChange={(v) => setT({ ...t, note: v })}
+            placeholder="เช่น ต้องแนบใบรับรองแพทย์"
+          />
         </Field>
         {problem && <Note tone="bad">{problem}</Note>}
         <div className="flex justify-end gap-2">
@@ -22099,30 +22185,215 @@ function TypesSection() {
   const [form, setForm] = useState<{ code?: string } | null>(null);
   const year = TODAY.slice(0, 4);
   const columns: Column<LeaveType>[] = [
-    { key: "code", header: "รหัส", cell: (t) => <span className="tabular-nums text-slate-500">{t.code}</span> },
-    { key: "name", header: "ประเภทการลา", cell: (t) => <div><p className="font-medium">{t.name}</p>{t.note && <p className="text-[12px] text-slate-500">{t.note}</p>}</div> },
-    { key: "days", header: "สิทธิ์ต่อปี", align: "right", cell: (t) => (t.daysPerYear ? \`\${t.daysPerYear} วัน\` : "ไม่จำกัด") },
-    { key: "paid", header: "ค่าจ้าง", cell: (t) => <Badge tone={t.paid ? "ok" : "warn"}>{t.paid ? "ได้รับค่าจ้าง" : "ไม่รับค่าจ้าง"}</Badge> },
-    { key: "service", header: "อายุงานขั้นต่ำ", cell: (t) => (t.minServiceMonths ? \`\${t.minServiceMonths} เดือน\` : "—") },
+    {
+      key: "code",
+      header: "รหัส",
+      cell: (t) => (
+        <span className="tabular-nums text-slate-500">{t.code}</span>
+      ),
+    },
+    {
+      key: "name",
+      header: "ประเภทการลา",
+      cell: (t) => (
+        <div>
+          <p className="font-medium">{t.name}</p>
+          {t.note && <p className="text-[12px] text-slate-500">{t.note}</p>}
+        </div>
+      ),
+    },
+    {
+      key: "days",
+      header: "สิทธิ์ต่อปี",
+      align: "right",
+      cell: (t) => (t.daysPerYear ? \`\${t.daysPerYear} วัน\` : "ไม่จำกัด"),
+    },
+    {
+      key: "paid",
+      header: "ค่าจ้าง",
+      cell: (t) => (
+        <Badge tone={t.paid ? "ok" : "warn"}>
+          {t.paid ? "ได้รับค่าจ้าง" : "ไม่รับค่าจ้าง"}
+        </Badge>
+      ),
+    },
+    {
+      key: "service",
+      header: "อายุงานขั้นต่ำ",
+      cell: (t) => (t.minServiceMonths ? \`\${t.minServiceMonths} เดือน\` : "—"),
+    },
     { key: "half", header: "ครึ่งวัน", cell: (t) => (t.halfDay ? "ได้" : "ไม่ได้") },
-    { key: "used", header: \`ใช้ปี \${Number(year) + 543}\`, align: "right", cell: (t) => <span className="tabular-nums">{REQUESTS.filter((r) => r.type === t.code && r.status === "อนุมัติ" && r.from.startsWith(year)).reduce((n, r) => n + r.days, 0)} วัน</span> },
-    { key: "active", header: "สถานะ", cell: (t) => <Badge tone={t.active ? "ok" : "idle"} dot>{t.active ? "ใช้งาน" : "ปิดใช้งาน"}</Badge> },
+    {
+      key: "used",
+      header: \`ใช้ปี \${Number(year) + 543}\`,
+      align: "right",
+      cell: (t) => (
+        <span className="tabular-nums">
+          {REQUESTS.filter(
+            (r) =>
+              r.type === t.code &&
+              r.status === "อนุมัติ" &&
+              r.from.startsWith(year),
+          ).reduce((n, r) => n + r.days, 0)}{" "}
+          วัน
+        </span>
+      ),
+    },
+    {
+      key: "active",
+      header: "สถานะ",
+      cell: (t) => (
+        <Badge tone={t.active ? "ok" : "idle"} dot>
+          {t.active ? "ใช้งาน" : "ปิดใช้งาน"}
+        </Badge>
+      ),
+    },
   ];
   return (
     <div className="space-y-3">
       <div className="flex">
-        <Button className="ml-auto" icon={<Plus size={14} />} onClick={() => setForm({})}>
+        <Button
+          className="ml-auto"
+          icon={<Plus size={14} />}
+          onClick={() => setForm({})}
+        >
           เพิ่มประเภทการลา
         </Button>
       </div>
-      <DataTable rows={[...LEAVE_TYPES]} columns={columns} getId={(t) => t.code} onOpen={(t) => setForm({ code: t.code })} trailing={(t) => <ActionMenu steps={[{ label: "แก้ไข", run: () => setForm({ code: t.code }) }]} />} empty="ยังไม่มีประเภทการลา" />
-      <Note tone="info">สิทธิ์ตามกฎหมายคุ้มครองแรงงาน: ลาป่วยได้รับค่าจ้างไม่เกิน 30 วันทำงานต่อปี ลากิจธุระอันจำเป็นไม่น้อยกว่า 3 วัน ลาพักร้อนไม่น้อยกว่า 6 วันเมื่อทำงานครบ 1 ปี ลาคลอด 98 วัน</Note>
+      <DataTable
+        rows={[...LEAVE_TYPES]}
+        columns={columns}
+        getId={(t) => t.code}
+        onOpen={(t) => setForm({ code: t.code })}
+        trailing={(t) => (
+          <ActionMenu
+            steps={[{ label: "แก้ไข", run: () => setForm({ code: t.code }) }]}
+          />
+        )}
+        empty="ยังไม่มีประเภทการลา"
+      />
+      <Note tone="info">
+        สิทธิ์ตามกฎหมายคุ้มครองแรงงาน: ลาป่วยได้รับค่าจ้างไม่เกิน 30 วันทำงานต่อปี
+        ลากิจธุระอันจำเป็นไม่น้อยกว่า 3 วัน ลาพักร้อนไม่น้อยกว่า 6 วันเมื่อทำงานครบ 1 ปี ลาคลอด
+        98 วัน
+      </Note>
       {form && <TypeForm code={form.code} onClose={() => setForm(null)} />}
     </div>
   );
 }
 
 const DAYS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
+
+const MONTHS = [
+  "มกราคม",
+  "กุมภาพันธ์",
+  "มีนาคม",
+  "เมษายน",
+  "พฤษภาคม",
+  "มิถุนายน",
+  "กรกฎาคม",
+  "สิงหาคม",
+  "กันยายน",
+  "ตุลาคม",
+  "พฤศจิกายน",
+  "ธันวาคม",
+];
+const WEEK = [
+  { day: 1, name: "จันทร์" },
+  { day: 2, name: "อังคาร" },
+  { day: 3, name: "พุธ" },
+  { day: 4, name: "พฤหัสบดี" },
+  { day: 5, name: "ศุกร์" },
+  { day: 6, name: "เสาร์" },
+  { day: 0, name: "อาทิตย์" },
+];
+
+/** ตั้งค่าปฏิทินการทำงาน: วันเริ่มรอบการลา และวันทำงานของบริษัท */
+function WorkCalendarCard() {
+  useData();
+  const [f, setF] = useState({ ...WORK_CALENDAR });
+  const [problem, setProblem] = useState("");
+  const year = leaveYearOf(TODAY);
+  return (
+    <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+      <p className="text-[13.5px] font-semibold">ตั้งค่าปฏิทินการทำงาน</p>
+      <div className="mt-3 grid gap-4 lg:grid-cols-[320px_1fr]">
+        <div>
+          <p className="text-[12.5px] font-medium text-slate-600">รอบการลา</p>
+          <p className="mb-2 text-[12px] text-slate-500">
+            วันลาคงเหลือนับใหม่ทุกรอบ รอบปัจจุบัน {thaiDate(year.from)} –{" "}
+            {thaiDate(year.to)}
+          </p>
+          <div className="grid grid-cols-[90px_1fr] gap-2">
+            <Pick
+              value={String(f.yearStartDay)}
+              onChange={(v) => setF({ ...f, yearStartDay: Number(v) })}
+              options={Array.from({ length: 31 }, (_, i) => ({
+                value: String(i + 1),
+                label: \`วันที่ \${i + 1}\`,
+              }))}
+            />
+            <Pick
+              value={String(f.yearStartMonth)}
+              onChange={(v) => setF({ ...f, yearStartMonth: Number(v) })}
+              options={MONTHS.map((m, i) => ({
+                value: String(i + 1),
+                label: m,
+              }))}
+            />
+          </div>
+        </div>
+        <div>
+          <p className="text-[12.5px] font-medium text-slate-600">
+            วันทำงานของบริษัท
+          </p>
+          <p className="mb-2 text-[12px] text-slate-500">
+            วันที่ไม่ใช่วันทำงานไม่นับเป็นวันลา ยกเว้นประเภทการลาที่นับรวมวันหยุด
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {WEEK.map((w) => {
+              const on = f.workdays.includes(w.day);
+              return (
+                <button
+                  key={w.day}
+                  type="button"
+                  onClick={() =>
+                    setF({
+                      ...f,
+                      workdays: on
+                        ? f.workdays.filter((d) => d !== w.day)
+                        : [...f.workdays, w.day],
+                    })
+                  }
+                  className={\`w-20 rounded-xl border px-2 py-2 text-[12.5px] \${on ? "border-violet-400 bg-violet-50 font-medium text-violet-700 dark:bg-violet-950/40 dark:text-violet-200" : "border-slate-200 text-slate-500 dark:border-slate-700"}\`}
+                >
+                  {on ? "✓ " : ""}
+                  {w.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+      {problem && <Note tone="bad">{problem}</Note>}
+      <div className="mt-3 flex justify-end">
+        <Button
+          onClick={() => {
+            try {
+              updateWorkCalendar(f);
+              setProblem("");
+              notify("บันทึกปฏิทินการทำงานแล้ว");
+            } catch (e) {
+              setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+            }
+          }}
+        >
+          บันทึก
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 function CalendarSection() {
   useData();
@@ -22139,133 +22410,200 @@ function CalendarSection() {
     const d = new Date(Date.UTC(y, m - 1 + n, 1));
     setMonth(d.toISOString().slice(0, 7));
   };
-  const cells = [...Array(first).fill(null), ...Array.from({ length: last }, (_, i) => \`\${month}-\${String(i + 1).padStart(2, "0")}\`)];
+  const cells = [
+    ...Array(first).fill(null),
+    ...Array.from(
+      { length: last },
+      (_, i) => \`\${month}-\${String(i + 1).padStart(2, "0")}\`,
+    ),
+  ];
   const year = month.slice(0, 4);
   const yearHolidays = HOLIDAYS.filter((h) => h.date.startsWith(year));
-  const onLeave = (d: string) => REQUESTS.filter((r) => r.status === "อนุมัติ" && r.from <= d && d <= r.to).length;
-  const workdays = Array.from({ length: last }, (_, i) => \`\${month}-\${String(i + 1).padStart(2, "0")}\`).filter(isWorkday).length;
+  const onLeave = (d: string) =>
+    REQUESTS.filter((r) => r.status === "อนุมัติ" && r.from <= d && d <= r.to)
+      .length;
+  const workdays = Array.from(
+    { length: last },
+    (_, i) => \`\${month}-\${String(i + 1).padStart(2, "0")}\`,
+  ).filter(isWorkday).length;
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
-      <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
-        <div className="mb-3 flex items-center gap-2">
-          <Button variant="ghost" icon={<ChevronLeft size={14} />} onClick={() => shift(-1)}>
-            ก่อนหน้า
-          </Button>
-          <p className="flex-1 text-center text-[15px] font-semibold">{thaiMonth(month)}</p>
-          <Button variant="ghost" onClick={() => shift(1)}>
-            ถัดไป <ChevronRight size={14} className="ml-1 inline" />
-          </Button>
-        </div>
-        <div className="grid grid-cols-7 gap-1 text-center text-[12px] text-slate-500">
-          {DAYS.map((d) => (
-            <div key={d} className="py-1">
-              {d}
-            </div>
-          ))}
-        </div>
-        <div className="grid grid-cols-7 gap-1">
-          {cells.map((d, i) => {
-            if (!d) return <div key={i} />;
-            const h = HOLIDAYS.find((x) => x.date === d);
-            const weekend = [0, 6].includes(new Date(\`\${d}T00:00:00Z\`).getUTCDay());
-            const away = onLeave(d);
-            return (
-              <div
-                key={d}
-                title={h?.name}
-                className={
-                  "min-h-16 rounded-lg border p-1.5 text-left text-[12px] " +
-                  (h ? "border-rose-200 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/10" : weekend ? "border-slate-100 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-800/40" : "border-slate-200 dark:border-slate-700") +
-                  (d === TODAY ? " ring-2 ring-violet-500" : "")
-                }
-              >
-                <p className="font-semibold tabular-nums">{Number(d.slice(8))}</p>
-                {h && <p className="line-clamp-2 text-[10.5px] leading-tight text-rose-600 dark:text-rose-300">{h.name}</p>}
-                {away > 0 && !h && <p className="text-[10.5px] text-amber-600">ลา {away} คน</p>}
-              </div>
-            );
-          })}
-        </div>
-        <p className="mt-3 text-[12.5px] text-slate-500">
-          วันทำงานเดือนนี้ {workdays} วัน (จันทร์–ศุกร์ ไม่รวมวันหยุด) · วันหยุดในเดือน {HOLIDAYS.filter((h) => h.date.startsWith(month)).length} วัน
-        </p>
-      </div>
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <p className="text-[13px] font-semibold">วันหยุดปี {Number(year) + 543} ({yearHolidays.length} วัน)</p>
-          <Button icon={<Plus size={14} />} onClick={() => (setProblem(""), setName(""), setDate(\`\${month}-01\`), setAdding(true))}>
-            เพิ่มวันหยุด
-          </Button>
-        </div>
-        <div className="max-h-[520px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 text-[13px] dark:divide-slate-800 dark:border-slate-700">
-          {yearHolidays.map((h) => (
-            <div key={h.date} className="flex items-center gap-3 px-3 py-2">
-              <button type="button" className="w-24 text-left tabular-nums text-slate-500 hover:underline" onClick={() => setMonth(h.date.slice(0, 7))}>
-                {thaiDate(h.date)}
-              </button>
-              <span className="flex-1">{h.name}</span>
-              <button type="button" aria-label={\`ลบ\${h.name}\`} className="text-slate-400 hover:text-rose-500" onClick={() => setRemoving(h.date)}>
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
-        <Note tone="info">กฎหมายกำหนดวันหยุดตามประเพณีไม่น้อยกว่า 13 วันต่อปี รวมวันแรงงานแห่งชาติ</Note>
-      </div>
-      {adding && (
-        <FormModal open title="เพิ่มวันหยุด" onClose={() => setAdding(false)}>
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="วันที่">
-                <Txt type="date" value={date} onChange={setDate} />
-              </Field>
-              <Field label="ชื่อวันหยุด">
-                <Txt value={name} onChange={setName} placeholder="เช่น วันหยุดพิเศษ" />
-              </Field>
-            </div>
-            {problem && <Note tone="bad">{problem}</Note>}
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setAdding(false)}>
-                ยกเลิก
-              </Button>
-              <Button
-                onClick={() => {
-                  try {
-                    addHoliday({ date, name });
-                    notify(\`เพิ่ม\${name.trim()} \${thaiDate(date)} แล้ว\`);
-                    setMonth(date.slice(0, 7));
-                    setAdding(false);
-                  } catch (e) {
-                    setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
-                  }
-                }}
-              >
-                เพิ่มวันหยุด
-              </Button>
-            </div>
+    <div className="space-y-4">
+      <WorkCalendarCard />
+      <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+        <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+          <div className="mb-3 flex items-center gap-2">
+            <Button
+              variant="ghost"
+              icon={<ChevronLeft size={14} />}
+              onClick={() => shift(-1)}
+            >
+              ก่อนหน้า
+            </Button>
+            <p className="flex-1 text-center text-[15px] font-semibold">
+              {thaiMonth(month)}
+            </p>
+            <Button variant="ghost" onClick={() => shift(1)}>
+              ถัดไป <ChevronRight size={14} className="ml-1 inline" />
+            </Button>
           </div>
-        </FormModal>
-      )}
-      {removing && (
-        <ConfirmDialog
-          open
-          title="ลบวันหยุด"
-          subject={\`\${thaiDate(removing)} · \${HOLIDAYS.find((h) => h.date === removing)?.name}\`}
-          body="วันนี้จะกลับเป็นวันทำงาน ใบลาที่บันทึกแล้วไม่เปลี่ยนจำนวนวัน"
-          confirmLabel="ลบวันหยุด"
-          onConfirm={() => {
-            removeHoliday(removing);
-            notify("ลบวันหยุดแล้ว", "warn");
-            setRemoving(null);
-          }}
-          onCancel={() => setRemoving(null)}
-        />
-      )}
+          <div className="grid grid-cols-7 gap-1 text-center text-[12px] text-slate-500">
+            {DAYS.map((d) => (
+              <div key={d} className="py-1">
+                {d}
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-1">
+            {cells.map((d, i) => {
+              if (!d) return <div key={i} />;
+              const h = HOLIDAYS.find((x) => x.date === d);
+              const weekend = [0, 6].includes(
+                new Date(\`\${d}T00:00:00Z\`).getUTCDay(),
+              );
+              const away = onLeave(d);
+              return (
+                <div
+                  key={d}
+                  title={h?.name}
+                  className={
+                    "min-h-16 rounded-lg border p-1.5 text-left text-[12px] " +
+                    (h
+                      ? "border-rose-200 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/10"
+                      : weekend
+                        ? "border-slate-100 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-800/40"
+                        : "border-slate-200 dark:border-slate-700") +
+                    (d === TODAY ? " ring-2 ring-violet-500" : "")
+                  }
+                >
+                  <p className="font-semibold tabular-nums">
+                    {Number(d.slice(8))}
+                  </p>
+                  {h && (
+                    <p className="line-clamp-2 text-[10.5px] leading-tight text-rose-600 dark:text-rose-300">
+                      {h.name}
+                    </p>
+                  )}
+                  {away > 0 && !h && (
+                    <p className="text-[10.5px] text-amber-600">ลา {away} คน</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <p className="mt-3 text-[12.5px] text-slate-500">
+            วันทำงานเดือนนี้ {workdays} วัน (จันทร์–ศุกร์ ไม่รวมวันหยุด) · วันหยุดในเดือน{" "}
+            {HOLIDAYS.filter((h) => h.date.startsWith(month)).length} วัน
+          </p>
+        </div>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-[13px] font-semibold">
+              วันหยุดปี {Number(year) + 543} ({yearHolidays.length} วัน)
+            </p>
+            <Button
+              icon={<Plus size={14} />}
+              onClick={() => (
+                setProblem(""),
+                setName(""),
+                setDate(\`\${month}-01\`),
+                setAdding(true)
+              )}
+            >
+              เพิ่มวันหยุด
+            </Button>
+          </div>
+          <div className="max-h-[520px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 text-[13px] dark:divide-slate-800 dark:border-slate-700">
+            {yearHolidays.map((h) => (
+              <div key={h.date} className="flex items-center gap-3 px-3 py-2">
+                <button
+                  type="button"
+                  className="w-24 text-left tabular-nums text-slate-500 hover:underline"
+                  onClick={() => setMonth(h.date.slice(0, 7))}
+                >
+                  {thaiDate(h.date)}
+                </button>
+                <span className="flex-1">{h.name}</span>
+                <button
+                  type="button"
+                  aria-label={\`ลบ\${h.name}\`}
+                  className="text-slate-400 hover:text-rose-500"
+                  onClick={() => setRemoving(h.date)}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+          <Note tone="info">
+            กฎหมายกำหนดวันหยุดตามประเพณีไม่น้อยกว่า 13 วันต่อปี รวมวันแรงงานแห่งชาติ
+          </Note>
+        </div>
+        {adding && (
+          <FormModal open title="เพิ่มวันหยุด" onClose={() => setAdding(false)}>
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="วันที่">
+                  <Txt type="date" value={date} onChange={setDate} />
+                </Field>
+                <Field label="ชื่อวันหยุด">
+                  <Txt
+                    value={name}
+                    onChange={setName}
+                    placeholder="เช่น วันหยุดพิเศษ"
+                  />
+                </Field>
+              </div>
+              {problem && <Note tone="bad">{problem}</Note>}
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" onClick={() => setAdding(false)}>
+                  ยกเลิก
+                </Button>
+                <Button
+                  onClick={() => {
+                    try {
+                      addHoliday({ date, name });
+                      notify(\`เพิ่ม\${name.trim()} \${thaiDate(date)} แล้ว\`);
+                      setMonth(date.slice(0, 7));
+                      setAdding(false);
+                    } catch (e) {
+                      setProblem(
+                        e instanceof Error ? e.message : "บันทึกไม่สำเร็จ",
+                      );
+                    }
+                  }}
+                >
+                  เพิ่มวันหยุด
+                </Button>
+              </div>
+            </div>
+          </FormModal>
+        )}
+        {removing && (
+          <ConfirmDialog
+            open
+            title="ลบวันหยุด"
+            subject={\`\${thaiDate(removing)} · \${HOLIDAYS.find((h) => h.date === removing)?.name}\`}
+            body="วันนี้จะกลับเป็นวันทำงาน ใบลาที่บันทึกแล้วไม่เปลี่ยนจำนวนวัน"
+            confirmLabel="ลบวันหยุด"
+            onConfirm={() => {
+              removeHoliday(removing);
+              notify("ลบวันหยุดแล้ว", "warn");
+              setRemoving(null);
+            }}
+            onCancel={() => setRemoving(null)}
+          />
+        )}
+      </div>
     </div>
   );
 }
 
-export default function LvScreen({ section }: { section?: string; onOpenSection?: (index: number) => void }) {
+export default function LvScreen({
+  section,
+}: {
+  section?: string;
+  onOpenSection?: (index: number) => void;
+}) {
   useData();
   const tab = section && TABS.includes(section) ? section : TABS[0];
   const [asking, setAsking] = useState(false);
@@ -22277,14 +22615,32 @@ export default function LvScreen({ section }: { section?: string; onOpenSection?
   };
   return (
     <div>
-      <PageHead title={tab} meta={meta[tab]} right={tab !== "รายละเอียดการลา" ? <Button variant="secondary" icon={<Pencil size={14} />} onClick={() => setAsking(true)}>บันทึกใบลา</Button> : undefined} />
+      <PageHead
+        title={tab}
+        meta={meta[tab]}
+        right={
+          tab !== "รายละเอียดการลา" ? (
+            <Button
+              variant="secondary"
+              icon={<Pencil size={14} />}
+              onClick={() => setAsking(true)}
+            >
+              บันทึกใบลา
+            </Button>
+          ) : undefined
+        }
+      />
       {tab === "รายละเอียดการลา" && <RequestsSection />}
       {tab === "วันลาคงเหลือ" && <BalancesSection />}
       {tab === "ประเภทการลา" && <TypesSection />}
       {tab === "ปฏิทินวันหยุด" && <CalendarSection />}
       {asking && <RequestForm onClose={() => setAsking(false)} />}
       <div hidden data-fitt-index>
-        <button data-fitt-screen="บันทึกใบลา" data-fitt-modal onClick={() => setAsking(true)} />
+        <button
+          data-fitt-screen="บันทึกใบลา"
+          data-fitt-modal
+          onClick={() => setAsking(true)}
+        />
       </div>
     </div>
   );
@@ -39618,12 +39974,18 @@ export const SETTINGS = {
   payAccount: "กสิกรไทย 123-1-23456-7",
   /** วันจ่ายเงินเดือนประจำเดือน */
   payDay: 25,
+  /** กองทุนเงินทดแทน — สำนักงานที่ขึ้นทะเบียน รหัสกิจการ และอัตราเงินสมทบตามประเภทกิจการ */
+  wcOffice: "สำนักงานประกันสังคมกรุงเทพมหานครพื้นที่ 4",
+  wcPhone: "02-000-0000",
+  wcCode: "",
+  wcRate: 0.2,
 };
 
 export function updateSettings(next: Partial<typeof SETTINGS>): typeof SETTINGS {
   if (next.ssoRate !== undefined && (next.ssoRate < 0 || next.ssoRate > 10)) throw new Error("อัตราประกันสังคม 0–10%");
   if (next.payDay !== undefined && (next.payDay < 1 || next.payDay > 31)) throw new Error("วันจ่ายเงินเดือน 1–31");
   if (next.welfareRate !== undefined && (next.welfareRate < 0 || next.welfareRate > 5)) throw new Error("อัตรากองทุนสงเคราะห์ลูกจ้าง 0–5%");
+  if (next.wcRate !== undefined && !(next.wcRate >= 0.1 && next.wcRate <= 3)) throw new Error("อัตราเงินสมทบกองทุนเงินทดแทน 0.1–3%");
   return commit(() => Object.assign(SETTINGS, next));
 }
 
@@ -40055,6 +40417,53 @@ export function deleteRun(id: string): void {
 /* ------------------------------------------------------------ the forms */
 
 const closed = (r: Run) => r.status !== "ร่าง";
+
+/** ยอดสะสมตั้งแต่ต้นปีถึงรอบนี้: รอบที่อนุมัติแล้วของปีเดียวกันที่เดือนไม่เกินรอบนี้ รวมกับรอบนี้ */
+export function ytdOf(id: string, employee: string): { income: number; tax: number; sso: number; welfare: number } {
+  const run = runOf(id);
+  if (!run) throw new Error(\`ไม่พบรอบ \${id}\`);
+  const year = run.month.slice(0, 4);
+  const runs = RUNS.filter((r) => r.id === id || (closed(r) && r.month.startsWith(year) && r.month <= run.month));
+  const slips = runs.flatMap((r) => slipsOf(r.id).filter((s) => s.employee === employee));
+  const total = (f: (s: Slip) => number) => round2(slips.reduce((n, s) => n + f(s), 0));
+  return { income: total((s) => s.gross), tax: total((s) => s.tax), sso: total((s) => s.sso), welfare: total((s) => s.welfare) };
+}
+
+/* ------------------------------------------------------------ slip setup */
+
+export type AccountShown = "แสดงเต็ม" | "แสดงบางส่วน" | "ไม่แสดง";
+
+/** ตั้งค่าสลิปเงินเดือน — ขนาด ภาษา โลโก้ ข้อมูลพนักงานที่แสดง เลขบัญชี และลายเซ็นผู้จ่าย */
+export const SLIP_SETTINGS = {
+  size: "A4" as "A4" | "A5",
+  language: "ไทย" as "ไทย" | "อังกฤษ",
+  /** โลโก้บนหัวสลิป (data URL) — ว่าง = ไม่แสดง */
+  logo: "",
+  logoPosition: "ชิดซ้าย" as "ชิดซ้าย" | "ตรงกลาง",
+  logoSize: "ใหญ่" as "ใหญ่" | "กลาง" | "เล็ก",
+  showDepartment: true,
+  showPosition: true,
+  showCode: true,
+  bankAccount: "แสดงเต็ม" as AccountShown,
+  signature: true,
+  signerName: "นางสาวสมใจ บัญชีดี",
+  signerTitle: "ผู้จัดการฝ่ายบัญชี",
+};
+
+export function updateSlipSettings(next: Partial<typeof SLIP_SETTINGS>): typeof SLIP_SETTINGS {
+  const merged = { ...SLIP_SETTINGS, ...next };
+  if (merged.signature && !merged.signerName.trim()) throw new Error("ใส่ชื่อผู้จ่ายเงินที่ลงนาม");
+  return commit(() => Object.assign(SLIP_SETTINGS, next));
+}
+
+/** เลขบัญชีบนสลิป: เต็ม เหลือเลขสี่หลักท้าย หรือไม่แสดง */
+export function maskAccount(account: string, shown: AccountShown): string {
+  if (shown === "ไม่แสดง") return "";
+  if (shown === "แสดงเต็ม") return account;
+  const digits = account.replace(/\\D/g, "").length;
+  let seen = 0;
+  return account.replace(/\\d/g, (d) => (++seen > digits - 4 ? d : "x"));
+}
 
 /** ภ.ง.ด.1 — เงินได้ 40(1) และภาษีที่หักของเดือน ต่อคน จากรอบที่อนุมัติแล้ว */
 export function pnd1(month: string): { employee: string; idCard: string; name: string; payDate: string; income: number; tax: number; condition: string }[] {
@@ -40511,6 +40920,20 @@ export function SsoSection() {
               total={["รวมทั้งปี", "", k.reduce((n, x) => n + x.wages, 0)]}
             />
           </div>
+          <div className="grid gap-2 rounded-xl border border-slate-200 p-3 text-[13px] sm:grid-cols-2 dark:border-slate-700">
+            <p>
+              สำนักงาน <span className="font-medium">{SETTINGS.wcOffice || "—"}</span>
+            </p>
+            <p>
+              รหัสกิจการ <span className="font-medium">{SETTINGS.wcCode || "ยังไม่ได้ตั้งค่า"}</span>
+            </p>
+            <p>
+              อัตราเงินสมทบ <span className="font-medium">{SETTINGS.wcRate}%</span>
+            </p>
+            <p>
+              เงินสมทบโดยประมาณ <span className="font-semibold tabular-nums">{money((k.reduce((n, x) => n + x.wages, 0) * SETTINGS.wcRate) / 100)} บาท</span>
+            </p>
+          </div>
         </>
       )}
     </div>
@@ -40526,8 +40949,8 @@ import type { Column } from "../kit";
 import { COMPANY, departmentOf, employeeOf, fullName, thaiDate, thaiMonth } from "../pe/data";
 import { ActionMenu, Num, Pick, Txt } from "../pe/inputs";
 import {
-  ITEMS, RUNS, SETTINGS, TODAY, approveRun, bankFile, createRun, deleteRun, itemOf, payRun, runName, runOf, runTotals, setDays, setItem, slipOf, slipsOf, syncRun,
-  unapproveRun,
+  ITEMS, RUNS, SETTINGS, SLIP_SETTINGS, TODAY, approveRun, bankFile, createRun, deleteRun, itemOf, maskAccount, payRun, runName, runOf, runTotals, setDays, setItem,
+  slipOf, slipsOf, syncRun, unapproveRun, ytdOf,
 } from "./data";
 import type { Run, RunKind, RunStatus, Slip } from "./data";
 
@@ -40540,89 +40963,166 @@ export const statusTone = (s: RunStatus) => (s === "ชำระเงินแ�
 
 /* ------------------------------------------------------------- the slip */
 
+/** ข้อความบนสลิปสองภาษา — ชื่อรายการเงินได้และรายการหักใช้ตามผังที่ตั้งไว้ */
+const SLIP_TEXT = {
+  ไทย: {
+    title: "ใบแจ้งเงินเดือน", pay: "จ่ายวันที่", code: "รหัส", dept: "แผนก", name: "ชื่อ", position: "ตำแหน่ง", bank: "โอนเข้า", period: "ช่วง",
+    income: "เงินได้", deduction: "รายการหัก", amount: "จำนวนเงิน", totalIn: "รวมเงินได้", totalOut: "รวมรายการหัก", net: "เงินได้สุทธิ",
+    ytd: "สะสมปี", ytdIncome: "เงินได้สะสม", ytdTax: "ภาษีสะสม", ytdSso: "ประกันสังคมสะสม", ytdWelfare: "กองทุนสงเคราะห์ลูกจ้างสะสม",
+    salary: "เงินเดือน", wage: "ค่าจ้าง", days: "วัน", sso: "ประกันสังคม", pvd: "กองทุนสำรองเลี้ยงชีพ", welfare: "กองทุนสงเคราะห์ลูกจ้าง", tax: "ภาษีหัก ณ ที่จ่าย",
+    payer: "ผู้จ่ายเงิน", employer: "บริษัทสมทบประกันสังคม", private: "ข้อมูลเงินเดือนเป็นความลับเฉพาะบุคคล",
+  },
+  อังกฤษ: {
+    title: "Payslip", pay: "Pay date", code: "Code", dept: "Department", name: "Name", position: "Position", bank: "Paid to", period: "Period",
+    income: "Earnings", deduction: "Deductions", amount: "Amount", totalIn: "Total earnings", totalOut: "Total deductions", net: "Net pay",
+    ytd: "Year to date", ytdIncome: "Earnings YTD", ytdTax: "Tax YTD", ytdSso: "Social security YTD", ytdWelfare: "Welfare fund YTD",
+    salary: "Salary", wage: "Wage", days: "days", sso: "Social security", pvd: "Provident fund", welfare: "Employee welfare fund", tax: "Withholding tax",
+    payer: "Paid by", employer: "Employer social security", private: "This payslip is personal and confidential",
+  },
+};
+
+const LOGO_HEIGHT = { ใหญ่: "max-h-14", กลาง: "max-h-10", เล็ก: "max-h-7" };
+
 export function SlipPaper({ run, slip }: { run: Run; slip: Slip }) {
   const e = employeeOf(slip.employee)!;
-  const incomes = [{ name: run.kind === "รายเดือน" ? \`เงินเดือน\${slip.days < 28 ? \` (\${slip.days} วัน)\` : ""}\` : \`ค่าจ้าง \${slip.days} วัน × \${money(e.dayRate)}\`, amount: slip.base }, ...slip.additions];
+  const S = SLIP_SETTINGS;
+  const t = SLIP_TEXT[S.language];
+  const ytd = ytdOf(run.id, slip.employee);
+  const incomes = [{ name: run.kind === "รายเดือน" ? \`\${t.salary}\${slip.days < 28 ? \` (\${slip.days} \${t.days})\` : ""}\` : \`\${t.wage} \${slip.days} \${t.days} × \${money(e.dayRate)}\`, amount: slip.base }, ...slip.additions];
   const lowers = slip.deductions.filter((d) => itemOf(d.code)?.reducesPay);
   const outs = [
     ...lowers,
-    ...(slip.sso ? [{ name: "ประกันสังคม", amount: slip.sso }] : []),
-    ...(slip.pvd ? [{ name: "กองทุนสำรองเลี้ยงชีพ", amount: slip.pvd }] : []),
-    ...(slip.welfare ? [{ name: "กองทุนสงเคราะห์ลูกจ้าง", amount: slip.welfare }] : []),
-    ...(slip.tax && !slip.taxByEmployer ? [{ name: "ภาษีหัก ณ ที่จ่าย", amount: slip.tax }] : []),
+    ...(slip.sso ? [{ name: t.sso, amount: slip.sso }] : []),
+    ...(slip.pvd ? [{ name: t.pvd, amount: slip.pvd }] : []),
+    ...(slip.welfare ? [{ name: t.welfare, amount: slip.welfare }] : []),
+    ...(slip.tax && !slip.taxByEmployer ? [{ name: t.tax, amount: slip.tax }] : []),
     ...slip.deductions.filter((d) => !itemOf(d.code)?.reducesPay),
   ];
   const totalIn = incomes.reduce((n, x) => n + x.amount, 0);
   const totalOut = outs.reduce((n, x) => n + x.amount, 0);
   const rows = Math.max(incomes.length, outs.length);
+  const account = maskAccount(e.bankAccount, S.bankAccount);
+  const ytdRows = [
+    [t.ytdIncome, ytd.income],
+    [t.ytdTax, ytd.tax],
+    [t.ytdSso, ytd.sso],
+    ...(ytd.welfare ? [[t.ytdWelfare, ytd.welfare] as [string, number]] : []),
+  ] as [string, number][];
   return (
-    <Paper className="break-after-page">
+    <Paper className={"break-after-page " + (S.size === "A5" ? "mx-auto max-w-[620px] text-[12px]" : "")}>
+      {S.logo && (
+        <div className={S.logoPosition === "ตรงกลาง" ? "mb-2 flex justify-center" : "mb-2"}>
+          <img src={S.logo} alt="โลโก้" className={LOGO_HEIGHT[S.logoSize] + " max-w-60 object-contain"} />
+        </div>
+      )}
       <div className="flex items-start justify-between">
         <div>
           <p className="text-[14px] font-semibold">{COMPANY.name}</p>
           <p className="text-slate-600">{COMPANY.address}</p>
         </div>
         <div className="text-right">
-          <p className="text-[16px] font-bold">ใบแจ้งเงินเดือน</p>
+          <p className="text-[16px] font-bold">{t.title}</p>
           <p className="text-slate-600">{runName(run)}</p>
-          <p className="text-slate-500">จ่ายวันที่ {thaiDate(run.payDate)}</p>
+          <p className="text-slate-500">
+            {t.pay} {thaiDate(run.payDate)}
+          </p>
         </div>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-0.5 rounded-md border border-slate-300 p-3">
         <p>
-          รหัส <span className="font-medium">{e.code}</span>
+          {t.name} <span className="font-medium">{fullName(e)}</span>
+          {S.showCode && <span className="text-slate-500"> ({e.code})</span>}
         </p>
+        {S.showDepartment && (
+          <p>
+            {t.dept} <span className="font-medium">{departmentOf(e.department)?.name}</span>
+          </p>
+        )}
+        {S.showPosition && (
+          <p>
+            {t.position} <span className="font-medium">{e.position}</span>
+          </p>
+        )}
+        {account && (
+          <p>
+            {t.bank}{" "}
+            <span className="font-medium tabular-nums">
+              {e.bankName} {account}
+            </span>
+          </p>
+        )}
         <p>
-          แผนก <span className="font-medium">{departmentOf(e.department)?.name}</span>
-        </p>
-        <p>
-          ชื่อ <span className="font-medium">{fullName(e)}</span>
-        </p>
-        <p>
-          ตำแหน่ง <span className="font-medium">{e.position}</span>
-        </p>
-        <p>
-          โอนเข้า <span className="font-medium">{e.bankName} {e.bankAccount}</span>
-        </p>
-        <p>
-          ช่วง <span className="font-medium">{thaiDate(run.from)} – {thaiDate(run.to)}</span>
+          {t.period}{" "}
+          <span className="font-medium">
+            {thaiDate(run.from)} – {thaiDate(run.to)}
+          </span>
         </p>
       </div>
-      <table className="mt-4 w-full border-collapse">
-        <thead>
-          <tr className="bg-slate-100 text-[11.5px] text-slate-600">
-            <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">เงินได้</th>
-            <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">จำนวนเงิน</th>
-            <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">รายการหัก</th>
-            <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">จำนวนเงิน</th>
-          </tr>
-        </thead>
-        <tbody>
-          {Array.from({ length: rows }, (_, i) => (
-            <tr key={i}>
-              <td className="border-x border-slate-300 px-2 py-1">{incomes[i]?.name}</td>
-              <td className="border-x border-slate-300 px-2 py-1 text-right tabular-nums">{incomes[i] ? money(incomes[i].amount) : ""}</td>
-              <td className="border-x border-slate-300 px-2 py-1">{outs[i]?.name}</td>
-              <td className="border-x border-slate-300 px-2 py-1 text-right tabular-nums">{outs[i] ? money(outs[i].amount) : ""}</td>
+      <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_190px]">
+        <table className="w-full border-collapse">
+          <thead>
+            <tr className="bg-slate-100 text-[11.5px] text-slate-600">
+              <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">{t.income}</th>
+              <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">{t.amount}</th>
+              <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">{t.deduction}</th>
+              <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">{t.amount}</th>
             </tr>
-          ))}
-          <tr className="font-semibold">
-            <td className="border border-slate-300 px-2 py-1.5">รวมเงินได้</td>
-            <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(totalIn)}</td>
-            <td className="border border-slate-300 px-2 py-1.5">รวมรายการหัก</td>
-            <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(totalOut)}</td>
-          </tr>
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {Array.from({ length: rows }, (_, i) => (
+              <tr key={i}>
+                <td className="border-x border-slate-300 px-2 py-1">{incomes[i]?.name}</td>
+                <td className="border-x border-slate-300 px-2 py-1 text-right tabular-nums">{incomes[i] ? money(incomes[i].amount) : ""}</td>
+                <td className="border-x border-slate-300 px-2 py-1">{outs[i]?.name}</td>
+                <td className="border-x border-slate-300 px-2 py-1 text-right tabular-nums">{outs[i] ? money(outs[i].amount) : ""}</td>
+              </tr>
+            ))}
+            <tr className="font-semibold">
+              <td className="border border-slate-300 px-2 py-1.5">{t.totalIn}</td>
+              <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(totalIn)}</td>
+              <td className="border border-slate-300 px-2 py-1.5">{t.totalOut}</td>
+              <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(totalOut)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div className="rounded-md border border-slate-300">
+          <p className="border-b border-slate-300 bg-slate-100 px-2 py-1.5 text-center text-[11.5px] font-medium text-slate-600">
+            {t.ytd} {Number(run.month.slice(0, 4)) + (S.language === "ไทย" ? 543 : 0)}
+          </p>
+          <dl className="space-y-1 px-2 py-1.5">
+            {ytdRows.map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-2">
+                <dt className="text-slate-600">{label}</dt>
+                <dd className="tabular-nums">{money(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </div>
       <div className="mt-3 flex items-center justify-between rounded-md bg-slate-100 px-3 py-2">
-        <span>({bahtText(slip.net)})</span>
-        <span className="text-[15px] font-bold tabular-nums">เงินได้สุทธิ {money(slip.net)}</span>
+        <span>{S.language === "ไทย" ? \`(\${bahtText(slip.net)})\` : ""}</span>
+        <span className="text-[15px] font-bold tabular-nums">
+          {t.net} {money(slip.net)}
+        </span>
       </div>
       <p className="mt-2 text-[11px] text-slate-500">
-        บริษัทสมทบประกันสังคม {money(slip.ssoEmployer)}
-        {slip.pvdEmployer ? \` · สมทบกองทุนสำรองเลี้ยงชีพ \${money(slip.pvdEmployer)}\` : ""}
-        {slip.taxByEmployer && slip.tax ? \` · บริษัทออกภาษีให้ \${money(slip.tax)}\` : ""}
+        {t.employer} {money(slip.ssoEmployer)}
+        {slip.pvdEmployer ? \` · \${S.language === "ไทย" ? "สมทบกองทุนสำรองเลี้ยงชีพ" : "Employer provident fund"} \${money(slip.pvdEmployer)}\` : ""}
+        {slip.taxByEmployer && slip.tax ? \` · \${S.language === "ไทย" ? "บริษัทออกภาษีให้" : "Tax paid by employer"} \${money(slip.tax)}\` : ""}
       </p>
+      {S.signature && (
+        <div className="mt-8 flex justify-end">
+          <div className="w-56 text-center">
+            <div className="h-8 border-b border-dotted border-slate-500" />
+            <p className="mt-1 text-slate-700">{S.signerName}</p>
+            <p className="text-[11px] text-slate-500">
+              {t.payer}
+              {S.signerTitle ? \` · \${S.signerTitle}\` : ""}
+            </p>
+          </div>
+        </div>
+      )}
+      <p className="mt-4 border-t border-slate-200 pt-2 text-center text-[10.5px] text-slate-400">{t.private}</p>
     </Paper>
   );
 }
@@ -41248,8 +41748,9 @@ import { DataTable, Field, FormModal, Paper, downloadCsv, money, notify, printDo
 import type { Column } from "../kit";
 import { COMPANY, DEPARTMENTS, departmentOf, employeeOf, fullName, thaiMonth } from "../pe/data";
 import { ActionMenu, Check, Num, Pick, Txt } from "../pe/inputs";
-import { ITEMS, RUNS, SETTINGS, TODAY, cert50, runName, runTotals, slipsOf, updateItem, updateSettings } from "./data";
-import type { PayItem } from "./data";
+import { ITEMS, RUNS, SETTINGS, SLIP_SETTINGS, TODAY, cert50, runName, runTotals, slipsOf, updateItem, updateSettings, updateSlipSettings } from "./data";
+import type { AccountShown, PayItem } from "./data";
+import { SlipPaper } from "./runs";
 
 /**
  * ปรับเพิ่ม/ปรับลด (ผังเงินได้และรายการหัก) · รายงานเงินเดือน · ตั้งค่าเงินเดือน
@@ -41457,7 +41958,7 @@ export function ReportsSection() {
 
 /* --------------------------------------------------------- the settings */
 
-export function SettingsSection() {
+function PayrollSettings() {
   useData();
   const [f, setF] = useState({ ...SETTINGS });
   const [problem, setProblem] = useState("");
@@ -41512,6 +42013,23 @@ export function SettingsSection() {
           </Field>
         </>,
       )}
+      {block(
+        "กองทุนเงินทดแทน",
+        <>
+          <Field label="สำนักงานประกันสังคม">
+            <Txt value={f.wcOffice} onChange={(v) => set({ wcOffice: v })} placeholder="สำนักงานที่ขึ้นทะเบียน" />
+          </Field>
+          <Field label="เบอร์โทร">
+            <Txt value={f.wcPhone} onChange={(v) => set({ wcPhone: v })} />
+          </Field>
+          <Field label="รหัสกิจการ">
+            <Txt value={f.wcCode} onChange={(v) => set({ wcCode: v })} placeholder="เช่น 1000123456" />
+          </Field>
+          <Field label="อัตราเงินสมทบ (%)" hint="ตามประเภทกิจการ 0.1–3% ใช้คิดเงินสมทบใน กท.20ก">
+            <Num value={f.wcRate} onChange={(v) => set({ wcRate: v })} min={0} />
+          </Field>
+        </>,
+      )}
       <Note tone="info">ภาษีหัก ณ ที่จ่ายคำนวณทั้งปีตามอัตราก้าวหน้า: ค่าใช้จ่าย 50% ไม่เกิน 100,000 บาท ลดหย่อนส่วนตัว 60,000 คู่สมรส 60,000 บุตรคนละ 30,000 ประกันสังคม กองทุนสำรองเลี้ยงชีพ และลดหย่อนอื่นของแต่ละคน</Note>
       {problem && <Note tone="bad">{problem}</Note>}
       <div className="flex justify-end">
@@ -41529,6 +42047,141 @@ export function SettingsSection() {
           บันทึกตั้งค่า
         </Button>
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ slip setup */
+
+const SLIP_DEFAULTS = { ...SLIP_SETTINGS };
+
+function SlipSettings() {
+  useData();
+  const [f, setF] = useState({ ...SLIP_SETTINGS });
+  const [problem, setProblem] = useState("");
+  const set = (patch: Partial<typeof SLIP_SETTINGS>) => setF((x) => ({ ...x, ...patch }));
+  const sample = [...RUNS].reverse().find((r) => slipsOf(r.id).length > 0);
+  const group = (title: string, children: React.ReactNode) => (
+    <div className="space-y-2.5 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+      <p className="text-[13px] font-semibold text-violet-700 dark:text-violet-300">{title}</p>
+      {children}
+    </div>
+  );
+  return (
+    <div className="grid gap-4 xl:grid-cols-[360px_1fr]">
+      <div className="space-y-3">
+        {group(
+          "รูปแบบ ภาษาและการพิมพ์",
+          <>
+            <Field label="ขนาด">
+              <Pick value={f.size} onChange={(v) => set({ size: v as "A4" | "A5" })} options={[{ value: "A4", label: "A4" }, { value: "A5", label: "A5 (ครึ่ง A4)" }]} />
+            </Field>
+            <Field label="ภาษาเอกสาร">
+              <Pick value={f.language} onChange={(v) => set({ language: v as "ไทย" | "อังกฤษ" })} options={[{ value: "ไทย", label: "ภาษาไทย" }, { value: "อังกฤษ", label: "English" }]} />
+            </Field>
+          </>,
+        )}
+        {group(
+          "โลโก้และหัวสลิป",
+          <>
+            <div className="flex items-center gap-3">
+              <div className="flex h-14 w-36 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/40">
+                {f.logo ? <img src={f.logo} alt="โลโก้" className="max-h-12 max-w-32 object-contain" /> : <span className="text-[11px] text-slate-400">ไม่มีโลโก้</span>}
+              </div>
+              <label className="cursor-pointer rounded-lg border border-slate-200 px-3 py-1.5 text-[12.5px] hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+                เลือกรูป
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    if (file.size > 3 * 1024 * 1024) return setProblem("โลโก้ต้องไม่เกิน 3 MB");
+                    const reader = new FileReader();
+                    reader.onload = () => set({ logo: String(reader.result) });
+                    reader.readAsDataURL(file);
+                  }}
+                />
+              </label>
+              {f.logo && (
+                <Button variant="ghost" onClick={() => set({ logo: "" })}>
+                  เอาออก
+                </Button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="ตำแหน่งโลโก้">
+                <Pick value={f.logoPosition} onChange={(v) => set({ logoPosition: v as "ชิดซ้าย" | "ตรงกลาง" })} options={[{ value: "ชิดซ้าย", label: "ชิดซ้าย" }, { value: "ตรงกลาง", label: "ตรงกลาง" }]} />
+              </Field>
+              <Field label="ขนาดโลโก้">
+                <Pick value={f.logoSize} onChange={(v) => set({ logoSize: v as "ใหญ่" | "กลาง" | "เล็ก" })} options={["ใหญ่", "กลาง", "เล็ก"].map((x) => ({ value: x, label: x }))} />
+              </Field>
+            </div>
+          </>,
+        )}
+        {group(
+          "ข้อมูลพนักงานที่แสดง",
+          <>
+            <Check checked={f.showDepartment} onChange={(v) => set({ showDepartment: v })} label="แผนก" />
+            <Check checked={f.showPosition} onChange={(v) => set({ showPosition: v })} label="ตำแหน่ง" />
+            <Check checked={f.showCode} onChange={(v) => set({ showCode: v })} label="รหัสพนักงาน" />
+            <Field label="เลขบัญชีธนาคาร" hint="เลือกวิธีแสดงเลขบัญชีรับเงินเดือน">
+              <Pick value={f.bankAccount} onChange={(v) => set({ bankAccount: v as AccountShown })} options={[{ value: "แสดงเต็ม", label: "แสดงเต็ม" }, { value: "แสดงบางส่วน", label: "แสดงเฉพาะเลข 4 หลักท้าย" }, { value: "ไม่แสดง", label: "ไม่แสดง" }]} />
+            </Field>
+          </>,
+        )}
+        {group(
+          "ลายเซ็นผู้จ่าย",
+          <>
+            <Check checked={f.signature} onChange={(v) => set({ signature: v })} label="แสดงช่องลายเซ็นผู้จ่าย" />
+            {f.signature && (
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="ชื่อ-นามสกุล">
+                  <Txt value={f.signerName} onChange={(v) => set({ signerName: v })} />
+                </Field>
+                <Field label="ตำแหน่ง">
+                  <Txt value={f.signerTitle} onChange={(v) => set({ signerTitle: v })} />
+                </Field>
+              </div>
+            )}
+          </>,
+        )}
+        {problem && <Note tone="bad">{problem}</Note>}
+        <div className="flex justify-between gap-2">
+          <Button variant="ghost" onClick={() => setF({ ...SLIP_DEFAULTS })}>
+            รีเซ็ตการตั้งค่า
+          </Button>
+          <Button
+            onClick={() => {
+              try {
+                updateSlipSettings(f);
+                setProblem("");
+                notify("บันทึกตั้งค่าสลิปเงินเดือนแล้ว");
+              } catch (e) {
+                setProblem(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+              }
+            }}
+          >
+            บันทึกข้อมูล
+          </Button>
+        </div>
+      </div>
+      <div className="min-w-0">
+        <p className="mb-2 text-[12.5px] text-slate-500">ตัวอย่างสลิปหลังบันทึก{sample ? \` — \${runName(sample)}\` : ""}</p>
+        {sample ? <SlipPaper run={sample} slip={slipsOf(sample.id)[0]} /> : <Note tone="info">ยังไม่มีรอบเงินเดือนให้ดูตัวอย่าง</Note>}
+      </div>
+    </div>
+  );
+}
+
+export function SettingsSection() {
+  const [at, setAt] = useState("ตั้งค่าเงินเดือน");
+  return (
+    <div className="space-y-4">
+      <Segmented options={["ตั้งค่าเงินเดือน", "ตั้งค่าสลิปเงินเดือน"]} value={at} onChange={setAt} />
+      {at === "ตั้งค่าเงินเดือน" ? <PayrollSettings /> : <SlipSettings />}
     </div>
   );
 }

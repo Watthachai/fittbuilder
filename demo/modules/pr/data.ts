@@ -33,12 +33,18 @@ export const SETTINGS = {
   payAccount: "กสิกรไทย 123-1-23456-7",
   /** วันจ่ายเงินเดือนประจำเดือน */
   payDay: 25,
+  /** กองทุนเงินทดแทน — สำนักงานที่ขึ้นทะเบียน รหัสกิจการ และอัตราเงินสมทบตามประเภทกิจการ */
+  wcOffice: "สำนักงานประกันสังคมกรุงเทพมหานครพื้นที่ 4",
+  wcPhone: "02-000-0000",
+  wcCode: "",
+  wcRate: 0.2,
 };
 
 export function updateSettings(next: Partial<typeof SETTINGS>): typeof SETTINGS {
   if (next.ssoRate !== undefined && (next.ssoRate < 0 || next.ssoRate > 10)) throw new Error("อัตราประกันสังคม 0–10%");
   if (next.payDay !== undefined && (next.payDay < 1 || next.payDay > 31)) throw new Error("วันจ่ายเงินเดือน 1–31");
   if (next.welfareRate !== undefined && (next.welfareRate < 0 || next.welfareRate > 5)) throw new Error("อัตรากองทุนสงเคราะห์ลูกจ้าง 0–5%");
+  if (next.wcRate !== undefined && !(next.wcRate >= 0.1 && next.wcRate <= 3)) throw new Error("อัตราเงินสมทบกองทุนเงินทดแทน 0.1–3%");
   return commit(() => Object.assign(SETTINGS, next));
 }
 
@@ -470,6 +476,53 @@ export function deleteRun(id: string): void {
 /* ------------------------------------------------------------ the forms */
 
 const closed = (r: Run) => r.status !== "ร่าง";
+
+/** ยอดสะสมตั้งแต่ต้นปีถึงรอบนี้: รอบที่อนุมัติแล้วของปีเดียวกันที่เดือนไม่เกินรอบนี้ รวมกับรอบนี้ */
+export function ytdOf(id: string, employee: string): { income: number; tax: number; sso: number; welfare: number } {
+  const run = runOf(id);
+  if (!run) throw new Error(`ไม่พบรอบ ${id}`);
+  const year = run.month.slice(0, 4);
+  const runs = RUNS.filter((r) => r.id === id || (closed(r) && r.month.startsWith(year) && r.month <= run.month));
+  const slips = runs.flatMap((r) => slipsOf(r.id).filter((s) => s.employee === employee));
+  const total = (f: (s: Slip) => number) => round2(slips.reduce((n, s) => n + f(s), 0));
+  return { income: total((s) => s.gross), tax: total((s) => s.tax), sso: total((s) => s.sso), welfare: total((s) => s.welfare) };
+}
+
+/* ------------------------------------------------------------ slip setup */
+
+export type AccountShown = "แสดงเต็ม" | "แสดงบางส่วน" | "ไม่แสดง";
+
+/** ตั้งค่าสลิปเงินเดือน — ขนาด ภาษา โลโก้ ข้อมูลพนักงานที่แสดง เลขบัญชี และลายเซ็นผู้จ่าย */
+export const SLIP_SETTINGS = {
+  size: "A4" as "A4" | "A5",
+  language: "ไทย" as "ไทย" | "อังกฤษ",
+  /** โลโก้บนหัวสลิป (data URL) — ว่าง = ไม่แสดง */
+  logo: "",
+  logoPosition: "ชิดซ้าย" as "ชิดซ้าย" | "ตรงกลาง",
+  logoSize: "ใหญ่" as "ใหญ่" | "กลาง" | "เล็ก",
+  showDepartment: true,
+  showPosition: true,
+  showCode: true,
+  bankAccount: "แสดงเต็ม" as AccountShown,
+  signature: true,
+  signerName: "นางสาวสมใจ บัญชีดี",
+  signerTitle: "ผู้จัดการฝ่ายบัญชี",
+};
+
+export function updateSlipSettings(next: Partial<typeof SLIP_SETTINGS>): typeof SLIP_SETTINGS {
+  const merged = { ...SLIP_SETTINGS, ...next };
+  if (merged.signature && !merged.signerName.trim()) throw new Error("ใส่ชื่อผู้จ่ายเงินที่ลงนาม");
+  return commit(() => Object.assign(SLIP_SETTINGS, next));
+}
+
+/** เลขบัญชีบนสลิป: เต็ม เหลือเลขสี่หลักท้าย หรือไม่แสดง */
+export function maskAccount(account: string, shown: AccountShown): string {
+  if (shown === "ไม่แสดง") return "";
+  if (shown === "แสดงเต็ม") return account;
+  const digits = account.replace(/\D/g, "").length;
+  let seen = 0;
+  return account.replace(/\d/g, (d) => (++seen > digits - 4 ? d : "x"));
+}
 
 /** ภ.ง.ด.1 — เงินได้ 40(1) และภาษีที่หักของเดือน ต่อคน จากรอบที่อนุมัติแล้ว */
 export function pnd1(month: string): { employee: string; idCard: string; name: string; payDate: string; income: number; tax: number; condition: string }[] {

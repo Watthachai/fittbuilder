@@ -58373,7 +58373,7 @@ import type { ReactNode } from "react";
 import { Download, Printer } from "lucide-react";
 import { Button, Segmented, Select } from "../ui";
 import { FormModal, Paper, downloadCsv, money, printDocument, useData } from "../kit";
-import { COMPANY, DOCS, TODAY, aging, collections, contactOf, docTotals, salesBy, salesDocs, signOf, thaiDate, vatReport } from "./data";
+import { COMPANY, DOCS, PRODUCTS, TODAY, aging, avgCost, collections, contactOf, docTotals, onHand, salesBy, salesDocs, signOf, thaiDate, vatReport } from "./data";
 import type { Doc } from "./data";
 import { shownStatus } from "./docs";
 import type { Open } from "./docs";
@@ -58495,7 +58495,7 @@ export function ReportTable({ title, period, table, open }: { title: string; per
 const name = (code: string) => contactOf(code)?.name ?? "—";
 const sum = (rows: (string | number)[][], i: number) => rows.reduce((n, r) => n + (typeof r[i] === "number" ? (r[i] as number) : 0), 0);
 
-export const SALES_REPORTS = ["สรุปยอดขาย", "ยอดขายตามสินค้า", "ยอดขายตามลูกค้า", "ยอดขายตามพนักงานขาย", "ใบวางบิล", "การเก็บเงิน", "ลูกหนี้ตามเอกสาร", "ภาษีขาย"];
+export const SALES_REPORTS = ["สรุปยอดขาย", "ยอดขายตามสินค้า", "ยอดขายตามลูกค้า", "ยอดขายตามพนักงานขาย", "ยอดขายตามโปรเจ็ค", "ใบวางบิล", "การเก็บเงิน", "ลูกหนี้ตามเอกสาร", "ภาษีขาย", "สรุปสินค้าคงเหลือ"];
 
 function salesTable(report: string, p: Period): Table {
   if (report === "สรุปยอดขาย") {
@@ -58512,6 +58512,17 @@ function salesTable(report: string, p: Period): Table {
     const rows = data.map((r) => [r.key, r.qty, r.amount]);
     const head = report === "ยอดขายตามสินค้า" ? "สินค้า/บริการ" : report === "ยอดขายตามลูกค้า" ? "ลูกค้า" : "พนักงานขาย";
     return { head: [head, "จำนวน", "ยอดขายก่อนภาษี"], rows: rows.map((r) => [r[0], Number(r[1]), r[2]]), right: [1, 2], total: ["รวม", "", sum(rows, 2)] };
+  }
+  if (report === "ยอดขายตามโปรเจ็ค") {
+    const rows = salesBy(p.from, p.to, (d) => d.project || "ไม่ระบุโปรเจ็ค").map((r) => [r.key, r.amount]);
+    return { head: ["โปรเจ็ค", "ยอดขายก่อนภาษี"], rows, right: [1], total: ["รวม", sum(rows, 1)] };
+  }
+  if (report === "สรุปสินค้าคงเหลือ") {
+    const rows = PRODUCTS.filter((x) => x.type === "นับสต็อก").map((x) => {
+      const qty = onHand(x.code);
+      return [x.code, x.name, x.unit, qty.toLocaleString("th-TH"), avgCost(x.code), Math.round(qty * avgCost(x.code) * 100) / 100];
+    });
+    return { head: ["รหัสสินค้า", "สินค้า", "หน่วย", "คงเหลือ ณ วันนี้", "ต้นทุนเฉลี่ย", "มูลค่าคงเหลือ"], rows, right: [3, 4, 5], total: ["รวม", "", "", "", "", sum(rows, 5)] };
   }
   if (report === "ใบวางบิล") {
     const docs = DOCS.filter((d) => d.kind === "BL" && d.date >= p.from && d.date <= p.to);

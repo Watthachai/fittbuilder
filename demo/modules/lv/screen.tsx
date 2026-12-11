@@ -402,7 +402,7 @@ function CalendarSection() {
             {cells.map((d, i) => {
               if (!d) return <div key={i} />;
               const h = HOLIDAYS.find((x) => x.date === d);
-              const weekend = [0, 6].includes(
+              const weekend = !WORK_CALENDAR.workdays.includes(
                 new Date(`${d}T00:00:00Z`).getUTCDay(),
               );
               const away = onLeave(d);
@@ -436,7 +436,7 @@ function CalendarSection() {
             })}
           </div>
           <p className="mt-3 text-[12.5px] text-slate-500">
-            วันทำงานเดือนนี้ {workdays} วัน (จันทร์–ศุกร์ ไม่รวมวันหยุด) · วันหยุดในเดือน{" "}
+            วันทำงานเดือนนี้ {workdays} วัน (ตามวันทำงานของบริษัท ไม่รวมวันหยุด) · วันหยุดในเดือน{" "}
             {HOLIDAYS.filter((h) => h.date.startsWith(month)).length} วัน
           </p>
         </div>

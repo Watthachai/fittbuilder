@@ -21546,7 +21546,7 @@ import { TODAY, addDays, employeeOf, fullName } from "../pe/data";
  * การลาและวันหยุด — ประเภทการลาพร้อมสิทธิ์ต่อปี ใบลา (รออนุมัติ อนุมัติ ไม่อนุมัติ ยกเลิก)
  * วันลาคงเหลือ และปฏิทินวันหยุดของบริษัท
  *
- * วันลานับเฉพาะวันทำงาน (จันทร์–ศุกร์ ไม่รวมวันหยุดบริษัท) และขอลาเกินสิทธิ์ที่เหลือไม่ได้
+ * วันลานับเฉพาะวันทำงานของบริษัท (ตั้งได้ในปฏิทินการทำงาน ไม่รวมวันหยุด) และขอลาเกินสิทธิ์ที่เหลือไม่ได้
  * โดยนับใบลาที่ยังรออนุมัติด้วย
  */
 
@@ -21832,7 +21832,7 @@ export function RequestForm({ onClose, employee: start }: { onClose: () => void;
   const b = employee ? balanceOf(employee, type, from) : null;
   const days = half ? 0.5 : from <= to ? workingDays(from, to) : 0;
   return (
-    <FormModal open title="บันทึกใบลา" subtitle="นับเฉพาะวันทำงาน จันทร์–ศุกร์ ไม่รวมวันหยุดบริษัท" onClose={onClose}>
+    <FormModal open title="บันทึกใบลา" subtitle="นับเฉพาะวันทำงานของบริษัท ไม่รวมวันหยุด" onClose={onClose}>
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <Field label="พนักงาน">
@@ -22457,7 +22457,7 @@ function CalendarSection() {
             {cells.map((d, i) => {
               if (!d) return <div key={i} />;
               const h = HOLIDAYS.find((x) => x.date === d);
-              const weekend = [0, 6].includes(
+              const weekend = !WORK_CALENDAR.workdays.includes(
                 new Date(\`\${d}T00:00:00Z\`).getUTCDay(),
               );
               const away = onLeave(d);
@@ -22491,7 +22491,7 @@ function CalendarSection() {
             })}
           </div>
           <p className="mt-3 text-[12.5px] text-slate-500">
-            วันทำงานเดือนนี้ {workdays} วัน (จันทร์–ศุกร์ ไม่รวมวันหยุด) · วันหยุดในเดือน{" "}
+            วันทำงานเดือนนี้ {workdays} วัน (ตามวันทำงานของบริษัท ไม่รวมวันหยุด) · วันหยุดในเดือน{" "}
             {HOLIDAYS.filter((h) => h.date.startsWith(month)).length} วัน
           </p>
         </div>

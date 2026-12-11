@@ -27,7 +27,7 @@ export function RequestForm({ onClose, employee: start }: { onClose: () => void;
   const b = employee ? balanceOf(employee, type, from) : null;
   const days = half ? 0.5 : from <= to ? workingDays(from, to) : 0;
   return (
-    <FormModal open title="บันทึกใบลา" subtitle="นับเฉพาะวันทำงาน จันทร์–ศุกร์ ไม่รวมวันหยุดบริษัท" onClose={onClose}>
+    <FormModal open title="บันทึกใบลา" subtitle="นับเฉพาะวันทำงานของบริษัท ไม่รวมวันหยุด" onClose={onClose}>
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <Field label="พนักงาน">

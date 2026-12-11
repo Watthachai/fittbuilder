@@ -37,3 +37,16 @@ export function undocumentedScreens(files: ProjectFiles | null): string[] {
   }
   return out;
 }
+
+/**
+ * The phase whose agent rewrites the docs to match the build: Define when there
+ * is a BRD (its agent chains on to the PRD), Plan when there is only a PRD.
+ *
+ * A project made from the marketplace starts with a PRD written from its modules
+ * and no BRD. Requiring both kept the update away from exactly those projects,
+ * so their PRD stayed as first written however many menus were added.
+ */
+export function docSyncTarget(docs: { brd?: string; prd?: string }): "define" | "plan" | null {
+  if (!docs.prd) return null;
+  return docs.brd ? "define" : "plan";
+}

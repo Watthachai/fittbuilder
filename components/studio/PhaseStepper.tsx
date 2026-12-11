@@ -48,6 +48,8 @@ interface PhaseStepperProps {
   canAdvance: boolean;
   /** An app + BRD/PRD exist, so the user can regenerate from the docs. */
   canRework: boolean;
+  /** An app + a PRD exist, so the docs can be rewritten from the build (a marketplace project has no BRD). */
+  canSyncDocs: boolean;
   /** Multi-party approval tally for the current phase (null = solo project). */
   approval: { approved: number; total: number; mine: boolean } | null;
   onAdvance: () => void;
@@ -73,6 +75,7 @@ export default function PhaseStepper({
   busy,
   canAdvance,
   canRework,
+  canSyncDocs,
   approval,
   onAdvance,
   onStep,
@@ -191,7 +194,7 @@ export default function PhaseStepper({
       )}
       <div className="hidden flex-1 sm:block" />
 
-      {canRework && (
+      {canSyncDocs && (
         <button
           onClick={onSyncDocs}
           disabled={busy}

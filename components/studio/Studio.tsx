@@ -22,7 +22,7 @@ import { commitRevision, revisionFiles } from "@/lib/revisions";
 import { buildPremiumContext, premiumOptionsFor } from "@/lib/skills/premium";
 import { getSkill } from "@/lib/skills/registry";
 import { screenIndexEntries } from "@/lib/screen-index";
-import { undocumentedScreens } from "@/lib/doc-drift";
+import { docSyncTarget, undocumentedScreens } from "@/lib/doc-drift";
 import PremiumPicker from "@/components/studio/PremiumPicker";
 import DraftRecovery from "@/components/studio/DraftRecovery";
 import type { PremiumOption } from "@/lib/skills/types";
@@ -1686,6 +1686,10 @@ export default function Studio({ projectId }: { projectId: string }) {
     const current = projectRef.current;
     if (!current || busy || readOnly) return;
     const files = current.files ?? {};
+    const target = docSyncTarget(docsFromFiles(files));
+    if (!target) return;
+    // A marketplace project has a PRD and no BRD: rewrite that one only.
+    const docs = target === "define" ? "BRD/PRD" : "PRD";
     const screens = screenIndexEntries(files);
     const pages = Object.keys(files).filter((p) => /^src\/pages\//.test(p));
     const deps = Object.keys(extraDepsOf(files["package.json"]));
@@ -1696,9 +1700,9 @@ export default function Studio({ projectId }: { projectId: string }) {
     const wasPhase = current.phase;
     const wasApproved = current.approvedPhases;
     void reviseDoc(
-      "define",
+      target,
       [
-        "อ่านเว็บที่สร้างไว้จริงตอนนี้ แล้วปรับ BRD/PRD ให้ตรงกับของที่มีอยู่ —",
+        `อ่านเว็บที่สร้างไว้จริงตอนนี้ แล้วปรับ ${docs} ให้ตรงกับของที่มีอยู่ —`,
         "เพิ่มสิ่งที่ทำไปแล้วแต่เอกสารยังไม่มี และตัดสิ่งที่เอกสารพูดถึงแต่ไม่ได้ทำ",
         "",
         screens.length ? `หน้าจอในระบบ: ${screens.map((e) => e.name).join(", ")}` : "",
@@ -2771,6 +2775,8 @@ export default function Studio({ projectId }: { projectId: string }) {
   // back, edit the docs, then regenerate the app from them.
   const reworkDocs = docsFromFiles(project.files);
   const canRework = !readOnly && hasApp && Boolean(reworkDocs.brd && reworkDocs.prd);
+  // Updating the docs from the build needs only a PRD — a marketplace project has no BRD.
+  const canSyncDocs = !readOnly && hasApp && Boolean(docSyncTarget(reworkDocs));
   // Doc-preview modal: resolve the clicked phase's doc + revise handler.
   const previewDocs = previewPhase
     ? (DOC_KINDS_BY_PHASE[previewPhase] ?? []).flatMap((kind) => {
@@ -3096,6 +3102,7 @@ export default function Studio({ projectId }: { projectId: string }) {
         busy={phaseBusy}
         canAdvance={!readOnly && gateSatisfied(project)}
         canRework={canRework}
+        canSyncDocs={canSyncDocs}
         approval={approvalSummary}
         onAdvance={readOnly ? () => {} : () => void requestApprove()}
         onStep={handleStepClick}

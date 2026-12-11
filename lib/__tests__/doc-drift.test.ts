@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { undocumentedScreens } from "@/lib/doc-drift";
+import { docSyncTarget, undocumentedScreens } from "@/lib/doc-drift";
 import type { ProjectFiles } from "@/lib/types";
 
 const screen = (name: string) => `<button data-fitt-screen="${name}">${name}</button>`;
@@ -42,5 +42,20 @@ describe("docs that no longer describe the demo", () => {
     expect(undocumentedScreens(files("ร้านค้า", ["ติดต่อเรา", "ติดต่อเรา"]))).toEqual([
       "ติดต่อเรา",
     ]);
+  });
+});
+
+describe("which document the update rewrites", () => {
+  it("rewrites the BRD and then the PRD when the project has both", () => {
+    expect(docSyncTarget({ brd: "# BRD", prd: "# PRD" })).toBe("define");
+  });
+
+  it("rewrites the PRD alone for a project made from the marketplace, which has no BRD", () => {
+    expect(docSyncTarget({ prd: "# PRD — ระบบที่ประกอบจากโมดูลมาตรฐาน" })).toBe("plan");
+  });
+
+  it("offers nothing before there is a PRD", () => {
+    expect(docSyncTarget({ brd: "# BRD" })).toBeNull();
+    expect(docSyncTarget({})).toBeNull();
   });
 });

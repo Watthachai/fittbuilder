@@ -33,8 +33,16 @@ describe("updating the docs from the built project", () => {
     // reviseDoc runs the phase agent, which writes docs/ and chains BRD → PRD.
     // Reaching for generate() here would put the whole file map in play for a
     // change that is meant to be prose only.
-    expect(sync).toContain('reviseDoc(\n      "define"');
+    expect(sync).toContain("docSyncTarget(");
+    expect(sync).toContain("reviseDoc(\n      target");
     expect(sync).not.toMatch(/\bgenerate\(/);
+  });
+
+  it("is offered to a project made from the marketplace, which has a PRD and no BRD", () => {
+    // The button once needed both documents, so a marketplace project never saw
+    // it and its PRD stayed as first written however many menus were added.
+    expect(studio).toMatch(/const canSyncDocs = [^\n]*docSyncTarget\(reworkDocs\)/);
+    expect(stepper).toMatch(/\{canSyncDocs && \(\s*<button\s*onClick=\{onSyncDocs\}/);
   });
 
   it("is offered wherever the opposite direction already is", () => {

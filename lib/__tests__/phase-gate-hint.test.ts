@@ -16,6 +16,7 @@ const stepper = (phase: PhaseId, canAdvance: boolean, busy = false) =>
       busy,
       canAdvance,
       canRework: false,
+      canSyncDocs: false,
       approval: null,
       onAdvance: () => {},
       onStep: () => {},

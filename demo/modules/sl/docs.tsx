@@ -6,10 +6,10 @@ import type { Tone } from "../ui";
 import { ConfirmDialog, DataTable, Field, FormModal, Paper, bahtText, downloadCsv, money, notify, printDocument, useData } from "../kit";
 import type { Column } from "../kit";
 import {
-  ACCOUNTS, COMPANY, CONTACTS, DOCS, EXPENSE_CATEGORIES, KIND_LABEL, PAY_METHODS, PRODUCTS, SALESPEOPLE, TODAY, WAREHOUSES, WHT_RATES,
+  ACCOUNTS, COMPANY, CONTACTS, DOCS, EXPENSE_CATEGORIES, KIND_LABEL, PAY_METHODS, PRODUCTS, SALESPEOPLE, TODAY, TRADE_SETTINGS, WAREHOUSES, WHT_RATES,
   addDays, approve, available, collect, combinedBilling, contactOf, convert, counted, createDoc, createPaymentVoucher, createReceipt,
-  creditNote, debitNote, deposit, docErrors, docOf, docTotals, dependantsOf, duplicateDoc, findDoc, inputOf, instalment, isCustomer,
-  isSupplier, markBilled, outstanding, pay, payExpense, payState, productOf, quotedBilledPct, receiptFromBilling, reject, resetApproval,
+  creditNote, debitNote, deposit, docErrors, docOf, docTitle, docTotals, dependantsOf, duplicateDoc, findDoc, inputOf, instalment, isCustomer,
+  isSupplier, markBilled, newDocDefaults, outstanding, pay, payExpense, payState, productOf, quotedBilledPct, receiptFromBilling, reject, resetApproval,
   thaiDate, unitFactor, updateDoc, voidDoc,
 } from "./data";
 import type { Doc, DocInput, DocKind, LineInput, PayMethod, Payment } from "./data";
@@ -351,6 +351,7 @@ const PARTY = (k: DocKind) => (isPurchase(k) ? "ผู้จำหน่าย" 
 const blankLine = (): LineInput => ({ product: "", name: "", qty: 1, unit: "", price: 0 });
 
 export function blankInput(kind: DocKind): DocInput {
+  const start = newDocDefaults(kind);
   return {
     kind,
     date: TODAY,
@@ -359,13 +360,13 @@ export function blankInput(kind: DocKind): DocInput {
     salesperson: isPurchase(kind) ? "" : SALESPEOPLE[0],
     project: "",
     reference: "",
-    warehouse: WAREHOUSES[0].code,
-    priceMode: "ไม่รวมภาษี",
+    warehouse: start.warehouse,
+    priceMode: start.priceMode,
     vat: true,
     discount: { type: "%", value: 0 },
     whtRate: 0,
     lines: [blankLine(), blankLine(), blankLine()],
-    note: "",
+    note: start.note,
     payment: kind === "CA" ? { date: TODAY, method: "เงินสด", account: ACCOUNTS[0], fee: 0 } : undefined,
   };
 }
@@ -548,7 +549,7 @@ export function DocFormModal({ docKind, no, initial, onClose, onSaved }: { docKi
   };
 
   return (
-    <FormModal open size="xl" title={was ? `แก้ไข${KIND_LABEL[docKind]} ${was.no}` : `สร้าง${KIND_LABEL[docKind]}`} subtitle={was ? undefined : "เลขที่เอกสารออกให้เมื่อบันทึก"} onClose={onClose}>
+    <FormModal open size="xl" title={was ? `แก้ไข${docTitle(docKind)} ${was.no}` : `สร้าง${docTitle(docKind)}`} subtitle={was ? undefined : "เลขที่เอกสารออกให้เมื่อบันทึก"} onClose={onClose}>
       <div className="space-y-4">
         <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
           <div className="space-y-3">
@@ -599,9 +600,9 @@ export function DocFormModal({ docKind, no, initial, onClose, onSaved }: { docKi
                 <Pick value={f.salesperson} onChange={(v) => set({ salesperson: v })} options={SALESPEOPLE.map((s) => ({ value: s, label: s }))} />
               </Field>
             )}
-            {(stockKind || ["IV", "CA", "RI"].includes(docKind)) && (
+            {(stockKind || ["IV", "CA", "RI"].includes(docKind)) && TRADE_SETTINGS.showWarehouse && (
               <Field label="คลังสินค้า" error={errors.warehouse}>
-                <Pick value={f.warehouse} onChange={(v) => set({ warehouse: v })} options={WAREHOUSES.map((w) => ({ value: w.code, label: w.name }))} />
+                <Pick value={f.warehouse} onChange={(v) => set({ warehouse: v })} options={[...(f.warehouse ? [] : [{ value: "", label: "— เลือกคลังสินค้า —" }]), ...WAREHOUSES.map((w) => ({ value: w.code, label: w.name }))]} />
               </Field>
             )}
           </div>
@@ -691,7 +692,7 @@ export function DocRecord({ no, open }: { no: string; open: Open }) {
     <div className="space-y-4 text-[13px]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-[12px] text-slate-500">{KIND_LABEL[d.kind]}</p>
+          <p className="text-[12px] text-slate-500">{docTitle(d.kind)}</p>
           <p className="text-[18px] font-semibold tabular-nums">{d.no}</p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <StatusBadge d={d} />
@@ -852,21 +853,42 @@ export function DocRecord({ no, open }: { no: string; open: Open }) {
 
 /* ---------------------------------------------------------------- paper */
 
-const PAPER_TITLE: Partial<Record<DocKind, string>> = {
-  IV: "ใบแจ้งหนี้ / ใบกำกับภาษี",
-  CA: "ใบกำกับภาษี / ใบเสร็จรับเงิน",
-  CN: "ใบลดหนี้ / ใบกำกับภาษี",
-  DN: "ใบเพิ่มหนี้ / ใบกำกับภาษี",
-};
+/** ข้อมูลการรับชำระที่พิมพ์ท้ายเอกสารที่ลูกค้าต้องจ่ายตาม */
+function PayDetail() {
+  const s = TRADE_SETTINGS;
+  if (!s.cashNote && !s.transferNote && !s.chequeNote && s.banks.length === 0) return null;
+  return (
+    <div className="mt-3 rounded-md border border-slate-300 p-3 text-[11.5px] leading-relaxed text-slate-600">
+      <p className="mb-1 font-semibold text-slate-800">ช่องทางการชำระเงิน</p>
+      {s.cashNote && <p className="whitespace-pre-line">เงินสด: {s.cashNote}</p>}
+      {(s.transferNote || s.banks.length > 0) && (
+        <div>
+          {s.transferNote && <p className="whitespace-pre-line">โอนเงิน: {s.transferNote}</p>}
+          {s.banks.map((b) => (
+            <p key={b.number} className="tabular-nums">
+              ธ.{b.bank} เลขที่ {b.number}
+              {b.branch ? ` สาขา${b.branch}` : ""} ชื่อบัญชี {b.name}
+              {b.online ? " (รับชำระออนไลน์)" : ""}
+            </p>
+          ))}
+        </div>
+      )}
+      {s.chequeNote && <p className="whitespace-pre-line">เช็ค: {s.chequeNote}</p>}
+    </div>
+  );
+}
 
 export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | "สำเนา" }) {
   const t = docTotals(d);
   const party = contactOf(d.contact);
   const priced = d.kind !== "TR" && d.kind !== "ADJ";
+  const color = TRADE_SETTINGS.color;
+  const signs = [d.kind === "PO" ? "ผู้สั่งซื้อ" : isPurchase(d.kind) ? "ผู้รับของ/ผู้จ่ายเงิน" : TRADE_SETTINGS.signLeft, TRADE_SETTINGS.signRight];
   return (
     <Paper>
-      <div className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-slate-800 pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-6 border-b-2 pb-4" style={{ borderColor: color }}>
         <div className="min-w-0">
+          {TRADE_SETTINGS.logo && <img src={TRADE_SETTINGS.logo} alt="โลโก้" className="mb-2 max-h-14 max-w-60 object-contain" />}
           <p className="text-[16px] font-bold text-slate-900">{COMPANY.name}</p>
           <p className="mt-1 max-w-sm leading-relaxed text-slate-600">{COMPANY.address}</p>
           <p className="text-slate-600">
@@ -875,7 +897,9 @@ export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | 
           <p className="text-slate-600">โทร {COMPANY.phone}</p>
         </div>
         <div className="text-right">
-          <p className="text-[18px] font-bold text-slate-900">{PAPER_TITLE[d.kind] ?? KIND_LABEL[d.kind]}</p>
+          <p className="text-[18px] font-bold" style={{ color }}>
+            {docTitle(d.kind)}
+          </p>
           <p className="mt-0.5 text-[11.5px] text-slate-500">{copy}</p>
           {d.status === "ยกเลิก" && <p className="mt-1 text-[13px] font-bold text-rose-600">ยกเลิกแล้ว</p>}
         </div>
@@ -925,7 +949,7 @@ export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | 
       </div>
       <table className="mt-4 w-full border-collapse">
         <thead>
-          <tr className="bg-slate-100 text-[11.5px] text-slate-600">
+          <tr className="text-[11.5px] text-white" style={{ background: color }}>
             <th className="border border-slate-300 px-2 py-1.5 text-center font-medium">ลำดับ</th>
             <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">รายการ</th>
             <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">จำนวน</th>
@@ -952,6 +976,7 @@ export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | 
           <div className="min-w-0 flex-1">
             <p className="rounded-md bg-slate-100 px-3 py-2 font-medium text-slate-800">({bahtText(t.total)})</p>
             {d.note && <p className="mt-2 whitespace-pre-line leading-relaxed text-slate-600">{d.note}</p>}
+            {(d.kind === "QT" || d.kind === "BL" || d.kind === "IV") && <PayDetail />}
             {d.payment && (
               <p className="mt-2 text-slate-600">
                 ชำระโดย {d.payment.method} · {d.payment.account}
@@ -990,8 +1015,9 @@ export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | 
         </div>
       )}
       <div className="mt-12 grid grid-cols-2 gap-8">
-        {[d.kind === "PO" ? "ผู้สั่งซื้อ" : isPurchase(d.kind) ? "ผู้รับของ/ผู้จ่ายเงิน" : "ผู้รับเอกสาร", "ผู้มีอำนาจลงนาม"].map((s) => (
-          <div key={s} className="text-center">
+        {signs.map((s, i) => (
+          <div key={i} className="relative text-center">
+            {i === 1 && TRADE_SETTINGS.stamp && <img src={TRADE_SETTINGS.stamp} alt="ตรายาง" className="absolute -top-10 left-1/2 h-20 -translate-x-1/2 object-contain opacity-90" />}
             <div className="mx-auto h-10 w-40 border-b border-dotted border-slate-500" />
             <p className="mt-1.5 text-slate-600">{s}</p>
             <p className="text-[11px] text-slate-400">วันที่ ____/____/______</p>
@@ -1047,7 +1073,7 @@ export function ConvertDialog({ no, to, onClose, onDone }: { no: string; to: Doc
             <Pick value={supplier} onChange={setSupplier} options={[{ value: "", label: "— เลือกผู้จำหน่าย —" }, ...CONTACTS.filter(isSupplier).map((c) => ({ value: c.code, label: c.name }))]} />
           </Field>
         )}
-        {["IV", "CA", "RI"].includes(to) && (
+        {["IV", "CA", "RI"].includes(to) && TRADE_SETTINGS.showWarehouse && (
           <Field label="คลังสินค้า" hint={to === "RI" ? "รับสินค้าเข้าคลังนี้" : "ตัดสต๊อกจากคลังนี้"}>
             <Pick value={warehouse} onChange={setWarehouse} options={WAREHOUSES.map((w) => ({ value: w.code, label: w.name }))} />
           </Field>

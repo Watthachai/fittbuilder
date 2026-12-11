@@ -158,7 +158,7 @@ function Overview({ onOpenSection, act, open }: { onOpenSection?: (i: number) =>
         cells={[
           { icon: <Package size={15} />, label: "มูลค่าสต๊อก", value: money(value), sub: "ตามต้นทุนเฉลี่ย" },
           { icon: <Boxes size={15} />, label: "สินค้านับสต็อก", value: String(balance.length), sub: `${balance.filter((r) => r.total > 0).length} รายการมีของ` },
-          { icon: <AlertTriangle size={15} />, label: "สินค้าใกล้หมด", value: String(low.length), sub: "ต่ำกว่าจำนวนขั้นต่ำ", tone: low.length ? "bad" : undefined },
+          { icon: <AlertTriangle size={15} />, label: "สินค้าใกล้หมด", value: String(low.length), sub: "เท่ากับหรือต่ำกว่าขั้นต่ำ", tone: low.length ? "bad" : undefined },
           { icon: <ArrowLeftRight size={15} />, label: "ความเคลื่อนไหวเดือนนี้", value: String(moves.filter((m) => m.date.startsWith(month)).length), sub: "รายการเข้าออก" },
         ]}
       />
@@ -255,7 +255,7 @@ export default function IvScreen({ section, onOpenSection }: { section?: string;
     คลังสินค้า: "คลังที่เก็บสินค้า พร้อมสินค้าคงเหลือและมูลค่าในแต่ละคลัง",
     โอนสินค้า: "ย้ายสินค้าระหว่างคลัง ตัดคลังต้นทางและเพิ่มคลังปลายทาง",
     ปรับยอดสต๊อก: "ปรับยอดในระบบให้ตรงกับของจริงจากการตรวจนับ พร้อมเหตุผล",
-    สินค้าใกล้หมด: "สินค้าที่คงเหลือต่ำกว่าจำนวนขั้นต่ำ และสร้างใบสั่งซื้อเติมได้ทันที",
+    สินค้าใกล้หมด: "สินค้าที่คงเหลือเท่ากับหรือต่ำกว่าจำนวนขั้นต่ำ และสร้างใบสั่งซื้อเติมได้ทันที",
     ความเคลื่อนไหวสต๊อก: "บัตรสต๊อกรายสินค้า รับเข้า จ่ายออก และคงเหลือสะสม แยกคลังได้",
   };
   return (

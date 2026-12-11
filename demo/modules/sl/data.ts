@@ -132,7 +132,7 @@ export type Product = {
   barcode: string;
   salePrice: number;
   buyPrice: number;
-  /** จำนวนขั้นต่ำ — เหลือต่ำกว่านี้ขึ้นในสินค้าใกล้หมด (0 = ไม่เตือน) */
+  /** จำนวนขั้นต่ำ — เหลือเท่านี้หรือต่ำกว่าขึ้นในสินค้าใกล้หมด (0 = ไม่เตือน) */
   minQty: number;
   /** ยอดยกมาแต่ละคลัง พร้อมต้นทุนต่อหน่วย */
   opening: { warehouse: string; qty: number; cost: number }[];
@@ -238,6 +238,137 @@ export const ACCOUNTS = ["เงินสด", "กสิกรไทย 123-1-2
 export const WHT_RATES = [0, 1, 1.5, 2, 3, 5];
 export const SALESPEOPLE = ["สมชาย ขายเก่ง", "วิไล ใจดี", "ธนพล รุ่งเรือง"];
 
+/* ------------------------------------------------------------ settings */
+
+/** วิธีรันเลขที่เอกสาร: ต่อวัน ต่อเดือน ต่อปี หรือเลขต่อเนื่องไม่ขึ้นใหม่ */
+export type NumberFormat = "วัน" | "เดือน" | "ปี" | "ต่อเนื่อง";
+export const NUMBER_FORMATS: { value: NumberFormat; label: string; example: string }[] = [
+  { value: "วัน", label: "ปี/เดือน/วัน", example: "IV202610050001" },
+  { value: "เดือน", label: "ปี/เดือน", example: "IV2026100001" },
+  { value: "ปี", label: "ปี", example: "IV2026000001" },
+  { value: "ต่อเนื่อง", label: "เลขต่อเนื่อง", example: "IV000001" },
+];
+
+export type BankAccount = { bank: string; number: string; branch: string; name: string; online: boolean };
+
+/** สีหัวเอกสารที่พิมพ์ */
+export const PAPER_COLORS = [
+  { name: "เทาเข้ม", hex: "#1e293b" },
+  { name: "น้ำเงิน", hex: "#1d4ed8" },
+  { name: "เขียว", hex: "#047857" },
+  { name: "แดงเลือดหมู", hex: "#9f1239" },
+];
+
+/**
+ * ตั้งค่าเอกสาร — เลขที่ ชื่อเอกสาร ค่าเริ่มต้นของเอกสารใหม่ หน้าตากระดาษ
+ * และช่องทางรับชำระที่พิมพ์ท้ายเอกสาร ข้อมูลกิจการแก้ที่ COMPANY ชุดเดียวกับทุกโมดูล
+ */
+export const TRADE_SETTINGS = {
+  numberFormat: "วัน" as NumberFormat,
+  prefixes: { QT: "QT", BL: "BL", IV: "IV", RE: "RE", CA: "CA", CN: "CN", DN: "DN", PO: "PO", RI: "RI", EXP: "EXP", PAY: "PAY", TR: "TR", ADJ: "ADJ" } as Record<DocKind, string>,
+  titles: {
+    QT: "ใบเสนอราคา",
+    BL: "ใบวางบิล",
+    IV: "ใบแจ้งหนี้/ใบกำกับภาษี",
+    RE: "ใบเสร็จรับเงิน",
+    CA: "ใบกำกับภาษี/ใบเสร็จรับเงิน",
+    CN: "ใบลดหนี้/ใบกำกับภาษี",
+    DN: "ใบเพิ่มหนี้/ใบกำกับภาษี",
+    PO: "ใบสั่งซื้อ",
+    RI: "ใบรับสินค้า",
+    EXP: "บันทึกค่าใช้จ่าย",
+    PAY: "ใบสำคัญจ่าย",
+    TR: "ใบโอนสินค้า",
+    ADJ: "ใบปรับยอดสต๊อก",
+  } as Record<DocKind, string>,
+  /** ราคาที่เอกสารใหม่เริ่มด้วย */
+  priceMode: "ไม่รวมภาษี" as PriceMode,
+  /** แสดงช่องคลังสินค้าบนเอกสาร — ปิดแล้วตัดและรับเข้าคลังหลักเสมอ */
+  showWarehouse: true,
+  /** ตั้งคลังหลักให้เอกสารใหม่ — ปิดแล้วต้องเลือกคลังเองทุกครั้ง */
+  mainWarehouse: true,
+  /** ขายสินค้านับสต็อกเกินจำนวนคงเหลือได้ (ใบแจ้งหนี้และขายเงินสดเท่านั้น) */
+  allowNegativeStock: false,
+  /** แสดงรายการสินค้าใกล้หมด */
+  showLowStock: true,
+  /** หมายเหตุที่เอกสารใหม่แต่ละประเภทเริ่มด้วย */
+  remarks: {} as Partial<Record<DocKind, string>>,
+  /** โลโก้และตรายางอิเล็กทรอนิกส์ (data URL) — ว่าง = ไม่พิมพ์ */
+  logo: "",
+  stamp: "",
+  color: PAPER_COLORS[0].hex,
+  /** ช่องลงนามท้ายเอกสาร ซ้ายและขวา */
+  signLeft: "ผู้รับเอกสาร",
+  signRight: "ผู้มีอำนาจลงนาม",
+  /** ข้อมูลการรับชำระที่พิมพ์ท้ายใบเสนอราคา ใบวางบิล และใบแจ้งหนี้ */
+  cashNote: "",
+  transferNote: "โอนเข้าบัญชีบริษัทตามด้านล่าง แล้วส่งหลักฐานการโอนมาที่ฝ่ายบัญชี",
+  chequeNote: "สั่งจ่ายในนามบริษัท ขีดคร่อม A/C Payee Only",
+  banks: [
+    { bank: "กสิกรไทย", number: "123-1-23456-7", branch: "รัชดาภิเษก", name: "บริษัท ตัวอย่างอุตสาหกรรม จำกัด", online: true },
+    { bank: "ไทยพาณิชย์", number: "456-7-89012-3", branch: "ห้วยขวาง", name: "บริษัท ตัวอย่างอุตสาหกรรม จำกัด", online: false },
+  ] as BankAccount[],
+};
+export type TradeSettings = typeof TRADE_SETTINGS;
+
+export const docTitle = (kind: DocKind) => TRADE_SETTINGS.titles[kind];
+
+const PREFIX = /^[A-Z][A-Z0-9]{0,5}$/;
+
+export function tradeSettingsErrors(next: Partial<TradeSettings>): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (next.prefixes) {
+    const kinds = Object.keys(next.prefixes) as DocKind[];
+    for (const k of kinds) {
+      const p = next.prefixes[k].trim();
+      if (!p) e[`prefix.${k}`] = "ใส่ตัวอักษรนำหน้าเลขที่";
+      else if (!PREFIX.test(p)) e[`prefix.${k}`] = "ใช้ตัวอักษรภาษาอังกฤษหรือตัวเลข 1–6 ตัว ขึ้นต้นด้วยตัวอักษร";
+      else {
+        const other = kinds.find((o) => o !== k && next.prefixes![o].trim() === p);
+        if (other) e[`prefix.${k}`] = `ซ้ำกับ${KIND_LABEL[other]}`;
+      }
+    }
+  }
+  if (next.titles) for (const k of Object.keys(next.titles) as DocKind[]) if (!next.titles[k].trim()) e[`title.${k}`] = "ใส่ชื่อเอกสาร";
+  if (next.banks) next.banks.forEach((b, i) => { if (!b.bank.trim() || !b.number.trim()) e[`bank.${i}`] = "ใส่ธนาคารและเลขที่บัญชี"; });
+  if (next.signLeft !== undefined && !next.signLeft.trim()) e.signLeft = "ใส่ชื่อช่องลงนาม";
+  if (next.signRight !== undefined && !next.signRight.trim()) e.signRight = "ใส่ชื่อช่องลงนาม";
+  return e;
+}
+
+/** บัญชีที่รับและจ่ายเงินได้: เงินสด และทุกบัญชีธนาคารในข้อมูลการรับชำระ */
+function syncAccounts() {
+  ACCOUNTS.splice(0, ACCOUNTS.length, "เงินสด", ...TRADE_SETTINGS.banks.map((b) => `${b.bank} ${b.number}`));
+}
+
+export function updateTradeSettings(next: Partial<TradeSettings>): TradeSettings {
+  const e = tradeSettingsErrors(next);
+  if (Object.keys(e).length) throw new Error(Object.values(e)[0]);
+  return commit(() => {
+    Object.assign(TRADE_SETTINGS, next);
+    if (next.prefixes) for (const k of Object.keys(next.prefixes) as DocKind[]) TRADE_SETTINGS.prefixes[k] = next.prefixes[k].trim();
+    if (next.banks) syncAccounts();
+    return TRADE_SETTINGS;
+  });
+}
+
+/** ข้อมูลกิจการที่พิมพ์บนเอกสารของทุกโมดูล */
+export function updateCompany(info: { name: string; address: string; taxId: string; branch: string; phone: string }): typeof COMPANY {
+  if (!info.name.trim()) throw new Error("ใส่ชื่อกิจการ");
+  const problem = taxIdProblem(info.taxId);
+  if (problem) throw new Error(problem);
+  return commit(() => Object.assign(COMPANY, { name: info.name.trim(), address: info.address.trim(), taxId: info.taxId, branch: info.branch.trim(), phone: info.phone.trim() }));
+}
+
+/** สิ่งที่เอกสารใหม่เริ่มด้วยตามตั้งค่า */
+export function newDocDefaults(kind: DocKind): { priceMode: PriceMode; note: string; warehouse: string } {
+  return {
+    priceMode: TRADE_SETTINGS.priceMode,
+    note: TRADE_SETTINGS.remarks[kind] ?? "",
+    warehouse: TRADE_SETTINGS.mainWarehouse || !TRADE_SETTINGS.showWarehouse ? WAREHOUSES[0].code : "",
+  };
+}
+
 /**
  * หมวดหมู่ค่าใช้จ่ายสำหรับ SME — แยกเป็นค่าใช้จ่าย ต้นทุน และสินทรัพย์
  * หมวดสินทรัพย์ขึ้นทะเบียนสินทรัพย์และคิดค่าเสื่อมได้ในงานซื้อ
@@ -326,11 +457,25 @@ export const findDoc = (no: string) => DOCS.find((x) => x.no === no);
 export const docsOf = (kind: DocKind) => DOCS.filter((d) => d.kind === kind);
 const live = (d: Doc) => d.status !== "ยกเลิก";
 
-/** เลขที่เอกสาร: ประเภท + ปีเดือนวัน + เลขรัน 4 หลักของวันนั้น — QT202609220001 */
+/**
+ * เลขที่เอกสาร: ตัวอักษรนำหน้าตามตั้งค่า + วันที่ตามรูปแบบ + เลขรัน
+ * ปี/เดือน/วัน QT202609220001 · ปี/เดือน QT2026090001 · ปี QT2026000001 · ต่อเนื่อง QT000001
+ * เปลี่ยนรูปแบบกลางปีแล้วเลขอาจกระโดด แต่ไม่ซ้ำกับใบที่มีอยู่
+ */
 export function nextNo(kind: DocKind, date: string): string {
-  const head = kind + date.replaceAll("-", "");
-  const n = DOCS.filter((d) => d.no.startsWith(head) && /^\d{4}$/.test(d.no.slice(head.length))).length;
-  return head + String(n + 1).padStart(4, "0");
+  const ymd = date.replaceAll("-", "");
+  const f = TRADE_SETTINGS.numberFormat;
+  const head = TRADE_SETTINGS.prefixes[kind] + (f === "วัน" ? ymd : f === "เดือน" ? ymd.slice(0, 6) : f === "ปี" ? ymd.slice(0, 4) : "");
+  const width = f === "วัน" || f === "เดือน" ? 4 : 6;
+  const digits = new RegExp(`^\\d{${width}}$`);
+  let n = DOCS.reduce((max, d) => {
+    const tail = d.no.slice(head.length);
+    return d.no.startsWith(head) && digits.test(tail) ? Math.max(max, Number(tail)) : max;
+  }, 0);
+  let no = "";
+  do no = head + String(++n).padStart(width, "0");
+  while (DOCS.some((d) => d.no === no));
+  return no;
 }
 
 export type Totals = {
@@ -432,7 +577,7 @@ function buildDoc(input: DocInput, extra: Partial<Doc> = {}): Doc {
   const e = docErrors(input);
   if (Object.keys(e).length) throw new Error(Object.values(e)[0]);
   const lines = input.lines.filter(isFilled).map(toLine);
-  if (input.kind === "IV" || input.kind === "CA") assertStock(lines, input.warehouse);
+  if ((input.kind === "IV" || input.kind === "CA") && !TRADE_SETTINGS.allowNegativeStock) assertStock(lines, input.warehouse);
   return {
     no: nextNo(input.kind, input.date),
     kind: input.kind,
@@ -479,7 +624,7 @@ export function updateDoc(no: string, input: DocInput): Doc {
   return commit(() => {
     const before = { ...d };
     const lines = input.lines.filter(isFilled).map(toLine);
-    if (d.kind === "IV" || d.kind === "CA") {
+    if ((d.kind === "IV" || d.kind === "CA") && !TRADE_SETTINGS.allowNegativeStock) {
       // the document's own stock is still counted out; free it before checking again
       d.status = "ยกเลิก";
       try {
@@ -885,7 +1030,7 @@ export function voidDoc(no: string, reason: string): Doc {
   if (!reason.trim()) throw new Error("ใส่เหตุผลที่ยกเลิก");
   const deps = dependantsOf(no);
   if (deps.length) throw new Error(`ยกเลิกไม่ได้: ${deps.join(", ")} อ้างถึง ${no} ให้ยกเลิกใบนั้นก่อน`);
-  assertVoidKeepsStock(no);
+  if (!TRADE_SETTINGS.allowNegativeStock) assertVoidKeepsStock(no);
   return commit(() => {
     d.reason = reason.trim();
     setStatus(d, "ยกเลิก", `ยกเลิก: ${reason.trim()}`);
@@ -957,10 +1102,12 @@ export function avgCost(product: string): number {
   return round2(ins.reduce((n, m) => n + m.qty * (m.cost ?? 0), 0) / qty);
 }
 
+/** สินค้าที่เหลือต่ำกว่าหรือเท่ากับจำนวนขั้นต่ำ — ว่างเมื่อปิดการแสดงไว้ในตั้งค่าสินค้า */
 export function lowStock(): { product: Product; onHand: number }[] {
+  if (!TRADE_SETTINGS.showLowStock) return [];
   return PRODUCTS.filter((p) => p.type === "นับสต็อก" && p.minQty > 0)
     .map((p) => ({ product: p, onHand: onHand(p.code) }))
-    .filter((x) => x.onHand < x.product.minQty);
+    .filter((x) => x.onHand <= x.product.minQty);
 }
 
 type StockLine = { product: string; qty: number };

@@ -3,7 +3,7 @@ import { Download, Plus, Printer, ShoppingCart, Trash2 } from "lucide-react";
 import { Badge, Button, FIELD, Note, Segmented } from "../ui";
 import { DataTable, Field, FormModal, Paper, downloadCsv, money, notify, printDocument, useData } from "../kit";
 import type { Column } from "../kit";
-import { COMPANY, PRODUCTS, TODAY, WAREHOUSES, adjustStock, avgCost, docsOf, lowStock, onHand, productOf, thaiDate, transferStock, warehouseOf } from "../sl/data";
+import { COMPANY, PRODUCTS, TODAY, TRADE_SETTINGS, WAREHOUSES, adjustStock, avgCost, docsOf, lowStock, onHand, productOf, thaiDate, transferStock, warehouseOf } from "../sl/data";
 import type { Doc, DocInput } from "../sl/data";
 import { ActionMenu, Num, Pick, Txt } from "../sl/docs";
 import type { Open } from "../sl/docs";
@@ -309,7 +309,7 @@ export function LowStockSection({ open }: { open: Open }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-[13px] text-slate-500">สินค้าที่คงเหลือรวมทุกคลังต่ำกว่าจำนวนขั้นต่ำที่ตั้งไว้ · จำนวนที่แนะนำเติมให้กลับไปที่สองเท่าของขั้นต่ำ</p>
+        <p className="text-[13px] text-slate-500">สินค้าที่คงเหลือรวมทุกคลังเท่ากับหรือต่ำกว่าจำนวนขั้นต่ำที่ตั้งไว้ · จำนวนที่แนะนำเติมให้กลับไปที่สองเท่าของขั้นต่ำ</p>
         {rows.length > 0 && (
           <Button className="ml-auto" icon={<ShoppingCart size={14} />} onClick={order}>
             สร้างใบสั่งซื้อจากรายการนี้
@@ -317,7 +317,7 @@ export function LowStockSection({ open }: { open: Open }) {
         )}
       </div>
       {rows.length === 0 ? (
-        <Note tone="ok">ไม่มีสินค้าใกล้หมด ทุกตัวคงเหลือไม่ต่ำกว่าจำนวนขั้นต่ำ</Note>
+        <Note tone={TRADE_SETTINGS.showLowStock ? "ok" : "info"}>{TRADE_SETTINGS.showLowStock ? "ไม่มีสินค้าใกล้หมด ทุกตัวคงเหลือมากกว่าจำนวนขั้นต่ำ" : "ปิดการแสดงสินค้าใกล้หมดไว้ เปิดได้ที่งานขาย → ตั้งค่าเอกสาร → ตั้งค่าสินค้า"}</Note>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
           <table className="w-full text-[13px]">

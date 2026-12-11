@@ -3104,7 +3104,7 @@ export const TODAY = "2026-09-22";
 export const COMPANY = {
   name: "บริษัท ตัวอย่างอุตสาหกรรม จำกัด",
   address: "99/9 อาคารตัวอย่างทาวเวอร์ ชั้น 12 ถนนรัชดาภิเษก แขวงดินแดง เขตดินแดง กรุงเทพมหานคร 10400",
-  taxId: "0105561012345",
+  taxId: "0105561012346",
   branch: "สำนักงานใหญ่",
   phone: "02-123-4567",
   bank: "ธนาคารกสิกรไทย สาขารัชดาภิเษก บัญชีกระแสรายวัน เลขที่ 123-1-23456-7",
@@ -19503,7 +19503,7 @@ function Overview({ onOpenSection, act, open }: { onOpenSection?: (i: number) =>
         cells={[
           { icon: <Package size={15} />, label: "มูลค่าสต๊อก", value: money(value), sub: "ตามต้นทุนเฉลี่ย" },
           { icon: <Boxes size={15} />, label: "สินค้านับสต็อก", value: String(balance.length), sub: \`\${balance.filter((r) => r.total > 0).length} รายการมีของ\` },
-          { icon: <AlertTriangle size={15} />, label: "สินค้าใกล้หมด", value: String(low.length), sub: "ต่ำกว่าจำนวนขั้นต่ำ", tone: low.length ? "bad" : undefined },
+          { icon: <AlertTriangle size={15} />, label: "สินค้าใกล้หมด", value: String(low.length), sub: "เท่ากับหรือต่ำกว่าขั้นต่ำ", tone: low.length ? "bad" : undefined },
           { icon: <ArrowLeftRight size={15} />, label: "ความเคลื่อนไหวเดือนนี้", value: String(moves.filter((m) => m.date.startsWith(month)).length), sub: "รายการเข้าออก" },
         ]}
       />
@@ -19600,7 +19600,7 @@ export default function IvScreen({ section, onOpenSection }: { section?: string;
     คลังสินค้า: "คลังที่เก็บสินค้า พร้อมสินค้าคงเหลือและมูลค่าในแต่ละคลัง",
     โอนสินค้า: "ย้ายสินค้าระหว่างคลัง ตัดคลังต้นทางและเพิ่มคลังปลายทาง",
     ปรับยอดสต๊อก: "ปรับยอดในระบบให้ตรงกับของจริงจากการตรวจนับ พร้อมเหตุผล",
-    สินค้าใกล้หมด: "สินค้าที่คงเหลือต่ำกว่าจำนวนขั้นต่ำ และสร้างใบสั่งซื้อเติมได้ทันที",
+    สินค้าใกล้หมด: "สินค้าที่คงเหลือเท่ากับหรือต่ำกว่าจำนวนขั้นต่ำ และสร้างใบสั่งซื้อเติมได้ทันที",
     ความเคลื่อนไหวสต๊อก: "บัตรสต๊อกรายสินค้า รับเข้า จ่ายออก และคงเหลือสะสม แยกคลังได้",
   };
   return (
@@ -19623,7 +19623,7 @@ import { Download, Plus, Printer, ShoppingCart, Trash2 } from "lucide-react";
 import { Badge, Button, FIELD, Note, Segmented } from "../ui";
 import { DataTable, Field, FormModal, Paper, downloadCsv, money, notify, printDocument, useData } from "../kit";
 import type { Column } from "../kit";
-import { COMPANY, PRODUCTS, TODAY, WAREHOUSES, adjustStock, avgCost, docsOf, lowStock, onHand, productOf, thaiDate, transferStock, warehouseOf } from "../sl/data";
+import { COMPANY, PRODUCTS, TODAY, TRADE_SETTINGS, WAREHOUSES, adjustStock, avgCost, docsOf, lowStock, onHand, productOf, thaiDate, transferStock, warehouseOf } from "../sl/data";
 import type { Doc, DocInput } from "../sl/data";
 import { ActionMenu, Num, Pick, Txt } from "../sl/docs";
 import type { Open } from "../sl/docs";
@@ -19929,7 +19929,7 @@ export function LowStockSection({ open }: { open: Open }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-[13px] text-slate-500">สินค้าที่คงเหลือรวมทุกคลังต่ำกว่าจำนวนขั้นต่ำที่ตั้งไว้ · จำนวนที่แนะนำเติมให้กลับไปที่สองเท่าของขั้นต่ำ</p>
+        <p className="text-[13px] text-slate-500">สินค้าที่คงเหลือรวมทุกคลังเท่ากับหรือต่ำกว่าจำนวนขั้นต่ำที่ตั้งไว้ · จำนวนที่แนะนำเติมให้กลับไปที่สองเท่าของขั้นต่ำ</p>
         {rows.length > 0 && (
           <Button className="ml-auto" icon={<ShoppingCart size={14} />} onClick={order}>
             สร้างใบสั่งซื้อจากรายการนี้
@@ -19937,7 +19937,7 @@ export function LowStockSection({ open }: { open: Open }) {
         )}
       </div>
       {rows.length === 0 ? (
-        <Note tone="ok">ไม่มีสินค้าใกล้หมด ทุกตัวคงเหลือไม่ต่ำกว่าจำนวนขั้นต่ำ</Note>
+        <Note tone={TRADE_SETTINGS.showLowStock ? "ok" : "info"}>{TRADE_SETTINGS.showLowStock ? "ไม่มีสินค้าใกล้หมด ทุกตัวคงเหลือมากกว่าจำนวนขั้นต่ำ" : "ปิดการแสดงสินค้าใกล้หมดไว้ เปิดได้ที่งานขาย → ตั้งค่าเอกสาร → ตั้งค่าสินค้า"}</Note>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
           <table className="w-full text-[13px]">
@@ -54640,7 +54640,7 @@ export type Product = {
   barcode: string;
   salePrice: number;
   buyPrice: number;
-  /** จำนวนขั้นต่ำ — เหลือต่ำกว่านี้ขึ้นในสินค้าใกล้หมด (0 = ไม่เตือน) */
+  /** จำนวนขั้นต่ำ — เหลือเท่านี้หรือต่ำกว่าขึ้นในสินค้าใกล้หมด (0 = ไม่เตือน) */
   minQty: number;
   /** ยอดยกมาแต่ละคลัง พร้อมต้นทุนต่อหน่วย */
   opening: { warehouse: string; qty: number; cost: number }[];
@@ -54746,6 +54746,137 @@ export const ACCOUNTS = ["เงินสด", "กสิกรไทย 123-1-2
 export const WHT_RATES = [0, 1, 1.5, 2, 3, 5];
 export const SALESPEOPLE = ["สมชาย ขายเก่ง", "วิไล ใจดี", "ธนพล รุ่งเรือง"];
 
+/* ------------------------------------------------------------ settings */
+
+/** วิธีรันเลขที่เอกสาร: ต่อวัน ต่อเดือน ต่อปี หรือเลขต่อเนื่องไม่ขึ้นใหม่ */
+export type NumberFormat = "วัน" | "เดือน" | "ปี" | "ต่อเนื่อง";
+export const NUMBER_FORMATS: { value: NumberFormat; label: string; example: string }[] = [
+  { value: "วัน", label: "ปี/เดือน/วัน", example: "IV202610050001" },
+  { value: "เดือน", label: "ปี/เดือน", example: "IV2026100001" },
+  { value: "ปี", label: "ปี", example: "IV2026000001" },
+  { value: "ต่อเนื่อง", label: "เลขต่อเนื่อง", example: "IV000001" },
+];
+
+export type BankAccount = { bank: string; number: string; branch: string; name: string; online: boolean };
+
+/** สีหัวเอกสารที่พิมพ์ */
+export const PAPER_COLORS = [
+  { name: "เทาเข้ม", hex: "#1e293b" },
+  { name: "น้ำเงิน", hex: "#1d4ed8" },
+  { name: "เขียว", hex: "#047857" },
+  { name: "แดงเลือดหมู", hex: "#9f1239" },
+];
+
+/**
+ * ตั้งค่าเอกสาร — เลขที่ ชื่อเอกสาร ค่าเริ่มต้นของเอกสารใหม่ หน้าตากระดาษ
+ * และช่องทางรับชำระที่พิมพ์ท้ายเอกสาร ข้อมูลกิจการแก้ที่ COMPANY ชุดเดียวกับทุกโมดูล
+ */
+export const TRADE_SETTINGS = {
+  numberFormat: "วัน" as NumberFormat,
+  prefixes: { QT: "QT", BL: "BL", IV: "IV", RE: "RE", CA: "CA", CN: "CN", DN: "DN", PO: "PO", RI: "RI", EXP: "EXP", PAY: "PAY", TR: "TR", ADJ: "ADJ" } as Record<DocKind, string>,
+  titles: {
+    QT: "ใบเสนอราคา",
+    BL: "ใบวางบิล",
+    IV: "ใบแจ้งหนี้/ใบกำกับภาษี",
+    RE: "ใบเสร็จรับเงิน",
+    CA: "ใบกำกับภาษี/ใบเสร็จรับเงิน",
+    CN: "ใบลดหนี้/ใบกำกับภาษี",
+    DN: "ใบเพิ่มหนี้/ใบกำกับภาษี",
+    PO: "ใบสั่งซื้อ",
+    RI: "ใบรับสินค้า",
+    EXP: "บันทึกค่าใช้จ่าย",
+    PAY: "ใบสำคัญจ่าย",
+    TR: "ใบโอนสินค้า",
+    ADJ: "ใบปรับยอดสต๊อก",
+  } as Record<DocKind, string>,
+  /** ราคาที่เอกสารใหม่เริ่มด้วย */
+  priceMode: "ไม่รวมภาษี" as PriceMode,
+  /** แสดงช่องคลังสินค้าบนเอกสาร — ปิดแล้วตัดและรับเข้าคลังหลักเสมอ */
+  showWarehouse: true,
+  /** ตั้งคลังหลักให้เอกสารใหม่ — ปิดแล้วต้องเลือกคลังเองทุกครั้ง */
+  mainWarehouse: true,
+  /** ขายสินค้านับสต็อกเกินจำนวนคงเหลือได้ (ใบแจ้งหนี้และขายเงินสดเท่านั้น) */
+  allowNegativeStock: false,
+  /** แสดงรายการสินค้าใกล้หมด */
+  showLowStock: true,
+  /** หมายเหตุที่เอกสารใหม่แต่ละประเภทเริ่มด้วย */
+  remarks: {} as Partial<Record<DocKind, string>>,
+  /** โลโก้และตรายางอิเล็กทรอนิกส์ (data URL) — ว่าง = ไม่พิมพ์ */
+  logo: "",
+  stamp: "",
+  color: PAPER_COLORS[0].hex,
+  /** ช่องลงนามท้ายเอกสาร ซ้ายและขวา */
+  signLeft: "ผู้รับเอกสาร",
+  signRight: "ผู้มีอำนาจลงนาม",
+  /** ข้อมูลการรับชำระที่พิมพ์ท้ายใบเสนอราคา ใบวางบิล และใบแจ้งหนี้ */
+  cashNote: "",
+  transferNote: "โอนเข้าบัญชีบริษัทตามด้านล่าง แล้วส่งหลักฐานการโอนมาที่ฝ่ายบัญชี",
+  chequeNote: "สั่งจ่ายในนามบริษัท ขีดคร่อม A/C Payee Only",
+  banks: [
+    { bank: "กสิกรไทย", number: "123-1-23456-7", branch: "รัชดาภิเษก", name: "บริษัท ตัวอย่างอุตสาหกรรม จำกัด", online: true },
+    { bank: "ไทยพาณิชย์", number: "456-7-89012-3", branch: "ห้วยขวาง", name: "บริษัท ตัวอย่างอุตสาหกรรม จำกัด", online: false },
+  ] as BankAccount[],
+};
+export type TradeSettings = typeof TRADE_SETTINGS;
+
+export const docTitle = (kind: DocKind) => TRADE_SETTINGS.titles[kind];
+
+const PREFIX = /^[A-Z][A-Z0-9]{0,5}$/;
+
+export function tradeSettingsErrors(next: Partial<TradeSettings>): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (next.prefixes) {
+    const kinds = Object.keys(next.prefixes) as DocKind[];
+    for (const k of kinds) {
+      const p = next.prefixes[k].trim();
+      if (!p) e[\`prefix.\${k}\`] = "ใส่ตัวอักษรนำหน้าเลขที่";
+      else if (!PREFIX.test(p)) e[\`prefix.\${k}\`] = "ใช้ตัวอักษรภาษาอังกฤษหรือตัวเลข 1–6 ตัว ขึ้นต้นด้วยตัวอักษร";
+      else {
+        const other = kinds.find((o) => o !== k && next.prefixes![o].trim() === p);
+        if (other) e[\`prefix.\${k}\`] = \`ซ้ำกับ\${KIND_LABEL[other]}\`;
+      }
+    }
+  }
+  if (next.titles) for (const k of Object.keys(next.titles) as DocKind[]) if (!next.titles[k].trim()) e[\`title.\${k}\`] = "ใส่ชื่อเอกสาร";
+  if (next.banks) next.banks.forEach((b, i) => { if (!b.bank.trim() || !b.number.trim()) e[\`bank.\${i}\`] = "ใส่ธนาคารและเลขที่บัญชี"; });
+  if (next.signLeft !== undefined && !next.signLeft.trim()) e.signLeft = "ใส่ชื่อช่องลงนาม";
+  if (next.signRight !== undefined && !next.signRight.trim()) e.signRight = "ใส่ชื่อช่องลงนาม";
+  return e;
+}
+
+/** บัญชีที่รับและจ่ายเงินได้: เงินสด และทุกบัญชีธนาคารในข้อมูลการรับชำระ */
+function syncAccounts() {
+  ACCOUNTS.splice(0, ACCOUNTS.length, "เงินสด", ...TRADE_SETTINGS.banks.map((b) => \`\${b.bank} \${b.number}\`));
+}
+
+export function updateTradeSettings(next: Partial<TradeSettings>): TradeSettings {
+  const e = tradeSettingsErrors(next);
+  if (Object.keys(e).length) throw new Error(Object.values(e)[0]);
+  return commit(() => {
+    Object.assign(TRADE_SETTINGS, next);
+    if (next.prefixes) for (const k of Object.keys(next.prefixes) as DocKind[]) TRADE_SETTINGS.prefixes[k] = next.prefixes[k].trim();
+    if (next.banks) syncAccounts();
+    return TRADE_SETTINGS;
+  });
+}
+
+/** ข้อมูลกิจการที่พิมพ์บนเอกสารของทุกโมดูล */
+export function updateCompany(info: { name: string; address: string; taxId: string; branch: string; phone: string }): typeof COMPANY {
+  if (!info.name.trim()) throw new Error("ใส่ชื่อกิจการ");
+  const problem = taxIdProblem(info.taxId);
+  if (problem) throw new Error(problem);
+  return commit(() => Object.assign(COMPANY, { name: info.name.trim(), address: info.address.trim(), taxId: info.taxId, branch: info.branch.trim(), phone: info.phone.trim() }));
+}
+
+/** สิ่งที่เอกสารใหม่เริ่มด้วยตามตั้งค่า */
+export function newDocDefaults(kind: DocKind): { priceMode: PriceMode; note: string; warehouse: string } {
+  return {
+    priceMode: TRADE_SETTINGS.priceMode,
+    note: TRADE_SETTINGS.remarks[kind] ?? "",
+    warehouse: TRADE_SETTINGS.mainWarehouse || !TRADE_SETTINGS.showWarehouse ? WAREHOUSES[0].code : "",
+  };
+}
+
 /**
  * หมวดหมู่ค่าใช้จ่ายสำหรับ SME — แยกเป็นค่าใช้จ่าย ต้นทุน และสินทรัพย์
  * หมวดสินทรัพย์ขึ้นทะเบียนสินทรัพย์และคิดค่าเสื่อมได้ในงานซื้อ
@@ -54834,11 +54965,25 @@ export const findDoc = (no: string) => DOCS.find((x) => x.no === no);
 export const docsOf = (kind: DocKind) => DOCS.filter((d) => d.kind === kind);
 const live = (d: Doc) => d.status !== "ยกเลิก";
 
-/** เลขที่เอกสาร: ประเภท + ปีเดือนวัน + เลขรัน 4 หลักของวันนั้น — QT202609220001 */
+/**
+ * เลขที่เอกสาร: ตัวอักษรนำหน้าตามตั้งค่า + วันที่ตามรูปแบบ + เลขรัน
+ * ปี/เดือน/วัน QT202609220001 · ปี/เดือน QT2026090001 · ปี QT2026000001 · ต่อเนื่อง QT000001
+ * เปลี่ยนรูปแบบกลางปีแล้วเลขอาจกระโดด แต่ไม่ซ้ำกับใบที่มีอยู่
+ */
 export function nextNo(kind: DocKind, date: string): string {
-  const head = kind + date.replaceAll("-", "");
-  const n = DOCS.filter((d) => d.no.startsWith(head) && /^\\d{4}$/.test(d.no.slice(head.length))).length;
-  return head + String(n + 1).padStart(4, "0");
+  const ymd = date.replaceAll("-", "");
+  const f = TRADE_SETTINGS.numberFormat;
+  const head = TRADE_SETTINGS.prefixes[kind] + (f === "วัน" ? ymd : f === "เดือน" ? ymd.slice(0, 6) : f === "ปี" ? ymd.slice(0, 4) : "");
+  const width = f === "วัน" || f === "เดือน" ? 4 : 6;
+  const digits = new RegExp(\`^\\\\d{\${width}}$\`);
+  let n = DOCS.reduce((max, d) => {
+    const tail = d.no.slice(head.length);
+    return d.no.startsWith(head) && digits.test(tail) ? Math.max(max, Number(tail)) : max;
+  }, 0);
+  let no = "";
+  do no = head + String(++n).padStart(width, "0");
+  while (DOCS.some((d) => d.no === no));
+  return no;
 }
 
 export type Totals = {
@@ -54940,7 +55085,7 @@ function buildDoc(input: DocInput, extra: Partial<Doc> = {}): Doc {
   const e = docErrors(input);
   if (Object.keys(e).length) throw new Error(Object.values(e)[0]);
   const lines = input.lines.filter(isFilled).map(toLine);
-  if (input.kind === "IV" || input.kind === "CA") assertStock(lines, input.warehouse);
+  if ((input.kind === "IV" || input.kind === "CA") && !TRADE_SETTINGS.allowNegativeStock) assertStock(lines, input.warehouse);
   return {
     no: nextNo(input.kind, input.date),
     kind: input.kind,
@@ -54987,7 +55132,7 @@ export function updateDoc(no: string, input: DocInput): Doc {
   return commit(() => {
     const before = { ...d };
     const lines = input.lines.filter(isFilled).map(toLine);
-    if (d.kind === "IV" || d.kind === "CA") {
+    if ((d.kind === "IV" || d.kind === "CA") && !TRADE_SETTINGS.allowNegativeStock) {
       // the document's own stock is still counted out; free it before checking again
       d.status = "ยกเลิก";
       try {
@@ -55393,7 +55538,7 @@ export function voidDoc(no: string, reason: string): Doc {
   if (!reason.trim()) throw new Error("ใส่เหตุผลที่ยกเลิก");
   const deps = dependantsOf(no);
   if (deps.length) throw new Error(\`ยกเลิกไม่ได้: \${deps.join(", ")} อ้างถึง \${no} ให้ยกเลิกใบนั้นก่อน\`);
-  assertVoidKeepsStock(no);
+  if (!TRADE_SETTINGS.allowNegativeStock) assertVoidKeepsStock(no);
   return commit(() => {
     d.reason = reason.trim();
     setStatus(d, "ยกเลิก", \`ยกเลิก: \${reason.trim()}\`);
@@ -55465,10 +55610,12 @@ export function avgCost(product: string): number {
   return round2(ins.reduce((n, m) => n + m.qty * (m.cost ?? 0), 0) / qty);
 }
 
+/** สินค้าที่เหลือต่ำกว่าหรือเท่ากับจำนวนขั้นต่ำ — ว่างเมื่อปิดการแสดงไว้ในตั้งค่าสินค้า */
 export function lowStock(): { product: Product; onHand: number }[] {
+  if (!TRADE_SETTINGS.showLowStock) return [];
   return PRODUCTS.filter((p) => p.type === "นับสต็อก" && p.minQty > 0)
     .map((p) => ({ product: p, onHand: onHand(p.code) }))
-    .filter((x) => x.onHand < x.product.minQty);
+    .filter((x) => x.onHand <= x.product.minQty);
 }
 
 type StockLine = { product: string; qty: number };
@@ -55702,10 +55849,10 @@ import type { Tone } from "../ui";
 import { ConfirmDialog, DataTable, Field, FormModal, Paper, bahtText, downloadCsv, money, notify, printDocument, useData } from "../kit";
 import type { Column } from "../kit";
 import {
-  ACCOUNTS, COMPANY, CONTACTS, DOCS, EXPENSE_CATEGORIES, KIND_LABEL, PAY_METHODS, PRODUCTS, SALESPEOPLE, TODAY, WAREHOUSES, WHT_RATES,
+  ACCOUNTS, COMPANY, CONTACTS, DOCS, EXPENSE_CATEGORIES, KIND_LABEL, PAY_METHODS, PRODUCTS, SALESPEOPLE, TODAY, TRADE_SETTINGS, WAREHOUSES, WHT_RATES,
   addDays, approve, available, collect, combinedBilling, contactOf, convert, counted, createDoc, createPaymentVoucher, createReceipt,
-  creditNote, debitNote, deposit, docErrors, docOf, docTotals, dependantsOf, duplicateDoc, findDoc, inputOf, instalment, isCustomer,
-  isSupplier, markBilled, outstanding, pay, payExpense, payState, productOf, quotedBilledPct, receiptFromBilling, reject, resetApproval,
+  creditNote, debitNote, deposit, docErrors, docOf, docTitle, docTotals, dependantsOf, duplicateDoc, findDoc, inputOf, instalment, isCustomer,
+  isSupplier, markBilled, newDocDefaults, outstanding, pay, payExpense, payState, productOf, quotedBilledPct, receiptFromBilling, reject, resetApproval,
   thaiDate, unitFactor, updateDoc, voidDoc,
 } from "./data";
 import type { Doc, DocInput, DocKind, LineInput, PayMethod, Payment } from "./data";
@@ -56047,6 +56194,7 @@ const PARTY = (k: DocKind) => (isPurchase(k) ? "ผู้จำหน่าย" 
 const blankLine = (): LineInput => ({ product: "", name: "", qty: 1, unit: "", price: 0 });
 
 export function blankInput(kind: DocKind): DocInput {
+  const start = newDocDefaults(kind);
   return {
     kind,
     date: TODAY,
@@ -56055,13 +56203,13 @@ export function blankInput(kind: DocKind): DocInput {
     salesperson: isPurchase(kind) ? "" : SALESPEOPLE[0],
     project: "",
     reference: "",
-    warehouse: WAREHOUSES[0].code,
-    priceMode: "ไม่รวมภาษี",
+    warehouse: start.warehouse,
+    priceMode: start.priceMode,
     vat: true,
     discount: { type: "%", value: 0 },
     whtRate: 0,
     lines: [blankLine(), blankLine(), blankLine()],
-    note: "",
+    note: start.note,
     payment: kind === "CA" ? { date: TODAY, method: "เงินสด", account: ACCOUNTS[0], fee: 0 } : undefined,
   };
 }
@@ -56244,7 +56392,7 @@ export function DocFormModal({ docKind, no, initial, onClose, onSaved }: { docKi
   };
 
   return (
-    <FormModal open size="xl" title={was ? \`แก้ไข\${KIND_LABEL[docKind]} \${was.no}\` : \`สร้าง\${KIND_LABEL[docKind]}\`} subtitle={was ? undefined : "เลขที่เอกสารออกให้เมื่อบันทึก"} onClose={onClose}>
+    <FormModal open size="xl" title={was ? \`แก้ไข\${docTitle(docKind)} \${was.no}\` : \`สร้าง\${docTitle(docKind)}\`} subtitle={was ? undefined : "เลขที่เอกสารออกให้เมื่อบันทึก"} onClose={onClose}>
       <div className="space-y-4">
         <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
           <div className="space-y-3">
@@ -56295,9 +56443,9 @@ export function DocFormModal({ docKind, no, initial, onClose, onSaved }: { docKi
                 <Pick value={f.salesperson} onChange={(v) => set({ salesperson: v })} options={SALESPEOPLE.map((s) => ({ value: s, label: s }))} />
               </Field>
             )}
-            {(stockKind || ["IV", "CA", "RI"].includes(docKind)) && (
+            {(stockKind || ["IV", "CA", "RI"].includes(docKind)) && TRADE_SETTINGS.showWarehouse && (
               <Field label="คลังสินค้า" error={errors.warehouse}>
-                <Pick value={f.warehouse} onChange={(v) => set({ warehouse: v })} options={WAREHOUSES.map((w) => ({ value: w.code, label: w.name }))} />
+                <Pick value={f.warehouse} onChange={(v) => set({ warehouse: v })} options={[...(f.warehouse ? [] : [{ value: "", label: "— เลือกคลังสินค้า —" }]), ...WAREHOUSES.map((w) => ({ value: w.code, label: w.name }))]} />
               </Field>
             )}
           </div>
@@ -56387,7 +56535,7 @@ export function DocRecord({ no, open }: { no: string; open: Open }) {
     <div className="space-y-4 text-[13px]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-[12px] text-slate-500">{KIND_LABEL[d.kind]}</p>
+          <p className="text-[12px] text-slate-500">{docTitle(d.kind)}</p>
           <p className="text-[18px] font-semibold tabular-nums">{d.no}</p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <StatusBadge d={d} />
@@ -56548,21 +56696,42 @@ export function DocRecord({ no, open }: { no: string; open: Open }) {
 
 /* ---------------------------------------------------------------- paper */
 
-const PAPER_TITLE: Partial<Record<DocKind, string>> = {
-  IV: "ใบแจ้งหนี้ / ใบกำกับภาษี",
-  CA: "ใบกำกับภาษี / ใบเสร็จรับเงิน",
-  CN: "ใบลดหนี้ / ใบกำกับภาษี",
-  DN: "ใบเพิ่มหนี้ / ใบกำกับภาษี",
-};
+/** ข้อมูลการรับชำระที่พิมพ์ท้ายเอกสารที่ลูกค้าต้องจ่ายตาม */
+function PayDetail() {
+  const s = TRADE_SETTINGS;
+  if (!s.cashNote && !s.transferNote && !s.chequeNote && s.banks.length === 0) return null;
+  return (
+    <div className="mt-3 rounded-md border border-slate-300 p-3 text-[11.5px] leading-relaxed text-slate-600">
+      <p className="mb-1 font-semibold text-slate-800">ช่องทางการชำระเงิน</p>
+      {s.cashNote && <p className="whitespace-pre-line">เงินสด: {s.cashNote}</p>}
+      {(s.transferNote || s.banks.length > 0) && (
+        <div>
+          {s.transferNote && <p className="whitespace-pre-line">โอนเงิน: {s.transferNote}</p>}
+          {s.banks.map((b) => (
+            <p key={b.number} className="tabular-nums">
+              ธ.{b.bank} เลขที่ {b.number}
+              {b.branch ? \` สาขา\${b.branch}\` : ""} ชื่อบัญชี {b.name}
+              {b.online ? " (รับชำระออนไลน์)" : ""}
+            </p>
+          ))}
+        </div>
+      )}
+      {s.chequeNote && <p className="whitespace-pre-line">เช็ค: {s.chequeNote}</p>}
+    </div>
+  );
+}
 
 export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | "สำเนา" }) {
   const t = docTotals(d);
   const party = contactOf(d.contact);
   const priced = d.kind !== "TR" && d.kind !== "ADJ";
+  const color = TRADE_SETTINGS.color;
+  const signs = [d.kind === "PO" ? "ผู้สั่งซื้อ" : isPurchase(d.kind) ? "ผู้รับของ/ผู้จ่ายเงิน" : TRADE_SETTINGS.signLeft, TRADE_SETTINGS.signRight];
   return (
     <Paper>
-      <div className="flex flex-wrap items-start justify-between gap-6 border-b-2 border-slate-800 pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-6 border-b-2 pb-4" style={{ borderColor: color }}>
         <div className="min-w-0">
+          {TRADE_SETTINGS.logo && <img src={TRADE_SETTINGS.logo} alt="โลโก้" className="mb-2 max-h-14 max-w-60 object-contain" />}
           <p className="text-[16px] font-bold text-slate-900">{COMPANY.name}</p>
           <p className="mt-1 max-w-sm leading-relaxed text-slate-600">{COMPANY.address}</p>
           <p className="text-slate-600">
@@ -56571,7 +56740,9 @@ export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | 
           <p className="text-slate-600">โทร {COMPANY.phone}</p>
         </div>
         <div className="text-right">
-          <p className="text-[18px] font-bold text-slate-900">{PAPER_TITLE[d.kind] ?? KIND_LABEL[d.kind]}</p>
+          <p className="text-[18px] font-bold" style={{ color }}>
+            {docTitle(d.kind)}
+          </p>
           <p className="mt-0.5 text-[11.5px] text-slate-500">{copy}</p>
           {d.status === "ยกเลิก" && <p className="mt-1 text-[13px] font-bold text-rose-600">ยกเลิกแล้ว</p>}
         </div>
@@ -56621,7 +56792,7 @@ export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | 
       </div>
       <table className="mt-4 w-full border-collapse">
         <thead>
-          <tr className="bg-slate-100 text-[11.5px] text-slate-600">
+          <tr className="text-[11.5px] text-white" style={{ background: color }}>
             <th className="border border-slate-300 px-2 py-1.5 text-center font-medium">ลำดับ</th>
             <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">รายการ</th>
             <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">จำนวน</th>
@@ -56648,6 +56819,7 @@ export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | 
           <div className="min-w-0 flex-1">
             <p className="rounded-md bg-slate-100 px-3 py-2 font-medium text-slate-800">({bahtText(t.total)})</p>
             {d.note && <p className="mt-2 whitespace-pre-line leading-relaxed text-slate-600">{d.note}</p>}
+            {(d.kind === "QT" || d.kind === "BL" || d.kind === "IV") && <PayDetail />}
             {d.payment && (
               <p className="mt-2 text-slate-600">
                 ชำระโดย {d.payment.method} · {d.payment.account}
@@ -56686,8 +56858,9 @@ export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | 
         </div>
       )}
       <div className="mt-12 grid grid-cols-2 gap-8">
-        {[d.kind === "PO" ? "ผู้สั่งซื้อ" : isPurchase(d.kind) ? "ผู้รับของ/ผู้จ่ายเงิน" : "ผู้รับเอกสาร", "ผู้มีอำนาจลงนาม"].map((s) => (
-          <div key={s} className="text-center">
+        {signs.map((s, i) => (
+          <div key={i} className="relative text-center">
+            {i === 1 && TRADE_SETTINGS.stamp && <img src={TRADE_SETTINGS.stamp} alt="ตรายาง" className="absolute -top-10 left-1/2 h-20 -translate-x-1/2 object-contain opacity-90" />}
             <div className="mx-auto h-10 w-40 border-b border-dotted border-slate-500" />
             <p className="mt-1.5 text-slate-600">{s}</p>
             <p className="text-[11px] text-slate-400">วันที่ ____/____/______</p>
@@ -56743,7 +56916,7 @@ export function ConvertDialog({ no, to, onClose, onDone }: { no: string; to: Doc
             <Pick value={supplier} onChange={setSupplier} options={[{ value: "", label: "— เลือกผู้จำหน่าย —" }, ...CONTACTS.filter(isSupplier).map((c) => ({ value: c.code, label: c.name }))]} />
           </Field>
         )}
-        {["IV", "CA", "RI"].includes(to) && (
+        {["IV", "CA", "RI"].includes(to) && TRADE_SETTINGS.showWarehouse && (
           <Field label="คลังสินค้า" hint={to === "RI" ? "รับสินค้าเข้าคลังนี้" : "ตัดสต๊อกจากคลังนี้"}>
             <Pick value={warehouse} onChange={setWarehouse} options={WAREHOUSES.map((w) => ({ value: w.code, label: w.name }))} />
           </Field>
@@ -57386,6 +57559,7 @@ import { DocList, NewButton, Pick, StatusBadge, useDesk } from "./docs";
 import type { Open } from "./docs";
 import { ContactsSection } from "./contacts";
 import { PERIODS, SalesReports } from "./reports";
+import { SettingsSection } from "./settings";
 import { ACCOUNTS, PAY_METHODS } from "./data";
 
 /**
@@ -57406,6 +57580,7 @@ const TABS = [
   "ใบเพิ่มหนี้",
   "สมุดรายชื่อ",
   "รายงานขาย",
+  "ตั้งค่าเอกสาร",
 ];
 
 const KIND_OF: Record<string, DocKind> = {
@@ -57973,15 +58148,461 @@ export default function SlScreen({
             ? \`\${docs.length} ใบที่ใช้งานอยู่ · ยอดรวม \${money(docs.reduce((n, d) => n + docTotals(d).total, 0))} บาท\${kind === "IV" ? \` · ค้างรับ \${money(docs.reduce((n, d) => n + outstanding(d.no), 0))} บาท\` : ""}\`
             : tab === "สมุดรายชื่อ"
               ? \`\${CONTACTS.length} รายชื่อ ลูกค้าและผู้จำหน่าย\`
-              : "รายงานจากเอกสารที่ออกจริง เลือกช่วงเวลาได้"
+              : tab === "ตั้งค่าเอกสาร"
+                ? "ข้อมูลกิจการ เลขที่เอกสาร ชื่อและหน้าตาเอกสาร โลโก้ ช่องทางรับชำระ หมายเหตุ และตั้งค่าสินค้า"
+                : "รายงานจากเอกสารที่ออกจริง เลือกช่วงเวลาได้"
         }
       />
       {kind && <DocList kind={kind} open={open} extra={create} />}
       {tab === "สมุดรายชื่อ" && <ContactsSection open={open} />}
       {tab === "รายงานขาย" && <SalesReports open={open} />}
+      {tab === "ตั้งค่าเอกสาร" && <SettingsSection />}
       {desk.panels}
       {pickers}
       {doors}
+    </div>
+  );
+}
+`,
+
+  "sl/settings.tsx": `import { useState } from "react";
+import type { ReactNode } from "react";
+import { ImagePlus, Plus, Save, Trash2 } from "lucide-react";
+import { Button, Card, Note, Segmented } from "../ui";
+import { Field, notify, useData } from "../kit";
+import {
+  COMPANY, DOCS, KIND_LABEL, NUMBER_FORMATS, PAPER_COLORS, TODAY, TRADE_SETTINGS, WAREHOUSES, tradeSettingsErrors, updateCompany,
+  updateTradeSettings,
+} from "./data";
+import type { BankAccount, DocKind, NumberFormat, PriceMode, TradeSettings } from "./data";
+import { Area, DocPaper, Pick, Txt, has } from "./docs";
+
+/**
+ * ตั้งค่าเอกสาร — แยกเป็นหัวข้อเดียวกับที่ SME คุ้นจากโปรแกรมบัญชีออนไลน์:
+ * ข้อมูลกิจการ ฟังก์ชันเอกสาร เลขรันเอกสาร รูปแบบเอกสาร โลโก้และตรายาง
+ * ข้อมูลการรับชำระ หมายเหตุเอกสาร และตั้งค่าสินค้า ทุกหัวข้อบันทึกแล้วมีผลกับเอกสารใหม่
+ * และกระดาษที่พิมพ์ทันที
+ */
+
+const SECTIONS = ["ข้อมูลกิจการ", "ฟังก์ชันเอกสาร", "เลขรันเอกสาร", "รูปแบบเอกสาร", "โลโก้และตรายาง", "ข้อมูลการรับชำระ", "หมายเหตุเอกสาร", "ตั้งค่าสินค้า"];
+const ALL_KINDS: DocKind[] = ["QT", "BL", "IV", "RE", "CA", "CN", "DN", "PO", "RI", "EXP", "PAY", "TR", "ADJ"];
+const REMARK_KINDS: DocKind[] = ["QT", "BL", "IV", "RE", "CA", "CN", "DN", "PO"];
+
+function Toggle({ label, hint, value, onChange }: { label: string; hint: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 px-3.5 py-3 text-[13px] hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50">
+      <input type="checkbox" className="mt-0.5 size-4 accent-violet-600" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      <span className="min-w-0">
+        <span className="block font-medium text-slate-800 dark:text-slate-100">{label}</span>
+        <span className="block text-[12px] leading-relaxed text-slate-500">{hint}</span>
+      </span>
+    </label>
+  );
+}
+
+function SaveBar({ onSave, problem }: { onSave: () => void; problem?: string }) {
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+      {problem && <span className="text-[12.5px] text-rose-600">{problem}</span>}
+      <Button icon={<Save size={14} />} onClick={onSave}>
+        บันทึกข้อมูล
+      </Button>
+    </div>
+  );
+}
+
+/** ร่างของตั้งค่าในหัวข้อหนึ่ง: แก้บนสำเนา กดบันทึกแล้วจึงตรวจและใช้จริง */
+function useDraft<K extends keyof TradeSettings>(keys: K[]) {
+  const pick = () => Object.fromEntries(keys.map((k) => [k, structuredClone(TRADE_SETTINGS[k])])) as Pick<TradeSettings, K>;
+  const [draft, setDraft] = useState(pick);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const set = (patch: Partial<Pick<TradeSettings, K>>) => setDraft((d) => ({ ...d, ...patch }));
+  const save = (what: string) => {
+    const e = tradeSettingsErrors(draft);
+    setErrors(e);
+    if (has(e)) return;
+    updateTradeSettings(draft);
+    notify(\`บันทึก\${what}แล้ว\`);
+  };
+  return { draft, set, errors, save };
+}
+
+function Company() {
+  const [f, setF] = useState({ name: COMPANY.name, address: COMPANY.address, taxId: COMPANY.taxId, branch: COMPANY.branch, phone: COMPANY.phone });
+  const [problem, setProblem] = useState("");
+  const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }));
+  return (
+    <div className="space-y-4 p-4">
+      <p className="text-[12.5px] text-slate-500">พิมพ์บนหัวเอกสารทุกใบ ทั้งเอกสารขาย ซื้อ และสลิปเงินเดือน</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="ชื่อกิจการ">
+          <Txt value={f.name} onChange={(v) => set({ name: v })} />
+        </Field>
+        <Field label="เลขประจำตัวผู้เสียภาษี">
+          <Txt value={f.taxId} onChange={(v) => set({ taxId: v.replace(/\\D/g, "").slice(0, 13) })} />
+        </Field>
+        <Field label="สำนักงานใหญ่หรือสาขา">
+          <Txt value={f.branch} onChange={(v) => set({ branch: v })} placeholder="สำนักงานใหญ่" />
+        </Field>
+        <Field label="เบอร์สำนักงาน">
+          <Txt value={f.phone} onChange={(v) => set({ phone: v })} />
+        </Field>
+      </div>
+      <Field label="ที่อยู่">
+        <Area value={f.address} onChange={(v) => set({ address: v })} rows={2} />
+      </Field>
+      <SaveBar
+        problem={problem}
+        onSave={() => {
+          try {
+            updateCompany(f);
+            setProblem("");
+            notify("บันทึกข้อมูลกิจการแล้ว");
+          } catch (e) {
+            setProblem((e as Error).message);
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+function Functions() {
+  const { draft, set, save } = useDraft(["priceMode", "showWarehouse", "mainWarehouse"]);
+  return (
+    <div className="space-y-3 p-4">
+      <Field label="ราคาที่แสดงในเอกสาร" hint="เอกสารใหม่เริ่มด้วยราคาแบบนี้ เปลี่ยนในแต่ละใบได้">
+        <Pick
+          value={draft.priceMode}
+          onChange={(v) => set({ priceMode: v as PriceMode })}
+          options={[
+            { value: "ไม่รวมภาษี", label: "ราคาไม่รวมภาษีมูลค่าเพิ่ม" },
+            { value: "รวมภาษี", label: "ราคารวมภาษีมูลค่าเพิ่มแล้ว" },
+          ]}
+        />
+      </Field>
+      <Toggle
+        label="แสดงคลังสินค้าบนเอกสาร"
+        hint="เปิดอยู่: เลือกได้ว่าตัดหรือรับสินค้าเข้าคลังไหน ปิด: ตัดและรับที่คลังหลักเสมอ"
+        value={draft.showWarehouse}
+        onChange={(v) => set({ showWarehouse: v })}
+      />
+      <Toggle
+        label={\`ตั้ง “\${WAREHOUSES[0].name}” เป็นคลังเริ่มต้นของเอกสารใหม่\`}
+        hint="ปิดแล้วต้องเลือกคลังเองทุกครั้งที่สร้างเอกสาร"
+        value={draft.mainWarehouse}
+        onChange={(v) => set({ mainWarehouse: v })}
+      />
+      <SaveBar onSave={() => save("ฟังก์ชันเอกสาร")} />
+    </div>
+  );
+}
+
+const exampleNo = (prefix: string, f: NumberFormat) => {
+  const ymd = TODAY.replaceAll("-", "");
+  return f === "วัน" ? \`\${prefix}\${ymd}0001\` : f === "เดือน" ? \`\${prefix}\${ymd.slice(0, 6)}0001\` : f === "ปี" ? \`\${prefix}\${ymd.slice(0, 4)}000001\` : \`\${prefix}000001\`;
+};
+
+function Numbers() {
+  const { draft, set, errors, save } = useDraft(["numberFormat", "prefixes"]);
+  return (
+    <div className="space-y-4 p-4">
+      <div>
+        <p className="mb-2 text-[12.5px] font-medium text-slate-600">รูปแบบการรันเลขเอกสาร</p>
+        <div className="grid gap-2 sm:grid-cols-4">
+          {NUMBER_FORMATS.map((n) => (
+            <label key={n.value} className={\`cursor-pointer rounded-xl border px-3 py-2.5 text-[13px] \${draft.numberFormat === n.value ? "border-violet-400 bg-violet-50 dark:bg-violet-950/30" : "border-slate-200 dark:border-slate-700"}\`}>
+              <input type="radio" className="mr-2 accent-violet-600" checked={draft.numberFormat === n.value} onChange={() => set({ numberFormat: n.value })} />
+              {n.label}
+              <span className="mt-0.5 block font-mono text-[11.5px] text-slate-500">{exampleNo("IV", n.value)}</span>
+            </label>
+          ))}
+        </div>
+        <p className="mt-2 text-[12px] text-slate-500">เลขรันเริ่มนับใหม่ทุกวัน ทุกเดือน หรือทุกปีตามรูปแบบ เลขต่อเนื่องไม่เริ่มใหม่ เอกสารที่ออกไปแล้วคงเลขเดิม</p>
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+        <table className="w-full min-w-[520px] text-[13px]">
+          <thead className="bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60">
+            <tr>
+              <th className="px-3 py-2 text-left font-medium">เอกสาร</th>
+              <th className="w-40 px-3 py-2 text-left font-medium">ตัวอักษรนำหน้า</th>
+              <th className="px-3 py-2 text-left font-medium">เลขถัดไปจะเป็น</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            {ALL_KINDS.map((k) => (
+              <tr key={k}>
+                <td className="px-3 py-1.5">{KIND_LABEL[k]}</td>
+                <td className="px-3 py-1.5">
+                  <Txt value={draft.prefixes[k]} onChange={(v) => set({ prefixes: { ...draft.prefixes, [k]: v.toUpperCase() } })} error={Boolean(errors[\`prefix.\${k}\`])} />
+                  {errors[\`prefix.\${k}\`] && <p className="mt-1 text-[11.5px] text-rose-600">{errors[\`prefix.\${k}\`]}</p>}
+                </td>
+                <td className="px-3 py-1.5 font-mono text-[12px] text-slate-500">{exampleNo(draft.prefixes[k].trim(), draft.numberFormat)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <SaveBar onSave={() => save("เลขรันเอกสาร")} problem={has(errors) ? "ตรวจตัวอักษรนำหน้าที่มีหมายเหตุสีแดง" : undefined} />
+    </div>
+  );
+}
+
+function Design() {
+  useData();
+  const { draft, set, errors, save } = useDraft(["titles", "color", "signLeft", "signRight"]);
+  const sample = [...DOCS].reverse().find((d) => d.kind === "IV" && d.status !== "ยกเลิก");
+  return (
+    <div className="space-y-4 p-4">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="space-y-2">
+          <p className="text-[12.5px] font-medium text-slate-600">ชื่อเอกสารบนหัวกระดาษ</p>
+          <p className="text-[12px] text-slate-500">เช่น เปลี่ยนใบเสนอราคาเป็น “ใบส่งมอบบริการ” หรือใบแจ้งหนี้เป็น “ใบส่งสินค้า/ใบแจ้งหนี้/ใบกำกับภาษี”</p>
+          {ALL_KINDS.map((k) => (
+            <div key={k} className="grid grid-cols-[150px_1fr] items-center gap-2 text-[13px]">
+              <span className="text-slate-500">{KIND_LABEL[k]}</span>
+              <div>
+                <Txt value={draft.titles[k]} onChange={(v) => set({ titles: { ...draft.titles, [k]: v } })} error={Boolean(errors[\`title.\${k}\`])} />
+                {errors[\`title.\${k}\`] && <p className="mt-1 text-[11.5px] text-rose-600">{errors[\`title.\${k}\`]}</p>}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="space-y-4">
+          <div>
+            <p className="mb-2 text-[12.5px] font-medium text-slate-600">สีเอกสาร</p>
+            <div className="flex flex-wrap gap-2">
+              {PAPER_COLORS.map((c) => (
+                <button
+                  key={c.hex}
+                  type="button"
+                  onClick={() => set({ color: c.hex })}
+                  className={\`flex items-center gap-2 rounded-xl border px-3 py-2 text-[12.5px] \${draft.color === c.hex ? "border-violet-400 ring-2 ring-violet-200" : "border-slate-200 dark:border-slate-700"}\`}
+                >
+                  <span className="size-4 rounded-full" style={{ background: c.hex }} />
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="ท้ายเอกสารด้านซ้าย" error={errors.signLeft}>
+              <Txt value={draft.signLeft} onChange={(v) => set({ signLeft: v })} />
+            </Field>
+            <Field label="ท้ายเอกสารด้านขวา" error={errors.signRight}>
+              <Txt value={draft.signRight} onChange={(v) => set({ signRight: v })} />
+            </Field>
+          </div>
+          <Note tone="info">เอกสารซื้อใช้ช่องลงนามของฝั่งซื้อ (ผู้สั่งซื้อ ผู้รับของ/ผู้จ่ายเงิน) ด้านขวาตามที่ตั้งไว้ที่นี่</Note>
+        </div>
+      </div>
+      <SaveBar onSave={() => save("รูปแบบเอกสาร")} />
+      {sample && (
+        <div>
+          <p className="mb-2 text-[12.5px] font-medium text-slate-600">ตัวอย่างหลังบันทึก — {sample.no}</p>
+          <DocPaper d={sample} copy="ต้นฉบับ" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+const MAX_IMAGE = 3 * 1024 * 1024;
+
+function ImagePick({ label, hint, value, onChange }: { label: string; hint: string; value: string; onChange: (v: string) => void }) {
+  const [problem, setProblem] = useState("");
+  return (
+    <div className="space-y-2">
+      <p className="text-[12.5px] font-medium text-slate-600">{label}</p>
+      <div className="flex h-36 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/40">
+        {value ? <img src={value} alt={label} className="max-h-full max-w-full object-contain" /> : <span className="text-[12px] text-slate-400">ยังไม่มีรูป</span>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3.5 py-2 text-[13px] font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+          <ImagePlus size={14} />
+          เลือกรูป
+          <input
+            type="file"
+            accept="image/png,image/jpeg"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              if (!/^image\\/(png|jpeg)$/.test(file.type)) return setProblem("ใช้ไฟล์ PNG หรือ JPG");
+              if (file.size > MAX_IMAGE) return setProblem("ไฟล์ต้องไม่เกิน 3 MB");
+              setProblem("");
+              const reader = new FileReader();
+              reader.onload = () => onChange(String(reader.result));
+              reader.readAsDataURL(file);
+            }}
+          />
+        </label>
+        {value && (
+          <Button variant="ghost" icon={<Trash2 size={14} />} onClick={() => onChange("")}>
+            เอาออก
+          </Button>
+        )}
+      </div>
+      <p className="text-[11.5px] text-slate-500">{hint}</p>
+      {problem && <p className="text-[12px] text-rose-600">{problem}</p>}
+    </div>
+  );
+}
+
+function LogoStamp() {
+  const { draft, set, save } = useDraft(["logo", "stamp"]);
+  return (
+    <div className="space-y-4 p-4">
+      <div className="grid gap-6 sm:grid-cols-2">
+        <ImagePick label="โลโก้บริษัท" hint="แนะนำ 1400 × 300 px ไม่เกิน 3 MB พิมพ์มุมซ้ายบนของเอกสาร" value={draft.logo} onChange={(v) => set({ logo: v })} />
+        <ImagePick label="ตรายางอิเล็กทรอนิกส์" hint="แนะนำ 500 × 300 px พื้นหลังโปร่งใส พิมพ์เหนือช่องลงนามด้านขวา" value={draft.stamp} onChange={(v) => set({ stamp: v })} />
+      </div>
+      <SaveBar onSave={() => save("โลโก้และตรายาง")} />
+    </div>
+  );
+}
+
+function PaymentDetail() {
+  const { draft, set, errors, save } = useDraft(["cashNote", "transferNote", "chequeNote", "banks"]);
+  const setBank = (i: number, patch: Partial<BankAccount>) => set({ banks: draft.banks.map((b, j) => (j === i ? { ...b, ...patch } : patch.online ? { ...b, online: false } : b)) });
+  return (
+    <div className="space-y-4 p-4">
+      <p className="text-[12.5px] text-slate-500">พิมพ์ท้ายใบเสนอราคา ใบวางบิล และใบแจ้งหนี้ ให้ลูกค้ารู้ว่าจ่ายทางไหนได้ บัญชีธนาคารที่นี่เป็นบัญชีที่เลือกได้ตอนรับและจ่ายเงิน</p>
+      <Field label="เงินสด" hint="ไม่เกิน 8 บรรทัด">
+        <Area value={draft.cashNote} onChange={(v) => set({ cashNote: v })} rows={2} />
+      </Field>
+      <Field label="โอนเงิน/รับชำระเงินออนไลน์">
+        <Area value={draft.transferNote} onChange={(v) => set({ transferNote: v })} rows={2} />
+      </Field>
+      <div className="space-y-2">
+        {draft.banks.map((b, i) => (
+          <div key={i} className="grid gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-[1fr_1fr_1fr_1.4fr_auto] dark:border-slate-700">
+            <Field label="ธนาคาร" error={errors[\`bank.\${i}\`]}>
+              <Txt value={b.bank} onChange={(v) => setBank(i, { bank: v })} placeholder="กสิกรไทย" />
+            </Field>
+            <Field label="เลขที่บัญชี">
+              <Txt value={b.number} onChange={(v) => setBank(i, { number: v })} placeholder="123-4-56789-0" />
+            </Field>
+            <Field label="สาขา">
+              <Txt value={b.branch} onChange={(v) => setBank(i, { branch: v })} />
+            </Field>
+            <Field label="ชื่อบัญชี">
+              <Txt value={b.name} onChange={(v) => setBank(i, { name: v })} />
+            </Field>
+            <div className="flex items-end gap-2 pb-1">
+              <label className="flex items-center gap-1.5 text-[12px] text-slate-600">
+                <input type="radio" className="accent-violet-600" checked={b.online} onChange={() => setBank(i, { online: true })} />
+                รับชำระออนไลน์
+              </label>
+              <Button variant="ghost" icon={<Trash2 size={14} />} onClick={() => set({ banks: draft.banks.filter((_, j) => j !== i) })}>
+                ลบ
+              </Button>
+            </div>
+          </div>
+        ))}
+        <Button variant="secondary" icon={<Plus size={14} />} onClick={() => set({ banks: [...draft.banks, { bank: "", number: "", branch: "", name: COMPANY.name, online: draft.banks.length === 0 }] })}>
+          เพิ่มบัญชีธนาคาร
+        </Button>
+      </div>
+      <Field label="เช็ค">
+        <Area value={draft.chequeNote} onChange={(v) => set({ chequeNote: v })} rows={2} />
+      </Field>
+      <SaveBar onSave={() => save("ข้อมูลการรับชำระ")} problem={has(errors) ? "ใส่ธนาคารและเลขที่บัญชีให้ครบทุกบัญชี" : undefined} />
+    </div>
+  );
+}
+
+function Remarks() {
+  const { draft, set, save } = useDraft(["remarks"]);
+  const kinds = REMARK_KINDS.filter((k) => draft.remarks[k] !== undefined);
+  const free = REMARK_KINDS.filter((k) => draft.remarks[k] === undefined);
+  return (
+    <div className="space-y-3 p-4">
+      <p className="text-[12.5px] text-slate-500">หมายเหตุที่เอกสารใหม่แต่ละประเภทเริ่มด้วย แก้ในแต่ละใบได้ เช่น เงื่อนไขการรับประกันหรือระยะเวลายืนราคา</p>
+      {kinds.length === 0 && <p className="text-[13px] text-slate-400">ยังไม่มีหมายเหตุ</p>}
+      {kinds.map((k) => (
+        <div key={k} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium">{KIND_LABEL[k]}</span>
+            <Button
+              variant="ghost"
+              icon={<Trash2 size={14} />}
+              onClick={() => {
+                const next = { ...draft.remarks };
+                delete next[k];
+                set({ remarks: next });
+              }}
+            >
+              ลบหมายเหตุ
+            </Button>
+          </div>
+          <Area value={draft.remarks[k] ?? ""} onChange={(v) => set({ remarks: { ...draft.remarks, [k]: v } })} rows={3} />
+        </div>
+      ))}
+      {free.length > 0 && <AddRemark kinds={free} onAdd={(k) => set({ remarks: { ...draft.remarks, [k]: "" } })} />}
+      <SaveBar onSave={() => save("หมายเหตุเอกสาร")} />
+    </div>
+  );
+}
+
+function AddRemark({ kinds, onAdd }: { kinds: DocKind[]; onAdd: (k: DocKind) => void }) {
+  const [kind, setKind] = useState<DocKind>(kinds[0]);
+  const pickable = kinds.includes(kind) ? kind : kinds[0];
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <Field label="เพิ่มหมายเหตุให้">
+        <Pick value={pickable} onChange={(v) => setKind(v as DocKind)} options={kinds.map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
+      </Field>
+      <Button variant="secondary" icon={<Plus size={14} />} onClick={() => onAdd(pickable)}>
+        เพิ่มหมายเหตุ
+      </Button>
+    </div>
+  );
+}
+
+function Inventory() {
+  const { draft, set, save } = useDraft(["allowNegativeStock", "showLowStock"]);
+  return (
+    <div className="space-y-3 p-4">
+      <Toggle
+        label="ขายสินค้านับสต็อกติดลบได้"
+        hint="ขายต่อได้แม้จำนวนคงเหลือเป็น 0 สต๊อกจะติดลบ มีผลกับใบแจ้งหนี้/ใบกำกับภาษีและขายเงินสดเท่านั้น การโอนและปรับยอดยังต้องมีของจริง"
+        value={draft.allowNegativeStock}
+        onChange={(v) => set({ allowNegativeStock: v })}
+      />
+      <Toggle
+        label="แสดงรายการสินค้าใกล้หมด"
+        hint="แสดงสินค้าที่เหลือต่ำกว่าหรือเท่ากับจำนวนขั้นต่ำที่ตั้งไว้ในเมนูสินค้าใกล้หมด"
+        value={draft.showLowStock}
+        onChange={(v) => set({ showLowStock: v })}
+      />
+      <SaveBar onSave={() => save("ตั้งค่าสินค้า")} />
+    </div>
+  );
+}
+
+export function SettingsSection() {
+  useData();
+  const [at, setAt] = useState(SECTIONS[0]);
+  const body: Record<string, ReactNode> = {
+    ข้อมูลกิจการ: <Company />,
+    ฟังก์ชันเอกสาร: <Functions />,
+    เลขรันเอกสาร: <Numbers />,
+    รูปแบบเอกสาร: <Design />,
+    โลโก้และตรายาง: <LogoStamp />,
+    ข้อมูลการรับชำระ: <PaymentDetail />,
+    หมายเหตุเอกสาร: <Remarks />,
+    ตั้งค่าสินค้า: <Inventory />,
+  };
+  return (
+    <div className="space-y-4">
+      <div className="overflow-x-auto">
+        <Segmented options={SECTIONS} value={at} onChange={setAt} />
+      </div>
+      <Card title={at}>
+        <div key={at}>{body[at]}</div>
+      </Card>
     </div>
   );
 }

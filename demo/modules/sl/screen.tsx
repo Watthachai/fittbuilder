@@ -47,6 +47,7 @@ import { DocList, NewButton, Pick, StatusBadge, useDesk } from "./docs";
 import type { Open } from "./docs";
 import { ContactsSection } from "./contacts";
 import { PERIODS, SalesReports } from "./reports";
+import { SettingsSection } from "./settings";
 import { ACCOUNTS, PAY_METHODS } from "./data";
 
 /**
@@ -67,6 +68,7 @@ const TABS = [
   "ใบเพิ่มหนี้",
   "สมุดรายชื่อ",
   "รายงานขาย",
+  "ตั้งค่าเอกสาร",
 ];
 
 const KIND_OF: Record<string, DocKind> = {
@@ -634,12 +636,15 @@ export default function SlScreen({
             ? `${docs.length} ใบที่ใช้งานอยู่ · ยอดรวม ${money(docs.reduce((n, d) => n + docTotals(d).total, 0))} บาท${kind === "IV" ? ` · ค้างรับ ${money(docs.reduce((n, d) => n + outstanding(d.no), 0))} บาท` : ""}`
             : tab === "สมุดรายชื่อ"
               ? `${CONTACTS.length} รายชื่อ ลูกค้าและผู้จำหน่าย`
-              : "รายงานจากเอกสารที่ออกจริง เลือกช่วงเวลาได้"
+              : tab === "ตั้งค่าเอกสาร"
+                ? "ข้อมูลกิจการ เลขที่เอกสาร ชื่อและหน้าตาเอกสาร โลโก้ ช่องทางรับชำระ หมายเหตุ และตั้งค่าสินค้า"
+                : "รายงานจากเอกสารที่ออกจริง เลือกช่วงเวลาได้"
         }
       />
       {kind && <DocList kind={kind} open={open} extra={create} />}
       {tab === "สมุดรายชื่อ" && <ContactsSection open={open} />}
       {tab === "รายงานขาย" && <SalesReports open={open} />}
+      {tab === "ตั้งค่าเอกสาร" && <SettingsSection />}
       {desk.panels}
       {pickers}
       {doors}

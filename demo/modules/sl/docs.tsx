@@ -10,9 +10,9 @@ import {
   addDays, approve, available, collect, combinedBilling, contactOf, convert, counted, createDoc, createPaymentVoucher, createReceipt,
   creditNote, debitNote, deposit, docErrors, docOf, docTitle, docTotals, dependantsOf, duplicateDoc, findDoc, inputOf, instalment, isCustomer,
   isSupplier, markBilled, newDocDefaults, outstanding, pay, payExpense, payState, productOf, quotedBilledPct, receiptFromBilling, reject, resetApproval,
-  thaiDate, unitFactor, updateDoc, voidDoc,
+  thaiDate, unitFactor, updateDoc, voidDoc, whtRateOf, DOC_LEVEL,
 } from "./data";
-import type { Doc, DocInput, DocKind, LineInput, PayMethod, Payment } from "./data";
+import type { Doc, DocInput, DocKind, LineInput, LineMode, PayMethod, Payment } from "./data";
 
 /**
  * The document desk every trade screen shares: a list per kind, the form, the
@@ -367,12 +367,14 @@ export function blankInput(kind: DocKind): DocInput {
     whtRate: 0,
     lines: [blankLine(), blankLine(), blankLine()],
     note: start.note,
+    lineMode: start.lineMode,
     payment: kind === "CA" ? { date: TODAY, method: "เงินสด", account: ACCOUNTS[0], fee: 0 } : undefined,
   };
 }
 
-function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: LineInput[]; onChange: (l: LineInput[]) => void; error?: string }) {
+function LinesEditor({ kind, lines, onChange, error, mode = DOC_LEVEL, noWht = false }: { kind: DocKind; lines: LineInput[]; onChange: (l: LineInput[]) => void; error?: string; mode?: LineMode; noWht?: boolean }) {
   const purchase = isPurchase(kind);
+  const lineWht = mode.wht && !noWht;
   const expense = kind === "EXP";
   const set = (i: number, patch: Partial<LineInput>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const pickProduct = (i: number, code: string) => {
@@ -393,6 +395,9 @@ function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: L
               <th className="w-24 px-2 py-2 text-right font-medium">จำนวน</th>
               <th className="w-24 px-2 py-2 text-left font-medium">หน่วย</th>
               <th className="w-32 px-2 py-2 text-right font-medium">ราคาต่อหน่วย</th>
+              {mode.discount && <th className="w-28 px-2 py-2 text-right font-medium">ส่วนลด (บาท)</th>}
+              {mode.vat && <th className="w-24 px-2 py-2 text-left font-medium">VAT</th>}
+              {lineWht && <th className="w-24 px-2 py-2 text-left font-medium">หัก ณ ที่จ่าย</th>}
               <th className="w-32 px-2 py-2 text-right font-medium">ราคารวม</th>
               <th className="w-10" />
             </tr>
@@ -454,7 +459,31 @@ function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: L
                   <td className="px-2 py-1.5">
                     <input type="number" step="any" className={INPUT + " py-1.5 text-right tabular-nums"} value={l.price} onChange={(e) => set(i, { price: Number(e.target.value) })} />
                   </td>
-                  <td className="px-2 py-1.5 text-right tabular-nums">{money(l.qty * l.price)}</td>
+                  {mode.discount && (
+                    <td className="px-2 py-1.5">
+                      <input type="number" step="any" min={0} className={INPUT + " py-1.5 text-right tabular-nums"} value={l.discount ?? 0} onChange={(e) => set(i, { discount: Number(e.target.value) })} />
+                    </td>
+                  )}
+                  {mode.vat && (
+                    <td className="px-2 py-1.5">
+                      <select className={INPUT + " py-1.5"} value={l.vat === false ? "0" : "7"} onChange={(e) => set(i, { vat: e.target.value === "7" })}>
+                        <option value="7">7%</option>
+                        <option value="0">ไม่มี/ยกเว้น</option>
+                      </select>
+                    </td>
+                  )}
+                  {lineWht && (
+                    <td className="px-2 py-1.5">
+                      <select className={INPUT + " py-1.5"} value={String(l.wht ?? 0)} onChange={(e) => set(i, { wht: Number(e.target.value) })}>
+                        {WHT_RATES.map((r) => (
+                          <option key={r} value={String(r)}>
+                            {r ? `${r}%` : "ไม่หัก"}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  )}
+                  <td className="px-2 py-1.5 text-right tabular-nums">{money(l.qty * l.price - (mode.discount ? (l.discount ?? 0) : 0))}</td>
                   <td className="px-1 py-1.5 text-center">
                     <button type="button" aria-label="ลบแถว" className="text-slate-400 hover:text-rose-500" onClick={() => onChange(lines.filter((_, j) => j !== i))}>
                       <Trash2 size={14} />
@@ -474,7 +503,7 @@ function LinesEditor({ kind, lines, onChange, error }: { kind: DocKind; lines: L
   );
 }
 
-function TotalsBox({ input }: { input: Pick<DocInput, "lines" | "priceMode" | "vat" | "discount" | "whtRate"> }) {
+function TotalsBox({ input }: { input: Pick<DocInput, "lines" | "priceMode" | "vat" | "discount" | "whtRate" | "lineMode"> }) {
   const t = docTotals({ ...input, lines: input.lines.filter((l) => l.name.trim() && l.qty) });
   const row = (label: string, value: number, strong = false) => (
     <div className={"flex justify-between gap-6 " + (strong ? "border-t border-slate-300 pt-1.5 font-semibold text-slate-900 dark:border-slate-600 dark:text-white" : "text-slate-600 dark:text-slate-300")}>
@@ -487,10 +516,11 @@ function TotalsBox({ input }: { input: Pick<DocInput, "lines" | "priceMode" | "v
       {row("รวมเป็นเงิน", t.subtotal)}
       {t.discount !== 0 && row("ส่วนลด", t.discount)}
       {t.discount !== 0 && row("ราคาหลังหักส่วนลด", t.afterDiscount)}
-      {input.vat && input.priceMode === "รวมภาษี" && row("มูลค่าที่คำนวณภาษี", t.vatBase)}
-      {input.vat && row("ภาษีมูลค่าเพิ่ม 7%", t.vat)}
+      {t.exempt !== 0 && t.taxable !== 0 && row("มูลค่าที่ไม่มี/ยกเว้นภาษี", t.exempt)}
+      {t.taxable !== 0 && (input.priceMode === "รวมภาษี" || t.exempt !== 0) && row("มูลค่าที่คำนวณภาษี", t.taxable)}
+      {t.taxable !== 0 && row("ภาษีมูลค่าเพิ่ม 7%", t.vat)}
       {row("จำนวนเงินรวมทั้งสิ้น", t.total, true)}
-      {t.wht > 0 && row(`หักภาษี ณ ที่จ่าย ${input.whtRate}%`, t.wht)}
+      {t.wht > 0 && row(`หักภาษี ณ ที่จ่าย ${whtRateOf(input) ? `${whtRateOf(input)}%` : "ตามรายการ"}`, t.wht)}
       {t.wht > 0 && row("ยอดชำระ", t.payable, true)}
       <p className="pt-1 text-[11.5px] text-slate-400">({bahtText(t.total)})</p>
     </div>
@@ -608,11 +638,12 @@ export function DocFormModal({ docKind, no, initial, onClose, onSaved }: { docKi
           </div>
         </div>
 
-        <LinesEditor kind={docKind} lines={f.lines} onChange={(lines) => set({ lines })} error={errors.lines} />
+        <LinesEditor kind={docKind} lines={f.lines} onChange={(lines) => set({ lines })} error={errors.lines} mode={f.lineMode ?? DOC_LEVEL} />
 
         <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-3">
+              {!f.lineMode?.discount && (
               <Field label="ส่วนลดทั้งเอกสาร" error={errors.discount}>
                 <div className="flex gap-2">
                   <Num value={f.discount.value} onChange={(v) => set({ discount: { ...f.discount, value: v } })} min={0} />
@@ -622,15 +653,25 @@ export function DocFormModal({ docKind, no, initial, onClose, onSaved }: { docKi
                   </select>
                 </div>
               </Field>
+              )}
+              {!f.lineMode?.vat && (
               <Field label="ภาษีมูลค่าเพิ่ม">
                 <label className="flex h-10 items-center gap-2 text-[13px]">
                   <input type="checkbox" checked={f.vat} onChange={(e) => set({ vat: e.target.checked })} /> คิดภาษี 7%
                 </label>
               </Field>
+              )}
+              {!f.lineMode?.wht && (
               <Field label="หักภาษี ณ ที่จ่าย" error={errors.whtRate}>
                 <Pick value={String(f.whtRate)} onChange={(v) => set({ whtRate: Number(v) })} options={WHT_RATES.map((r) => ({ value: String(r), label: r ? `${r}%` : "ไม่หัก" }))} />
               </Field>
+              )}
             </div>
+            {f.lineMode && (f.lineMode.vat || f.lineMode.discount || f.lineMode.wht) && (
+              <p className="text-[12px] text-slate-500">
+                ตั้งแยกรายการ: {[f.lineMode.vat && "ภาษีมูลค่าเพิ่ม", f.lineMode.discount && "ส่วนลด", f.lineMode.wht && "หัก ณ ที่จ่าย"].filter(Boolean).join(" ")} — ใส่ในตารางรายการด้านบน
+              </p>
+            )}
             <Field label="หมายเหตุ">
               <Area value={f.note} onChange={(v) => set({ note: v })} placeholder="เงื่อนไขการชำระเงิน การส่งของ หรือข้อความที่พิมพ์ลงเอกสาร" />
             </Field>
@@ -882,6 +923,7 @@ export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | 
   const t = docTotals(d);
   const party = contactOf(d.contact);
   const priced = d.kind !== "TR" && d.kind !== "ADJ";
+  const m = d.lineMode ?? DOC_LEVEL;
   const color = TRADE_SETTINGS.color;
   const signs = [d.kind === "PO" ? "ผู้สั่งซื้อ" : isPurchase(d.kind) ? "ผู้รับของ/ผู้จ่ายเงิน" : TRADE_SETTINGS.signLeft, TRADE_SETTINGS.signRight];
   return (
@@ -955,6 +997,9 @@ export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | 
             <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">จำนวน</th>
             <th className="border border-slate-300 px-2 py-1.5 text-left font-medium">หน่วย</th>
             {priced && <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">ราคาต่อหน่วย</th>}
+            {priced && m.discount && <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">ส่วนลด</th>}
+            {priced && m.vat && <th className="border border-slate-300 px-2 py-1.5 text-center font-medium">VAT</th>}
+            {priced && m.wht && <th className="border border-slate-300 px-2 py-1.5 text-center font-medium">หัก ณ ที่จ่าย</th>}
             {priced && <th className="border border-slate-300 px-2 py-1.5 text-right font-medium">จำนวนเงิน</th>}
           </tr>
         </thead>
@@ -966,7 +1011,10 @@ export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | 
               <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{l.qty.toLocaleString("th-TH")}</td>
               <td className="border border-slate-300 px-2 py-1.5">{l.unit}</td>
               {priced && <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(l.price)}</td>}
-              {priced && <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(l.qty * l.price)}</td>}
+              {priced && m.discount && <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{l.discount ? money(l.discount) : "—"}</td>}
+              {priced && m.vat && <td className="border border-slate-300 px-2 py-1.5 text-center">{l.vat === false ? "ไม่มี" : "7%"}</td>}
+              {priced && m.wht && <td className="border border-slate-300 px-2 py-1.5 text-center">{l.wht ? `${l.wht}%` : "—"}</td>}
+              {priced && <td className="border border-slate-300 px-2 py-1.5 text-right tabular-nums">{money(l.qty * l.price - (m.discount ? (l.discount ?? 0) : 0))}</td>}
             </tr>
           ))}
         </tbody>
@@ -993,10 +1041,16 @@ export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | 
                 <dd className="text-right tabular-nums">{money(t.discount)}</dd>
               </>
             )}
-            {d.vat && (
+            {t.exempt !== 0 && t.taxable !== 0 && (
+              <>
+                <dt className="text-slate-600">มูลค่าที่ไม่มี/ยกเว้นภาษี</dt>
+                <dd className="text-right tabular-nums">{money(t.exempt)}</dd>
+              </>
+            )}
+            {t.taxable !== 0 && (
               <>
                 <dt className="text-slate-600">มูลค่าที่คำนวณภาษี</dt>
-                <dd className="text-right tabular-nums">{money(t.vatBase)}</dd>
+                <dd className="text-right tabular-nums">{money(t.taxable)}</dd>
                 <dt className="text-slate-600">ภาษีมูลค่าเพิ่ม 7%</dt>
                 <dd className="text-right tabular-nums">{money(t.vat)}</dd>
               </>
@@ -1005,7 +1059,7 @@ export function DocPaper({ d, copy }: { d: Doc; copy: "ต้นฉบับ" | 
             <dd className="border-t border-slate-800 pt-1 text-right font-bold tabular-nums text-slate-900">{money(t.total)}</dd>
             {t.wht > 0 && (
               <>
-                <dt className="text-slate-600">หักภาษี ณ ที่จ่าย {d.whtRate}%</dt>
+                <dt className="text-slate-600">หักภาษี ณ ที่จ่าย {whtRateOf(d) ? `${whtRateOf(d)}%` : "ตามรายการ"}</dt>
                 <dd className="text-right tabular-nums">{money(t.wht)}</dd>
                 <dt className="font-semibold text-slate-900">ยอดชำระ</dt>
                 <dd className="text-right font-semibold tabular-nums text-slate-900">{money(t.payable)}</dd>
@@ -1229,13 +1283,13 @@ export function NoteDialog({ invoice, noteKind, onClose, onDone }: { invoice: st
         <Field label={noteKind === "CN" ? "เหตุผลที่ลดหนี้" : "เหตุผลที่เพิ่มหนี้"}>
           <Txt value={reason} onChange={setReason} placeholder={noteKind === "CN" ? "เช่น รับคืนสินค้าชำรุด ลดราคา" : "เช่น ค่าขนส่งเพิ่มเติม"} />
         </Field>
-        <LinesEditor kind={noteKind} lines={lines} onChange={setLines} />
+        <LinesEditor kind={noteKind} lines={lines} onChange={setLines} mode={iv.lineMode ?? DOC_LEVEL} noWht />
         {noteKind === "CN" && (
           <label className="flex items-center gap-2 text-[13px]">
             <input type="checkbox" checked={returnStock} onChange={(e) => setReturnStock(e.target.checked)} /> รับสินค้าคืนเข้าคลัง ({WAREHOUSES.find((w) => w.code === iv.warehouse)?.name})
           </label>
         )}
-        <TotalsBox input={{ lines, priceMode: iv.priceMode, vat: iv.vat, discount: { type: "%", value: 0 }, whtRate: 0 }} />
+        <TotalsBox input={{ lines: lines.map((l) => ({ ...l, wht: 0 })), priceMode: iv.priceMode, vat: iv.vat, discount: { type: "%", value: 0 }, whtRate: 0, lineMode: iv.lineMode }} />
         {problem && <Note tone="bad">{problem}</Note>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>

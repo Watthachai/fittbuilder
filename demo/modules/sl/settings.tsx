@@ -7,7 +7,7 @@ import {
   COMPANY, DOCS, KIND_LABEL, NUMBER_FORMATS, PAPER_COLORS, TODAY, TRADE_SETTINGS, WAREHOUSES, tradeSettingsErrors, updateCompany,
   updateTradeSettings,
 } from "./data";
-import type { BankAccount, DocKind, NumberFormat, PriceMode, TradeSettings } from "./data";
+import type { BankAccount, DocKind, LineMode, NumberFormat, PriceMode, TradeSettings } from "./data";
 import { Area, DocPaper, Pick, Txt, has } from "./docs";
 
 /**
@@ -100,8 +100,16 @@ function Company() {
   );
 }
 
+const LINE_PARTS: { key: keyof LineMode; label: string }[] = [
+  { key: "vat", label: "ภาษีมูลค่าเพิ่ม" },
+  { key: "discount", label: "ส่วนลด" },
+  { key: "wht", label: "หัก ณ ที่จ่าย" },
+];
+
 function Functions() {
-  const { draft, set, save } = useDraft(["priceMode", "showWarehouse", "mainWarehouse"]);
+  const { draft, set, save } = useDraft(["priceMode", "showWarehouse", "mainWarehouse", "lineMode"]);
+  const setPart = (side: "sales" | "purchase", key: keyof LineMode, byLine: boolean) =>
+    set({ lineMode: { ...draft.lineMode, [side]: { ...draft.lineMode[side], [key]: byLine } } });
   return (
     <div className="space-y-3 p-4">
       <Field label="ราคาที่แสดงในเอกสาร" hint="เอกสารใหม่เริ่มด้วยราคาแบบนี้ เปลี่ยนในแต่ละใบได้">
@@ -114,6 +122,37 @@ function Functions() {
           ]}
         />
       </Field>
+      <div className="rounded-xl border border-slate-200 px-3.5 py-3 text-[13px] dark:border-slate-700">
+        <p className="font-medium text-slate-800 dark:text-slate-100">ตั้งค่าภาษีมูลค่าเพิ่ม ส่วนลด และหัก ณ ที่จ่าย</p>
+        <p className="mb-3 text-[12px] leading-relaxed text-slate-500">
+          เลือก “แยกรายการ” เมื่อสินค้าแต่ละรายการคิดไม่เท่ากัน เช่น ใบเดียวมีสินค้ากับค่าติดตั้ง และลูกค้าหัก ณ ที่จ่าย 3% เฉพาะค่าติดตั้ง ใช้กับเอกสารที่สร้างหลังจากนี้
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {(
+            [
+              ["sales", "เอกสารขาย"],
+              ["purchase", "เอกสารซื้อและค่าใช้จ่าย"],
+            ] as const
+          ).map(([side, title]) => (
+            <div key={side} className="space-y-2">
+              <p className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300">{title}</p>
+              {LINE_PARTS.map((part) => (
+                <div key={part.key} className="grid grid-cols-[120px_1fr] items-center gap-2">
+                  <span className="text-slate-600 dark:text-slate-300">{part.label}</span>
+                  <Pick
+                    value={draft.lineMode[side][part.key] ? "แยกรายการ" : "ทั้งเอกสาร"}
+                    onChange={(v) => setPart(side, part.key, v === "แยกรายการ")}
+                    options={[
+                      { value: "ทั้งเอกสาร", label: "คิดทั้งเอกสาร" },
+                      { value: "แยกรายการ", label: "แยกรายการ" },
+                    ]}
+                  />
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
       <Toggle
         label="แสดงคลังสินค้าบนเอกสาร"
         hint="เปิดอยู่: เลือกได้ว่าตัดหรือรับสินค้าเข้าคลังไหน ปิด: ตัดและรับที่คลังหลักเสมอ"

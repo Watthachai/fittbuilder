@@ -115,6 +115,147 @@ export function nextContactCode(kind: ContactKind): string {
   return `${prefix}-${String(Math.max(0, ...n) + 1).padStart(3, "0")}`;
 }
 
+/* ------------------------------------------------- import from a spreadsheet */
+
+/** อ่าน CSV ที่บันทึกจาก Excel: ช่องในเครื่องหมายคำพูดมีจุลภาคและขึ้นบรรทัดได้ แถวว่างถูกข้าม */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  const src = text.replace(/^﻿/, "");
+  const end = () => {
+    row.push(cell);
+    if (row.some((c) => c !== "")) rows.push(row);
+    row = [];
+    cell = "";
+  };
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"' && src[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && src[i + 1] === "\n") i++;
+      end();
+    } else cell += ch;
+  }
+  if (cell !== "" || row.length) end();
+  return rows;
+}
+
+/** ช่องข้อมูลที่นำเข้าได้ ชื่อหัวคอลัมน์ที่จับคู่ให้เอง และช่องที่ต้องมี */
+export type ImportField = { key: string; label: string; required?: boolean; aliases: string[] };
+export type ImportProblem = { row: number; message: string };
+/** ช่องข้อมูล → ลำดับคอลัมน์ในไฟล์ (-1 = ไม่ได้จับคู่) */
+export type ImportMapping = Record<string, number>;
+
+const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+
+/** จับคู่หัวคอลัมน์กับช่องข้อมูลจากชื่อ ไม่สนช่องว่างและตัวพิมพ์ คอลัมน์หนึ่งใช้ได้ครั้งเดียว */
+export function guessMapping(header: string[], fields: ImportField[]): ImportMapping {
+  const used = new Set<number>();
+  const map: ImportMapping = {};
+  for (const f of fields) {
+    const names = [f.label, ...f.aliases].map(norm);
+    const i = header.findIndex((h, j) => !used.has(j) && names.includes(norm(h)));
+    map[f.key] = i;
+    if (i >= 0) used.add(i);
+  }
+  return map;
+}
+
+/** ช่องที่ต้องมีแต่ยังไม่ได้จับคู่ */
+export function unmapped(fields: ImportField[], map: ImportMapping): ImportProblem[] {
+  const missing = fields.filter((f) => f.required && !(map[f.key] >= 0));
+  return missing.length ? [{ row: 1, message: `จับคู่คอลัมน์ ${missing.map((f) => f.label).join(", ")} ก่อน` }] : [];
+}
+
+/** ค่าของช่องในแถว ตามคอลัมน์ที่จับคู่ไว้ */
+export const cellOf = (row: string[], map: ImportMapping, key: string) => (map[key] >= 0 ? (row[map[key]] ?? "").trim() : "");
+
+/** ตัวเลขจากช่องในไฟล์: "1,250.50" → 1250.5 · ว่าง → 0 · อ่านไม่ได้ → NaN */
+export function numberCell(v: string): number {
+  const s = v.replace(/[,\s]/g, "");
+  if (!s) return 0;
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}
+
+export const notNumber = (label: string) => `${label}${label.endsWith(")") ? " " : ""}ต้องเป็นตัวเลข`;
+
+export const CONTACT_FIELDS: ImportField[] = [
+  { key: "kind", label: "ประเภทผู้ติดต่อ", required: true, aliases: ["ประเภท", "type"] },
+  { key: "entity", label: "นิติบุคคลหรือบุคคลธรรมดา", aliases: ["ประเภทบุคคล", "entity"] },
+  { key: "code", label: "รหัสผู้ติดต่อ", aliases: ["รหัส", "code"] },
+  { key: "name", label: "ชื่อ", required: true, aliases: ["ชื่อผู้ติดต่อ", "ชื่อลูกค้า", "ชื่อผู้จำหน่าย", "name"] },
+  { key: "taxId", label: "เลขประจำตัวผู้เสียภาษี", aliases: ["เลขผู้เสียภาษี", "tax id", "taxid"] },
+  { key: "branch", label: "สำนักงานใหญ่หรือสาขา", aliases: ["สาขา", "branch"] },
+  { key: "address", label: "ที่อยู่", aliases: ["address"] },
+  { key: "contactName", label: "ผู้ติดต่อ", aliases: ["ชื่อผู้ประสานงาน", "contact"] },
+  { key: "phone", label: "เบอร์โทร", aliases: ["โทรศัพท์", "phone"] },
+  { key: "email", label: "อีเมล", aliases: ["email", "e-mail"] },
+  { key: "creditDays", label: "เครดิต (วัน)", aliases: ["เครดิต", "credit"] },
+];
+
+/** ตรวจทุกแถวของไฟล์รายชื่อ: แถวที่ผ่านได้รหัสใหม่ต่อจากรหัสล่าสุด แถวที่ไม่ผ่านบอกเหตุผล */
+export function previewContacts(rows: string[][], map: ImportMapping): { ready: Contact[]; problems: ImportProblem[] } {
+  const missing = unmapped(CONTACT_FIELDS, map);
+  if (missing.length) return { ready: [], problems: missing };
+  const ready: Contact[] = [];
+  const problems: ImportProblem[] = [];
+  const taken = new Set(CONTACTS.map((c) => c.code));
+  const fresh = (kind: ContactKind) => {
+    const prefix = kind === "ผู้จำหน่าย" ? "V" : "C";
+    const n = [...taken].filter((c) => c.startsWith(prefix + "-")).map((c) => Number(c.slice(2)) || 0);
+    return `${prefix}-${String(Math.max(0, ...n) + 1).padStart(3, "0")}`;
+  };
+  rows.slice(1).forEach((r, i) => {
+    const row = i + 2;
+    const get = (k: string) => cellOf(r, map, k);
+    const kind = get("kind") as ContactKind;
+    if (!CONTACT_KINDS.includes(kind)) return problems.push({ row, message: "ประเภทผู้ติดต่อต้องเป็น ลูกค้า ผู้จำหน่าย หรือ ลูกค้าและผู้จำหน่าย" });
+    const credit = numberCell(get("creditDays"));
+    if (Number.isNaN(credit)) return problems.push({ row, message: notNumber("เครดิต (วัน)") });
+    // Excel ตัดเลข 0 หน้าเลขผู้เสียภาษีที่พิมพ์เป็นตัวเลข เหลือ 12 หลัก
+    const digits = get("taxId").replace(/\D/g, "");
+    const taxId = digits.length === 12 ? "0" + digits : digits;
+    const entityText = get("entity");
+    if (entityText && entityText !== "นิติบุคคล" && entityText !== "บุคคลธรรมดา") return problems.push({ row, message: "ใส่ นิติบุคคล หรือ บุคคลธรรมดา" });
+    const entity = (entityText || (taxId ? "นิติบุคคล" : "บุคคลธรรมดา")) as Contact["entity"];
+    const code = get("code") || fresh(kind);
+    if (taken.has(code)) return problems.push({ row, message: `รหัส ${code} มีอยู่แล้ว` });
+    const c: Contact = {
+      code,
+      kind,
+      entity,
+      name: get("name"),
+      taxId,
+      branch: get("branch") || (entity === "นิติบุคคล" ? "สำนักงานใหญ่" : ""),
+      address: get("address"),
+      contactName: get("contactName"),
+      phone: get("phone"),
+      email: get("email"),
+      creditDays: credit,
+    };
+    const e = contactErrors(c);
+    if (Object.keys(e).length) return problems.push({ row, message: Object.values(e)[0] });
+    taken.add(code);
+    ready.push(c);
+  });
+  return { ready, problems };
+}
+
+export function importContacts(list: Contact[]): number {
+  return commit(() => list.map((c) => createContact(c)).length);
+}
+
 /* ------------------------------------------------------- products, stock */
 
 export type ProductType = "บริการ" | "ไม่นับสต็อก" | "นับสต็อก";

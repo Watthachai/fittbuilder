@@ -1,12 +1,20 @@
 import { useState } from "react";
-import { Download, Plus, UserPlus } from "lucide-react";
+import { Download, FileUp, Plus, UserPlus } from "lucide-react";
 import { Badge, Button, FIELD, Note, Segmented } from "../ui";
 import { DataTable, Field, FormModal, downloadCsv, money, notify, useData } from "../kit";
 import type { Column } from "../kit";
-import { CONTACTS, CONTACT_KINDS, DOCS, KIND_LABEL, TODAY, contactErrors, contactOf, createContact, docTotals, nextContactCode, outstanding, thaiDate, updateContact } from "./data";
+import { CONTACTS, CONTACT_FIELDS, CONTACT_KINDS, DOCS, KIND_LABEL, TODAY, contactErrors, contactOf, createContact, docTotals, importContacts, nextContactCode, outstanding, previewContacts, thaiDate, updateContact } from "./data";
 import type { Contact, ContactKind } from "./data";
 import { Area, Num, Pick, StatusBadge, Txt, has } from "./docs";
 import type { Open } from "./docs";
+import { ImportWizard } from "./importer";
+
+/** แบบฟอร์มนำเข้ารายชื่อ: หัวตารางตามช่องข้อมูล และตัวอย่างสองแถว */
+const CONTACT_SAMPLE: string[][] = [
+  CONTACT_FIELDS.map((f) => f.label),
+  ["ลูกค้า", "นิติบุคคล", "", "บริษัท ตัวอย่างนำเข้า จำกัด", "0105565012341", "สำนักงานใหญ่", "88 ถนนตัวอย่าง แขวงตัวอย่าง เขตตัวอย่าง กรุงเทพมหานคร 10110", "คุณนำเข้า", "02-111-2222", "import@example.com", "30"],
+  ["ผู้จำหน่าย", "บุคคลธรรมดา", "", "นายช่าง ตัวอย่าง", "3100100123451", "", "9 หมู่ 1 ตำบลตัวอย่าง อำเภอเมือง นนทบุรี 11000", "", "081-000-0000", "", "15"],
+];
 
 /**
  * สมุดรายชื่อ — ลูกค้าและผู้จำหน่ายในที่เดียว เพราะรายเดียวกันอาจเป็นทั้งสองฝั่ง
@@ -181,6 +189,7 @@ export function ContactsSection({ open }: { open: Open }) {
   const [q, setQ] = useState("");
   const [viewing, setViewing] = useState<string | null>(null);
   const [form, setForm] = useState<{ code?: string } | null>(null);
+  const [importing, setImporting] = useState(false);
   const needle = q.trim().toLowerCase();
   const rows = CONTACTS.filter(
     (c) =>
@@ -219,10 +228,32 @@ export function ContactsSection({ open }: { open: Open }) {
         >
           ส่งออก Excel
         </Button>
+        <Button variant="secondary" icon={<FileUp size={14} />} onClick={() => setImporting(true)}>
+          นำเข้ารายชื่อ
+        </Button>
         <Button icon={<Plus size={14} />} onClick={() => setForm({})}>
           สร้างผู้ติดต่อ
         </Button>
       </div>
+      {importing && (
+        <ImportWizard<Contact>
+          title="นำเข้ารายชื่อจาก Excel"
+          fields={CONTACT_FIELDS}
+          template="แบบฟอร์มนำเข้ารายชื่อ.csv"
+          sample={CONTACT_SAMPLE}
+          preview={previewContacts}
+          columns={[
+            { label: "รหัส", cell: (c) => c.code },
+            { label: "ประเภท", cell: (c) => c.kind },
+            { label: "ชื่อ", cell: (c) => c.name },
+            { label: "เลขประจำตัวผู้เสียภาษี", cell: (c) => c.taxId || "—" },
+            { label: "สาขา", cell: (c) => c.branch || "—" },
+            { label: "เครดิต (วัน)", cell: (c) => String(c.creditDays) },
+          ]}
+          onImport={importContacts}
+          onClose={() => setImporting(false)}
+        />
+      )}
       <DataTable rows={rows} columns={columns} getId={(c) => c.code} onOpen={(c) => setViewing(c.code)} empty="ไม่พบผู้ติดต่อที่ตรงกับเงื่อนไข" />
       {CONTACTS.length > 0 && <Note tone="info">กดชื่อเพื่อดูเอกสารทั้งหมดของรายนั้น ยอดค้างรับและค้างจ่ายคิดจากเอกสารที่ยังไม่ชำระ</Note>}
       <FormModal open={viewing !== null} size="lg" title="ผู้ติดต่อ" onClose={() => setViewing(null)}>

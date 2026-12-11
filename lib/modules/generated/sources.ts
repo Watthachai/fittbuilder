@@ -18904,8 +18904,9 @@ function ReviewRecord({ no, onAct }: { no: string } & Handlers) {
 }
 `,
 
-  "iv/data.ts": `import { PRODUCTS, WAREHOUSES, avgCost, counted, onHand, stockMoves } from "../sl/data";
-import type { Product, ProductType } from "../sl/data";
+  "iv/data.ts": `import { commit } from "../kit";
+import { PRODUCTS, PRODUCT_TYPES, WAREHOUSES, avgCost, cellOf, counted, createProduct, notNumber, numberCell, onHand, productErrors, stockMoves, unmapped } from "../sl/data";
+import type { ImportField, ImportMapping, ImportProblem, Product, ProductType } from "../sl/data";
 
 /**
  * สินค้าและสต๊อก — มุมมองสต๊อกบนสมุดเอกสารเล่มเดียวของงานขาย
@@ -18970,10 +18971,88 @@ export function nextProductCode(type: ProductType): string {
     .map((c) => Number(c.slice(head.length)));
   return head + (used.length ? Math.max(...used) + 1 : first);
 }
+
+/* ------------------------------------------------- import from a spreadsheet */
+
+export const PRODUCT_FIELDS: ImportField[] = [
+  { key: "code", label: "รหัสสินค้า", aliases: ["รหัส", "code", "sku"] },
+  { key: "name", label: "ชื่อสินค้า", required: true, aliases: ["ชื่อ", "name"] },
+  { key: "type", label: "ประเภทสินค้า", required: true, aliases: ["ประเภท", "type"] },
+  { key: "category", label: "หมวดหมู่", aliases: ["หมวดหมู่สินค้า", "category"] },
+  { key: "unit", label: "หน่วย", aliases: ["หน่วยนับ", "unit"] },
+  { key: "salePrice", label: "ราคาขาย", aliases: ["sale price", "price"] },
+  { key: "buyPrice", label: "ราคาซื้อ", aliases: ["buy price", "cost"] },
+  { key: "barcode", label: "บาร์โค้ด", aliases: ["barcode"] },
+  { key: "minQty", label: "จำนวนขั้นต่ำ", aliases: ["ขั้นต่ำ", "min"] },
+  { key: "openingQty", label: "จำนวนยกมา", aliases: ["ยอดยกมา"] },
+  { key: "openingCost", label: "ต้นทุนยกมาต่อหน่วย", aliases: ["ต้นทุนยกมา"] },
+  { key: "description", label: "รายละเอียด", aliases: ["description"] },
+];
+
+const NUMBERS: [string, string][] = [
+  ["salePrice", "ราคาขาย"],
+  ["buyPrice", "ราคาซื้อ"],
+  ["minQty", "จำนวนขั้นต่ำ"],
+  ["openingQty", "จำนวนยกมา"],
+  ["openingCost", "ต้นทุนยกมาต่อหน่วย"],
+];
+
+/** ตรวจทุกแถวของไฟล์สินค้า: ยอดยกมาเข้าคลังหลัก รหัสว่างได้รหัสใหม่ตามประเภท */
+export function previewProducts(rows: string[][], map: ImportMapping): { ready: Product[]; problems: ImportProblem[] } {
+  const missing = unmapped(PRODUCT_FIELDS, map);
+  if (missing.length) return { ready: [], problems: missing };
+  const ready: Product[] = [];
+  const problems: ImportProblem[] = [];
+  const taken = new Set(PRODUCTS.map((p) => p.code));
+  const fresh = (type: ProductType) => {
+    let code = nextProductCode(type);
+    const head = code.slice(0, 2);
+    while (taken.has(code)) code = head + (Number(code.slice(2)) + 1);
+    return code;
+  };
+  rows.slice(1).forEach((r, i) => {
+    const row = i + 2;
+    const get = (k: string) => cellOf(r, map, k);
+    const type = get("type") as ProductType;
+    if (!PRODUCT_TYPES.includes(type)) return problems.push({ row, message: "ประเภทสินค้าต้องเป็น บริการ ไม่นับสต็อก หรือ นับสต็อก" });
+    if (!get("unit")) return problems.push({ row, message: "ใส่หน่วยนับ" });
+    const n: Record<string, number> = {};
+    for (const [k, label] of NUMBERS) {
+      n[k] = numberCell(get(k));
+      if (Number.isNaN(n[k])) return problems.push({ row, message: notNumber(label) });
+    }
+    if (n.openingQty > 0 && type !== "นับสต็อก") return problems.push({ row, message: "ยอดยกมาใส่ได้เฉพาะสินค้านับสต็อก" });
+    const code = get("code") || fresh(type);
+    if (taken.has(code)) return problems.push({ row, message: \`รหัส \${code} มีอยู่แล้ว\` });
+    const p: Product = {
+      code,
+      name: get("name"),
+      type,
+      category: get("category"),
+      unit: get("unit"),
+      units: [],
+      barcode: get("barcode"),
+      salePrice: n.salePrice,
+      buyPrice: n.buyPrice,
+      minQty: n.minQty,
+      opening: n.openingQty > 0 ? [{ warehouse: WAREHOUSES[0].code, qty: n.openingQty, cost: n.openingCost || n.buyPrice }] : [],
+      description: get("description"),
+    };
+    const e = productErrors(p);
+    if (Object.keys(e).length) return problems.push({ row, message: Object.values(e)[0] });
+    taken.add(code);
+    ready.push(p);
+  });
+  return { ready, problems };
+}
+
+export function importProducts(list: Product[]): number {
+  return commit(() => list.map((p) => createProduct(p)).length);
+}
 `,
 
   "iv/products.tsx": `import { useState } from "react";
-import { Download, Plus, Trash2 } from "lucide-react";
+import { Download, FileUp, Plus, Trash2 } from "lucide-react";
 import { Badge, Button, FIELD, Note, Segmented } from "../ui";
 import { DataTable, Field, FormModal, downloadCsv, money, notify, useData } from "../kit";
 import type { Column } from "../kit";
@@ -18981,7 +19060,16 @@ import { DOCS, KIND_LABEL, PRODUCTS, PRODUCT_TYPES, TODAY, WAREHOUSES, avgCost, 
 import type { Product, ProductType } from "../sl/data";
 import { ActionMenu, Num, Pick, Txt, has } from "../sl/docs";
 import type { Open } from "../sl/docs";
-import { nextProductCode } from "./data";
+import { ImportWizard } from "../sl/importer";
+import { PRODUCT_FIELDS, importProducts, nextProductCode, previewProducts } from "./data";
+
+/** แบบฟอร์มนำเข้าสินค้า: หัวตารางตามช่องข้อมูล และตัวอย่างสามแถว */
+const PRODUCT_SAMPLE: string[][] = [
+  PRODUCT_FIELDS.map((f) => f.label),
+  ["", "สายไฟ VCT 2x1.5 ตัวอย่าง", "นับสต็อก", "อุปกรณ์ไฟฟ้า", "ม้วน", "1,450", "1,100", "", "5", "20", "1,080", "ม้วนละ 100 เมตร"],
+  ["", "ถุงมือผ้าตัวอย่าง", "ไม่นับสต็อก", "วัสดุสิ้นเปลือง", "โหล", "120", "85", "", "", "", "", ""],
+  ["", "ค่าบริการตรวจเช็กระบบไฟ", "บริการ", "บริการ", "ครั้ง", "2,500", "", "", "", "", "", ""],
+];
 
 /**
  * สินค้าและบริการ — ทะเบียนสินค้าที่ทุกเอกสารซื้อขายเลือกใช้: ประเภท (นับสต็อก ไม่นับสต็อก บริการ)
@@ -19239,6 +19327,7 @@ export function ProductsSection({ open, onCard }: { open: Open; onCard: (code: s
   const [q, setQ] = useState("");
   const [form, setForm] = useState<{ code?: string } | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
   const live = (p: Product) => p.active !== false;
   const inTab = (p: Product, t: string) => (t === "ทั้งหมด" ? live(p) : t === "ปิดใช้งาน" ? !live(p) : live(p) && p.type === t);
   const needle = q.trim().toLowerCase();
@@ -19287,10 +19376,32 @@ export function ProductsSection({ open, onCard }: { open: Open; onCard: (code: s
         >
           ส่งออก Excel
         </Button>
+        <Button variant="secondary" icon={<FileUp size={14} />} onClick={() => setImporting(true)}>
+          นำเข้ารายการสินค้า
+        </Button>
         <Button icon={<Plus size={14} />} onClick={() => setForm({})}>
           เพิ่มสินค้า
         </Button>
       </div>
+      {importing && (
+        <ImportWizard<Product>
+          title="นำเข้ารายการสินค้าจาก Excel"
+          fields={PRODUCT_FIELDS}
+          template="แบบฟอร์มนำเข้าสินค้า.csv"
+          sample={PRODUCT_SAMPLE}
+          preview={previewProducts}
+          columns={[
+            { label: "รหัส", cell: (p) => p.code },
+            { label: "ชื่อสินค้า", cell: (p) => p.name },
+            { label: "ประเภท", cell: (p) => p.type },
+            { label: "หน่วย", cell: (p) => p.unit },
+            { label: "ราคาขาย", cell: (p) => money(p.salePrice) },
+            { label: "ยอดยกมา", cell: (p) => (p.opening[0] ? \`\${p.opening[0].qty} \${p.unit}\` : "—") },
+          ]}
+          onImport={importProducts}
+          onClose={() => setImporting(false)}
+        />
+      )}
       <DataTable
         rows={rows}
         columns={columns}
@@ -54250,14 +54361,22 @@ export function Shell({
 `,
 
   "sl/contacts.tsx": `import { useState } from "react";
-import { Download, Plus, UserPlus } from "lucide-react";
+import { Download, FileUp, Plus, UserPlus } from "lucide-react";
 import { Badge, Button, FIELD, Note, Segmented } from "../ui";
 import { DataTable, Field, FormModal, downloadCsv, money, notify, useData } from "../kit";
 import type { Column } from "../kit";
-import { CONTACTS, CONTACT_KINDS, DOCS, KIND_LABEL, TODAY, contactErrors, contactOf, createContact, docTotals, nextContactCode, outstanding, thaiDate, updateContact } from "./data";
+import { CONTACTS, CONTACT_FIELDS, CONTACT_KINDS, DOCS, KIND_LABEL, TODAY, contactErrors, contactOf, createContact, docTotals, importContacts, nextContactCode, outstanding, previewContacts, thaiDate, updateContact } from "./data";
 import type { Contact, ContactKind } from "./data";
 import { Area, Num, Pick, StatusBadge, Txt, has } from "./docs";
 import type { Open } from "./docs";
+import { ImportWizard } from "./importer";
+
+/** แบบฟอร์มนำเข้ารายชื่อ: หัวตารางตามช่องข้อมูล และตัวอย่างสองแถว */
+const CONTACT_SAMPLE: string[][] = [
+  CONTACT_FIELDS.map((f) => f.label),
+  ["ลูกค้า", "นิติบุคคล", "", "บริษัท ตัวอย่างนำเข้า จำกัด", "0105565012341", "สำนักงานใหญ่", "88 ถนนตัวอย่าง แขวงตัวอย่าง เขตตัวอย่าง กรุงเทพมหานคร 10110", "คุณนำเข้า", "02-111-2222", "import@example.com", "30"],
+  ["ผู้จำหน่าย", "บุคคลธรรมดา", "", "นายช่าง ตัวอย่าง", "3100100123451", "", "9 หมู่ 1 ตำบลตัวอย่าง อำเภอเมือง นนทบุรี 11000", "", "081-000-0000", "", "15"],
+];
 
 /**
  * สมุดรายชื่อ — ลูกค้าและผู้จำหน่ายในที่เดียว เพราะรายเดียวกันอาจเป็นทั้งสองฝั่ง
@@ -54432,6 +54551,7 @@ export function ContactsSection({ open }: { open: Open }) {
   const [q, setQ] = useState("");
   const [viewing, setViewing] = useState<string | null>(null);
   const [form, setForm] = useState<{ code?: string } | null>(null);
+  const [importing, setImporting] = useState(false);
   const needle = q.trim().toLowerCase();
   const rows = CONTACTS.filter(
     (c) =>
@@ -54470,10 +54590,32 @@ export function ContactsSection({ open }: { open: Open }) {
         >
           ส่งออก Excel
         </Button>
+        <Button variant="secondary" icon={<FileUp size={14} />} onClick={() => setImporting(true)}>
+          นำเข้ารายชื่อ
+        </Button>
         <Button icon={<Plus size={14} />} onClick={() => setForm({})}>
           สร้างผู้ติดต่อ
         </Button>
       </div>
+      {importing && (
+        <ImportWizard<Contact>
+          title="นำเข้ารายชื่อจาก Excel"
+          fields={CONTACT_FIELDS}
+          template="แบบฟอร์มนำเข้ารายชื่อ.csv"
+          sample={CONTACT_SAMPLE}
+          preview={previewContacts}
+          columns={[
+            { label: "รหัส", cell: (c) => c.code },
+            { label: "ประเภท", cell: (c) => c.kind },
+            { label: "ชื่อ", cell: (c) => c.name },
+            { label: "เลขประจำตัวผู้เสียภาษี", cell: (c) => c.taxId || "—" },
+            { label: "สาขา", cell: (c) => c.branch || "—" },
+            { label: "เครดิต (วัน)", cell: (c) => String(c.creditDays) },
+          ]}
+          onImport={importContacts}
+          onClose={() => setImporting(false)}
+        />
+      )}
       <DataTable rows={rows} columns={columns} getId={(c) => c.code} onOpen={(c) => setViewing(c.code)} empty="ไม่พบผู้ติดต่อที่ตรงกับเงื่อนไข" />
       {CONTACTS.length > 0 && <Note tone="info">กดชื่อเพื่อดูเอกสารทั้งหมดของรายนั้น ยอดค้างรับและค้างจ่ายคิดจากเอกสารที่ยังไม่ชำระ</Note>}
       <FormModal open={viewing !== null} size="lg" title="ผู้ติดต่อ" onClose={() => setViewing(null)}>
@@ -54621,6 +54763,147 @@ export function nextContactCode(kind: ContactKind): string {
   const prefix = kind === "ผู้จำหน่าย" ? "V" : "C";
   const n = CONTACTS.filter((c) => c.code.startsWith(prefix + "-")).map((c) => Number(c.code.slice(2)) || 0);
   return \`\${prefix}-\${String(Math.max(0, ...n) + 1).padStart(3, "0")}\`;
+}
+
+/* ------------------------------------------------- import from a spreadsheet */
+
+/** อ่าน CSV ที่บันทึกจาก Excel: ช่องในเครื่องหมายคำพูดมีจุลภาคและขึ้นบรรทัดได้ แถวว่างถูกข้าม */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  const src = text.replace(/^﻿/, "");
+  const end = () => {
+    row.push(cell);
+    if (row.some((c) => c !== "")) rows.push(row);
+    row = [];
+    cell = "";
+  };
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"' && src[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\\n" || ch === "\\r") {
+      if (ch === "\\r" && src[i + 1] === "\\n") i++;
+      end();
+    } else cell += ch;
+  }
+  if (cell !== "" || row.length) end();
+  return rows;
+}
+
+/** ช่องข้อมูลที่นำเข้าได้ ชื่อหัวคอลัมน์ที่จับคู่ให้เอง และช่องที่ต้องมี */
+export type ImportField = { key: string; label: string; required?: boolean; aliases: string[] };
+export type ImportProblem = { row: number; message: string };
+/** ช่องข้อมูล → ลำดับคอลัมน์ในไฟล์ (-1 = ไม่ได้จับคู่) */
+export type ImportMapping = Record<string, number>;
+
+const norm = (s: string) => s.trim().toLowerCase().replace(/\\s+/g, " ");
+
+/** จับคู่หัวคอลัมน์กับช่องข้อมูลจากชื่อ ไม่สนช่องว่างและตัวพิมพ์ คอลัมน์หนึ่งใช้ได้ครั้งเดียว */
+export function guessMapping(header: string[], fields: ImportField[]): ImportMapping {
+  const used = new Set<number>();
+  const map: ImportMapping = {};
+  for (const f of fields) {
+    const names = [f.label, ...f.aliases].map(norm);
+    const i = header.findIndex((h, j) => !used.has(j) && names.includes(norm(h)));
+    map[f.key] = i;
+    if (i >= 0) used.add(i);
+  }
+  return map;
+}
+
+/** ช่องที่ต้องมีแต่ยังไม่ได้จับคู่ */
+export function unmapped(fields: ImportField[], map: ImportMapping): ImportProblem[] {
+  const missing = fields.filter((f) => f.required && !(map[f.key] >= 0));
+  return missing.length ? [{ row: 1, message: \`จับคู่คอลัมน์ \${missing.map((f) => f.label).join(", ")} ก่อน\` }] : [];
+}
+
+/** ค่าของช่องในแถว ตามคอลัมน์ที่จับคู่ไว้ */
+export const cellOf = (row: string[], map: ImportMapping, key: string) => (map[key] >= 0 ? (row[map[key]] ?? "").trim() : "");
+
+/** ตัวเลขจากช่องในไฟล์: "1,250.50" → 1250.5 · ว่าง → 0 · อ่านไม่ได้ → NaN */
+export function numberCell(v: string): number {
+  const s = v.replace(/[,\\s]/g, "");
+  if (!s) return 0;
+  return /^-?\\d+(\\.\\d+)?$/.test(s) ? Number(s) : NaN;
+}
+
+export const notNumber = (label: string) => \`\${label}\${label.endsWith(")") ? " " : ""}ต้องเป็นตัวเลข\`;
+
+export const CONTACT_FIELDS: ImportField[] = [
+  { key: "kind", label: "ประเภทผู้ติดต่อ", required: true, aliases: ["ประเภท", "type"] },
+  { key: "entity", label: "นิติบุคคลหรือบุคคลธรรมดา", aliases: ["ประเภทบุคคล", "entity"] },
+  { key: "code", label: "รหัสผู้ติดต่อ", aliases: ["รหัส", "code"] },
+  { key: "name", label: "ชื่อ", required: true, aliases: ["ชื่อผู้ติดต่อ", "ชื่อลูกค้า", "ชื่อผู้จำหน่าย", "name"] },
+  { key: "taxId", label: "เลขประจำตัวผู้เสียภาษี", aliases: ["เลขผู้เสียภาษี", "tax id", "taxid"] },
+  { key: "branch", label: "สำนักงานใหญ่หรือสาขา", aliases: ["สาขา", "branch"] },
+  { key: "address", label: "ที่อยู่", aliases: ["address"] },
+  { key: "contactName", label: "ผู้ติดต่อ", aliases: ["ชื่อผู้ประสานงาน", "contact"] },
+  { key: "phone", label: "เบอร์โทร", aliases: ["โทรศัพท์", "phone"] },
+  { key: "email", label: "อีเมล", aliases: ["email", "e-mail"] },
+  { key: "creditDays", label: "เครดิต (วัน)", aliases: ["เครดิต", "credit"] },
+];
+
+/** ตรวจทุกแถวของไฟล์รายชื่อ: แถวที่ผ่านได้รหัสใหม่ต่อจากรหัสล่าสุด แถวที่ไม่ผ่านบอกเหตุผล */
+export function previewContacts(rows: string[][], map: ImportMapping): { ready: Contact[]; problems: ImportProblem[] } {
+  const missing = unmapped(CONTACT_FIELDS, map);
+  if (missing.length) return { ready: [], problems: missing };
+  const ready: Contact[] = [];
+  const problems: ImportProblem[] = [];
+  const taken = new Set(CONTACTS.map((c) => c.code));
+  const fresh = (kind: ContactKind) => {
+    const prefix = kind === "ผู้จำหน่าย" ? "V" : "C";
+    const n = [...taken].filter((c) => c.startsWith(prefix + "-")).map((c) => Number(c.slice(2)) || 0);
+    return \`\${prefix}-\${String(Math.max(0, ...n) + 1).padStart(3, "0")}\`;
+  };
+  rows.slice(1).forEach((r, i) => {
+    const row = i + 2;
+    const get = (k: string) => cellOf(r, map, k);
+    const kind = get("kind") as ContactKind;
+    if (!CONTACT_KINDS.includes(kind)) return problems.push({ row, message: "ประเภทผู้ติดต่อต้องเป็น ลูกค้า ผู้จำหน่าย หรือ ลูกค้าและผู้จำหน่าย" });
+    const credit = numberCell(get("creditDays"));
+    if (Number.isNaN(credit)) return problems.push({ row, message: notNumber("เครดิต (วัน)") });
+    // Excel ตัดเลข 0 หน้าเลขผู้เสียภาษีที่พิมพ์เป็นตัวเลข เหลือ 12 หลัก
+    const digits = get("taxId").replace(/\\D/g, "");
+    const taxId = digits.length === 12 ? "0" + digits : digits;
+    const entityText = get("entity");
+    if (entityText && entityText !== "นิติบุคคล" && entityText !== "บุคคลธรรมดา") return problems.push({ row, message: "ใส่ นิติบุคคล หรือ บุคคลธรรมดา" });
+    const entity = (entityText || (taxId ? "นิติบุคคล" : "บุคคลธรรมดา")) as Contact["entity"];
+    const code = get("code") || fresh(kind);
+    if (taken.has(code)) return problems.push({ row, message: \`รหัส \${code} มีอยู่แล้ว\` });
+    const c: Contact = {
+      code,
+      kind,
+      entity,
+      name: get("name"),
+      taxId,
+      branch: get("branch") || (entity === "นิติบุคคล" ? "สำนักงานใหญ่" : ""),
+      address: get("address"),
+      contactName: get("contactName"),
+      phone: get("phone"),
+      email: get("email"),
+      creditDays: credit,
+    };
+    const e = contactErrors(c);
+    if (Object.keys(e).length) return problems.push({ row, message: Object.values(e)[0] });
+    taken.add(code);
+    ready.push(c);
+  });
+  return { ready, problems };
+}
+
+export function importContacts(list: Contact[]): number {
+  return commit(() => list.map((c) => createContact(c)).length);
 }
 
 /* ------------------------------------------------------- products, stock */
@@ -57325,6 +57608,276 @@ export function useTotals(kind: DocKind) {
     // v is the data version: the arrays are mutated in place
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, v]);
+}
+`,
+
+  "sl/importer.tsx": `import { useMemo, useState } from "react";
+import { Download, FileSpreadsheet, Upload } from "lucide-react";
+import { Badge, Button, Note } from "../ui";
+import { FormModal, Wizard, downloadCsv, notify } from "../kit";
+import { parseCsv, unmapped, guessMapping } from "./data";
+import type { ImportField, ImportMapping, ImportProblem } from "./data";
+import { Pick } from "./docs";
+
+/**
+ * นำเข้าจากไฟล์ Excel สามขั้นแบบที่ SME คุ้น: อัปโหลดไฟล์ → จับคู่หัวคอลัมน์ →
+ * ตรวจสอบและนำเข้า อ่านได้ทั้ง .xlsx และ .csv โดยไม่ต้องลงโปรแกรมเพิ่ม
+ * ใช้ร่วมกันระหว่างสมุดรายชื่อและสินค้า
+ */
+
+/* ------------------------------------------------------- reading the file */
+
+const u16 = (b: Uint8Array, i: number) => b[i] | (b[i + 1] << 8);
+const u32 = (b: Uint8Array, i: number) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
+
+/** ไฟล์ข้างในไฟล์ zip (xlsx คือ zip ของ XML) — แตกเฉพาะชื่อที่ขอ */
+async function unzip(buf: Uint8Array, wanted: (name: string) => boolean): Promise<Map<string, string>> {
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+    if (u32(buf, i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error("ไฟล์ .xlsx เสียหรือไม่ใช่ไฟล์ Excel");
+  const count = u16(buf, eocd + 10);
+  let p = u32(buf, eocd + 16);
+  const out = new Map<string, string>();
+  for (let n = 0; n < count; n++) {
+    if (u32(buf, p) !== 0x02014b50) throw new Error("ไฟล์ .xlsx เสียหรือไม่ใช่ไฟล์ Excel");
+    const method = u16(buf, p + 10);
+    const size = u32(buf, p + 20);
+    const nameLen = u16(buf, p + 28);
+    const next = p + 46 + nameLen + u16(buf, p + 30) + u16(buf, p + 32);
+    const name = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nameLen));
+    const local = u32(buf, p + 42);
+    p = next;
+    if (!wanted(name)) continue;
+    const start = local + 30 + u16(buf, local + 26) + u16(buf, local + 28);
+    const raw = buf.slice(start, start + size);
+    const bytes = method === 0 ? raw : new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+    out.set(name, new TextDecoder().decode(bytes));
+  }
+  return out;
+}
+
+/** "AB12" → 27 (ลำดับคอลัมน์เริ่ม 0) */
+const columnOf = (ref: string) => [...ref.replace(/\\d+/g, "")].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+
+/** แผ่นงานแรกของไฟล์ .xlsx เป็นตาราง ข้อความตามที่เห็นใน Excel */
+async function readXlsx(buf: Uint8Array): Promise<string[][]> {
+  const files = await unzip(buf, (n) => n === "xl/workbook.xml" || n === "xl/_rels/workbook.xml.rels" || n === "xl/sharedStrings.xml" || n.startsWith("xl/worksheets/"));
+  const xml = (name: string) => new DOMParser().parseFromString(files.get(name) ?? "<x/>", "application/xml");
+  const book = xml("xl/workbook.xml");
+  const first = book.getElementsByTagName("sheet")[0];
+  if (!first) throw new Error("ไม่พบแผ่นงานในไฟล์");
+  const rid = first.getAttribute("r:id");
+  const rel = [...xml("xl/_rels/workbook.xml.rels").getElementsByTagName("Relationship")].find((r) => r.getAttribute("Id") === rid);
+  const target = (rel?.getAttribute("Target") ?? "").replace(/^\\/?(xl\\/)?/, "");
+  const sheet = xml(\`xl/\${target}\`);
+  const shared = [...xml("xl/sharedStrings.xml").getElementsByTagName("si")].map((si) => [...si.getElementsByTagName("t")].map((t) => t.textContent ?? "").join(""));
+  const rows: string[][] = [];
+  for (const r of sheet.getElementsByTagName("row")) {
+    const row: string[] = [];
+    for (const c of r.getElementsByTagName("c")) {
+      const at = columnOf(c.getAttribute("r") ?? "A1");
+      const t = c.getAttribute("t");
+      const v = c.getElementsByTagName("v")[0]?.textContent ?? "";
+      const text = t === "s" ? (shared[Number(v)] ?? "") : t === "inlineStr" ? [...c.getElementsByTagName("t")].map((x) => x.textContent ?? "").join("") : t === "b" ? (v === "1" ? "TRUE" : "FALSE") : v;
+      while (row.length < at) row.push("");
+      row[at] = text;
+    }
+    if (row.some((x) => x.trim() !== "")) rows.push(row.map((x) => x ?? ""));
+  }
+  return rows;
+}
+
+/** ตารางจากไฟล์ที่เลือก: .xlsx หรือ .csv */
+export async function readSheet(file: File): Promise<string[][]> {
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".csv")) return parseCsv(await file.text());
+  if (name.endsWith(".xlsx")) return readXlsx(new Uint8Array(await file.arrayBuffer()));
+  if (name.endsWith(".xls")) throw new Error("ไฟล์ .xls รุ่นเก่าอ่านไม่ได้ เปิดใน Excel แล้วบันทึกเป็น .xlsx หรือ .csv ก่อน");
+  throw new Error("ใช้ไฟล์ Excel (.xlsx) หรือ .csv");
+}
+
+/* --------------------------------------------------------------- wizard */
+
+export function ImportWizard<T>({
+  title,
+  fields,
+  template,
+  sample,
+  preview,
+  columns,
+  onImport,
+  onClose,
+}: {
+  title: string;
+  fields: ImportField[];
+  /** ชื่อไฟล์แบบฟอร์มที่ดาวน์โหลด */
+  template: string;
+  /** หัวตารางและแถวตัวอย่างของแบบฟอร์ม */
+  sample: string[][];
+  preview: (rows: string[][], map: ImportMapping) => { ready: T[]; problems: ImportProblem[] };
+  columns: { label: string; cell: (t: T) => string }[];
+  onImport: (ready: T[]) => number;
+  onClose: () => void;
+}) {
+  const [rows, setRows] = useState<string[][]>([]);
+  const [fileName, setFileName] = useState("");
+  const [problem, setProblem] = useState("");
+  const [map, setMap] = useState<ImportMapping>({});
+  const header = rows[0] ?? [];
+  const take = (name: string, table: string[][]) => {
+    setFileName(name);
+    setRows(table);
+    setMap(guessMapping(table[0] ?? [], fields));
+    setProblem("");
+  };
+  const result = useMemo(() => (rows.length ? preview(rows, map) : { ready: [], problems: [] }), [rows, map, preview]);
+  const columnOptions = [{ value: "-1", label: "— ไม่นำเข้า —" }, ...header.map((h, i) => ({ value: String(i), label: \`\${String.fromCharCode(65 + (i % 26))}: \${h || "(ไม่มีหัวคอลัมน์)"}\` }))];
+
+  return (
+    <FormModal open size="xl" title={title} subtitle="รองรับไฟล์ Excel (.xlsx) และ .csv" onClose={onClose}>
+      <Wizard
+        doneLabel={\`นำเข้า \${result.ready.length} แถว\`}
+        onCancel={onClose}
+        onDone={() => {
+          const n = onImport(result.ready);
+          notify(\`นำเข้าแล้ว \${n} แถว\`);
+          onClose();
+        }}
+        steps={[
+          {
+            title: "อัปโหลดไฟล์",
+            validate: (): Record<string, string> => (rows.length >= 2 ? {} : { file: "เลือกไฟล์ที่มีหัวตารางและข้อมูลอย่างน้อยหนึ่งแถว" }),
+            render: (errors) => (
+              <div className="space-y-4 text-[13px]">
+                <ol className="grid gap-3 sm:grid-cols-2">
+                  <li className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                    <p className="font-semibold">ขั้นตอนที่ 1 เลือกแบบฟอร์ม</p>
+                    <p className="mb-2 text-slate-500">ใช้ไฟล์ของคุณเองได้ หรือดาวน์โหลดแบบฟอร์มที่มีหัวตารางและตัวอย่าง</p>
+                    <Button variant="secondary" icon={<Download size={14} />} onClick={() => downloadCsv(template, sample[0], sample.slice(1))}>
+                      ดาวน์โหลดแบบฟอร์ม
+                    </Button>
+                  </li>
+                  <li className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                    <p className="font-semibold">ขั้นตอนที่ 2 เลือกไฟล์นำเข้า</p>
+                    <p className="mb-2 text-slate-500">.xlsx หรือ .csv ไม่เกิน 5 MB ระบบอ่านแผ่นงานแรก</p>
+                    <div className="flex flex-wrap gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3.5 py-2 font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+                        <Upload size={14} />
+                        เลือกไฟล์
+                        <input
+                          type="file"
+                          accept=".xlsx,.csv,.xls"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = "";
+                            if (!file) return;
+                            if (file.size > 5 * 1024 * 1024) return setProblem("ไฟล์ต้องไม่เกิน 5 MB");
+                            try {
+                              take(file.name, await readSheet(file));
+                            } catch (err) {
+                              setProblem((err as Error).message);
+                            }
+                          }}
+                        />
+                      </label>
+                      <Button variant="ghost" onClick={() => take("ข้อมูลตัวอย่าง", sample)}>
+                        ลองด้วยข้อมูลตัวอย่าง
+                      </Button>
+                    </div>
+                  </li>
+                </ol>
+                {fileName && (
+                  <p className="flex items-center gap-2 text-slate-600">
+                    <FileSpreadsheet size={15} className="text-emerald-600" />
+                    {fileName} · {Math.max(0, rows.length - 1)} แถวข้อมูล · {header.length} คอลัมน์
+                  </p>
+                )}
+                {(problem || errors.file) && <Note tone="bad">{problem || errors.file}</Note>}
+              </div>
+            ),
+          },
+          {
+            title: "จับคู่หัวคอลัมน์",
+            validate: (): Record<string, string> => {
+              const missing = unmapped(fields, map);
+              return missing.length ? { map: missing[0].message } : {};
+            },
+            render: (errors) => (
+              <div className="space-y-3 text-[13px]">
+                <p className="text-slate-500">ระบบจับคู่จากชื่อหัวคอลัมน์ให้แล้ว ตรวจและแก้ได้ ช่องที่มี * ต้องจับคู่</p>
+                <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+                  {fields.map((f) => (
+                    <div key={f.key} className="grid grid-cols-[1fr_1.2fr] items-center gap-2">
+                      <span>
+                        {f.label}
+                        {f.required && <span className="text-rose-600"> *</span>}
+                      </span>
+                      <Pick value={String(map[f.key] ?? -1)} onChange={(v) => setMap((m) => ({ ...m, [f.key]: Number(v) }))} options={columnOptions} />
+                    </div>
+                  ))}
+                </div>
+                {errors.map && <Note tone="bad">{errors.map}</Note>}
+              </div>
+            ),
+          },
+          {
+            title: "ตรวจสอบและนำเข้า",
+            validate: (): Record<string, string> => (result.ready.length ? {} : { ready: "ไม่มีแถวที่พร้อมนำเข้า แก้ไฟล์ตามเหตุผลด้านล่างแล้วเลือกใหม่" }),
+            render: (errors) => (
+              <div className="space-y-3 text-[13px]">
+                <div className="flex flex-wrap gap-2">
+                  <Badge tone="ok">พร้อมนำเข้า {result.ready.length} แถว</Badge>
+                  {result.problems.length > 0 && <Badge tone="bad">ข้าม {result.problems.length} แถว</Badge>}
+                </div>
+                {result.problems.length > 0 && (
+                  <div className="max-h-40 overflow-y-auto rounded-xl border border-rose-200 bg-rose-50/60 p-3 dark:border-rose-900 dark:bg-rose-950/20">
+                    {result.problems.map((p) => (
+                      <p key={\`\${p.row}-\${p.message}\`} className="text-rose-700 dark:text-rose-300">
+                        แถว {p.row}: {p.message}
+                      </p>
+                    ))}
+                  </div>
+                )}
+                {result.ready.length > 0 && (
+                  <div className="max-h-72 overflow-auto rounded-xl border border-slate-200 dark:border-slate-700">
+                    <table className="w-full min-w-[640px] text-[12.5px]">
+                      <thead className="sticky top-0 bg-slate-50 text-slate-500 dark:bg-slate-800">
+                        <tr>
+                          {columns.map((c) => (
+                            <th key={c.label} className="px-3 py-2 text-left font-medium">
+                              {c.label}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {result.ready.slice(0, 200).map((t, i) => (
+                          <tr key={i}>
+                            {columns.map((c) => (
+                              <td key={c.label} className="px-3 py-1.5">
+                                {c.cell(t)}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {errors.ready && <Note tone="bad">{errors.ready}</Note>}
+              </div>
+            ),
+          },
+        ]}
+      />
+    </FormModal>
+  );
 }
 `,
 

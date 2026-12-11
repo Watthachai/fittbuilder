@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, Plus, Trash2 } from "lucide-react";
+import { Download, FileUp, Plus, Trash2 } from "lucide-react";
 import { Badge, Button, FIELD, Note, Segmented } from "../ui";
 import { DataTable, Field, FormModal, downloadCsv, money, notify, useData } from "../kit";
 import type { Column } from "../kit";
@@ -7,7 +7,16 @@ import { DOCS, KIND_LABEL, PRODUCTS, PRODUCT_TYPES, TODAY, WAREHOUSES, avgCost, 
 import type { Product, ProductType } from "../sl/data";
 import { ActionMenu, Num, Pick, Txt, has } from "../sl/docs";
 import type { Open } from "../sl/docs";
-import { nextProductCode } from "./data";
+import { ImportWizard } from "../sl/importer";
+import { PRODUCT_FIELDS, importProducts, nextProductCode, previewProducts } from "./data";
+
+/** แบบฟอร์มนำเข้าสินค้า: หัวตารางตามช่องข้อมูล และตัวอย่างสามแถว */
+const PRODUCT_SAMPLE: string[][] = [
+  PRODUCT_FIELDS.map((f) => f.label),
+  ["", "สายไฟ VCT 2x1.5 ตัวอย่าง", "นับสต็อก", "อุปกรณ์ไฟฟ้า", "ม้วน", "1,450", "1,100", "", "5", "20", "1,080", "ม้วนละ 100 เมตร"],
+  ["", "ถุงมือผ้าตัวอย่าง", "ไม่นับสต็อก", "วัสดุสิ้นเปลือง", "โหล", "120", "85", "", "", "", "", ""],
+  ["", "ค่าบริการตรวจเช็กระบบไฟ", "บริการ", "บริการ", "ครั้ง", "2,500", "", "", "", "", "", ""],
+];
 
 /**
  * สินค้าและบริการ — ทะเบียนสินค้าที่ทุกเอกสารซื้อขายเลือกใช้: ประเภท (นับสต็อก ไม่นับสต็อก บริการ)
@@ -265,6 +274,7 @@ export function ProductsSection({ open, onCard }: { open: Open; onCard: (code: s
   const [q, setQ] = useState("");
   const [form, setForm] = useState<{ code?: string } | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
   const live = (p: Product) => p.active !== false;
   const inTab = (p: Product, t: string) => (t === "ทั้งหมด" ? live(p) : t === "ปิดใช้งาน" ? !live(p) : live(p) && p.type === t);
   const needle = q.trim().toLowerCase();
@@ -313,10 +323,32 @@ export function ProductsSection({ open, onCard }: { open: Open; onCard: (code: s
         >
           ส่งออก Excel
         </Button>
+        <Button variant="secondary" icon={<FileUp size={14} />} onClick={() => setImporting(true)}>
+          นำเข้ารายการสินค้า
+        </Button>
         <Button icon={<Plus size={14} />} onClick={() => setForm({})}>
           เพิ่มสินค้า
         </Button>
       </div>
+      {importing && (
+        <ImportWizard<Product>
+          title="นำเข้ารายการสินค้าจาก Excel"
+          fields={PRODUCT_FIELDS}
+          template="แบบฟอร์มนำเข้าสินค้า.csv"
+          sample={PRODUCT_SAMPLE}
+          preview={previewProducts}
+          columns={[
+            { label: "รหัส", cell: (p) => p.code },
+            { label: "ชื่อสินค้า", cell: (p) => p.name },
+            { label: "ประเภท", cell: (p) => p.type },
+            { label: "หน่วย", cell: (p) => p.unit },
+            { label: "ราคาขาย", cell: (p) => money(p.salePrice) },
+            { label: "ยอดยกมา", cell: (p) => (p.opening[0] ? `${p.opening[0].qty} ${p.unit}` : "—") },
+          ]}
+          onImport={importProducts}
+          onClose={() => setImporting(false)}
+        />
+      )}
       <DataTable
         rows={rows}
         columns={columns}

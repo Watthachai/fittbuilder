@@ -51,7 +51,8 @@ describe("money on a document", () => {
       lines: [{ qty: 2, price: 1500 }, { qty: 1, price: 500 }],
       priceMode: "ไม่รวมภาษี", vat: true, discount: { type: "%", value: 10 }, whtRate: 3,
     });
-    expect(t).toEqual({ subtotal: 3500, discount: 350, afterDiscount: 3150, vatBase: 3150, vat: 220.5, total: 3370.5, wht: 94.5, payable: 3276 });
+    // the whole 3,150 is taxed and withheld on, nothing is VAT-free
+    expect(t).toEqual({ subtotal: 3500, discount: 350, afterDiscount: 3150, vatBase: 3150, taxable: 3150, exempt: 0, vat: 220.5, total: 3370.5, whtBase: 3150, wht: 94.5, payable: 3276 });
   });
 
   it("carves VAT out of a VAT-inclusive price and takes a baht discount as given", () => {

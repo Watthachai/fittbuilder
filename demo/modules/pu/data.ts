@@ -1,5 +1,5 @@
 import { commit } from "../kit";
-import { CONTACTS, DOCS, TODAY, contactOf, docTotals, findDoc, isSupplier, taxIdProblem } from "../sl/data";
+import { CONTACTS, DOCS, TODAY, contactOf, docTotals, findDoc, isSupplier, lineNets, taxIdProblem, whtRateOf } from "../sl/data";
 import type { DocInput } from "../sl/data";
 import type { BillReading } from "./reader";
 
@@ -40,7 +40,7 @@ export const WHT_CERTS: WhtCert[] = [];
 export function whtCertErrors(source: string): string | null {
   const d = findDoc(source);
   if (!d || !["RI", "EXP"].includes(d.kind) || d.status === "ยกเลิก") return `${source} ไม่ใช่ใบรับสินค้าหรือค่าใช้จ่ายที่ใช้งานอยู่`;
-  if (!d.whtRate) return `${source} ไม่ได้หัก ณ ที่จ่าย`;
+  if (!docTotals(d).wht) return `${source} ไม่ได้หัก ณ ที่จ่าย`;
   if (WHT_CERTS.some((c) => c.source === source && c.status !== "ยกเลิก")) return `หนังสือรับรองของ ${source} ออกแล้ว`;
   return null;
 }
@@ -65,8 +65,8 @@ export function issueWhtCert(input: { source: string; income: string; date: stri
       form: c.entity === "นิติบุคคล" ? "ภ.ง.ด.53" : "ภ.ง.ด.3",
       source: d.no,
       income: input.income,
-      rate: d.whtRate,
-      base: t.vatBase,
+      rate: whtRateOf(d),
+      base: t.whtBase,
       tax: t.wht,
       status: "ออกแล้ว",
     };
@@ -85,7 +85,7 @@ export function voidWhtCert(no: string): WhtCert {
 }
 
 /** เอกสารซื้อที่หักภาษีไว้แต่ยังไม่ได้ออกหนังสือรับรอง */
-export const pendingWht = () => DOCS.filter((d) => (d.kind === "RI" || d.kind === "EXP") && d.whtRate > 0 && d.status !== "ยกเลิก" && whtCertErrors(d.no) === null);
+export const pendingWht = () => DOCS.filter((d) => (d.kind === "RI" || d.kind === "EXP") && docTotals(d).wht > 0 && d.status !== "ยกเลิก" && whtCertErrors(d.no) === null);
 
 /** ยอดรวมของเดือนแยกตามแบบ — ตัวเลขที่ยื่น ภ.ง.ด.3 และ ภ.ง.ด.53 */
 export function whtSummary(month: string): { form: WhtForm; count: number; base: number; tax: number }[] {
@@ -317,15 +317,14 @@ export function expensesByCategory(from: string, to: string): { category: string
   const m = new Map<string, { amount: number; count: number }>();
   for (const d of DOCS) {
     if (d.kind !== "EXP" || d.status === "ยกเลิก" || d.date < from || d.date > to) continue;
-    const t = docTotals(d);
-    const share = t.subtotal ? t.vatBase / t.subtotal : 0;
-    for (const l of d.lines) {
+    const nets = lineNets(d);
+    d.lines.forEach((l, i) => {
       const key = l.category || "ไม่ระบุหมวด";
       const row = m.get(key) ?? { amount: 0, count: 0 };
-      row.amount = round2(row.amount + l.qty * l.price * share);
+      row.amount = round2(row.amount + nets[i]);
       row.count += 1;
       m.set(key, row);
-    }
+    });
   }
   return [...m.entries()].map(([category, v]) => ({ category, ...v })).sort((a, b) => b.amount - a.amount);
 }
@@ -395,7 +394,7 @@ function seed() {
 
   // หนังสือรับรองของค่าใช้จ่ายที่จ่ายแล้ว ใบที่ยังไม่จ่ายรอออกตอนจ่าย
   const incomeOf = (category = "") => (category.startsWith("ค่าขนส่ง") ? "ค่าขนส่ง" : category === "ซ่อมแซมบำรุงรักษา" ? "ค่าจ้างทำของ" : "ค่าบริการ");
-  for (const d of DOCS.filter((x) => x.kind === "EXP" && x.whtRate > 0 && x.payment)) issueWhtCert({ source: d.no, income: incomeOf(d.lines[0]?.category), date: d.payment!.date });
+  for (const d of DOCS.filter((x) => x.kind === "EXP" && docTotals(x).wht > 0 && x.payment)) issueWhtCert({ source: d.no, income: incomeOf(d.lines[0]?.category), date: d.payment!.date });
 }
 
 seed();

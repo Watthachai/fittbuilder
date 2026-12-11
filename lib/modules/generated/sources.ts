@@ -42937,7 +42937,7 @@ export function CategoriesModal({ onClose }: { onClose: () => void }) {
 `,
 
   "pu/data.ts": `import { commit } from "../kit";
-import { CONTACTS, DOCS, TODAY, contactOf, docTotals, findDoc, isSupplier, taxIdProblem } from "../sl/data";
+import { CONTACTS, DOCS, TODAY, contactOf, docTotals, findDoc, isSupplier, lineNets, taxIdProblem, whtRateOf } from "../sl/data";
 import type { DocInput } from "../sl/data";
 import type { BillReading } from "./reader";
 
@@ -42978,7 +42978,7 @@ export const WHT_CERTS: WhtCert[] = [];
 export function whtCertErrors(source: string): string | null {
   const d = findDoc(source);
   if (!d || !["RI", "EXP"].includes(d.kind) || d.status === "ยกเลิก") return \`\${source} ไม่ใช่ใบรับสินค้าหรือค่าใช้จ่ายที่ใช้งานอยู่\`;
-  if (!d.whtRate) return \`\${source} ไม่ได้หัก ณ ที่จ่าย\`;
+  if (!docTotals(d).wht) return \`\${source} ไม่ได้หัก ณ ที่จ่าย\`;
   if (WHT_CERTS.some((c) => c.source === source && c.status !== "ยกเลิก")) return \`หนังสือรับรองของ \${source} ออกแล้ว\`;
   return null;
 }
@@ -43003,8 +43003,8 @@ export function issueWhtCert(input: { source: string; income: string; date: stri
       form: c.entity === "นิติบุคคล" ? "ภ.ง.ด.53" : "ภ.ง.ด.3",
       source: d.no,
       income: input.income,
-      rate: d.whtRate,
-      base: t.vatBase,
+      rate: whtRateOf(d),
+      base: t.whtBase,
       tax: t.wht,
       status: "ออกแล้ว",
     };
@@ -43023,7 +43023,7 @@ export function voidWhtCert(no: string): WhtCert {
 }
 
 /** เอกสารซื้อที่หักภาษีไว้แต่ยังไม่ได้ออกหนังสือรับรอง */
-export const pendingWht = () => DOCS.filter((d) => (d.kind === "RI" || d.kind === "EXP") && d.whtRate > 0 && d.status !== "ยกเลิก" && whtCertErrors(d.no) === null);
+export const pendingWht = () => DOCS.filter((d) => (d.kind === "RI" || d.kind === "EXP") && docTotals(d).wht > 0 && d.status !== "ยกเลิก" && whtCertErrors(d.no) === null);
 
 /** ยอดรวมของเดือนแยกตามแบบ — ตัวเลขที่ยื่น ภ.ง.ด.3 และ ภ.ง.ด.53 */
 export function whtSummary(month: string): { form: WhtForm; count: number; base: number; tax: number }[] {
@@ -43255,15 +43255,14 @@ export function expensesByCategory(from: string, to: string): { category: string
   const m = new Map<string, { amount: number; count: number }>();
   for (const d of DOCS) {
     if (d.kind !== "EXP" || d.status === "ยกเลิก" || d.date < from || d.date > to) continue;
-    const t = docTotals(d);
-    const share = t.subtotal ? t.vatBase / t.subtotal : 0;
-    for (const l of d.lines) {
+    const nets = lineNets(d);
+    d.lines.forEach((l, i) => {
       const key = l.category || "ไม่ระบุหมวด";
       const row = m.get(key) ?? { amount: 0, count: 0 };
-      row.amount = round2(row.amount + l.qty * l.price * share);
+      row.amount = round2(row.amount + nets[i]);
       row.count += 1;
       m.set(key, row);
-    }
+    });
   }
   return [...m.entries()].map(([category, v]) => ({ category, ...v })).sort((a, b) => b.amount - a.amount);
 }
@@ -43333,7 +43332,7 @@ function seed() {
 
   // หนังสือรับรองของค่าใช้จ่ายที่จ่ายแล้ว ใบที่ยังไม่จ่ายรอออกตอนจ่าย
   const incomeOf = (category = "") => (category.startsWith("ค่าขนส่ง") ? "ค่าขนส่ง" : category === "ซ่อมแซมบำรุงรักษา" ? "ค่าจ้างทำของ" : "ค่าบริการ");
-  for (const d of DOCS.filter((x) => x.kind === "EXP" && x.whtRate > 0 && x.payment)) issueWhtCert({ source: d.no, income: incomeOf(d.lines[0]?.category), date: d.payment!.date });
+  for (const d of DOCS.filter((x) => x.kind === "EXP" && docTotals(x).wht > 0 && x.payment)) issueWhtCert({ source: d.no, income: incomeOf(d.lines[0]?.category), date: d.payment!.date });
 }
 
 seed();
@@ -44053,7 +44052,7 @@ function IssueDialog({
                 onChange={setSource}
                 options={docs.map((x) => ({
                   value: x.no,
-                  label: \`\${x.no} · \${contactOf(x.contact)?.name} · หัก \${x.whtRate}% = \${money(docTotals(x).wht)}\`,
+                  label: \`\${x.no} · \${contactOf(x.contact)?.name} · หัก \${whtRateOf(x) ? \`\${whtRateOf(x)}%\` : "ตามรายการ"} = \${money(docTotals(x).wht)}\`,
                 }))}
               />
             </Field>
@@ -56325,6 +56324,14 @@ export const SALESPEOPLE = ["สมชาย ขายเก่ง", "วิไ�
 
 /* ------------------------------------------------------------ settings */
 
+/**
+ * ภาษีมูลค่าเพิ่ม ส่วนลด และหัก ณ ที่จ่าย — คิดทั้งเอกสาร (false) หรือตั้งแยกรายการ (true)
+ * เอกสารเก็บไว้ตั้งแต่สร้าง เปลี่ยนตั้งค่าภายหลังจึงไม่เปลี่ยนยอดเอกสารเก่า
+ */
+export type LineMode = { vat: boolean; discount: boolean; wht: boolean };
+export const DOC_LEVEL: LineMode = { vat: false, discount: false, wht: false };
+
+
 /** วิธีรันเลขที่เอกสาร: ต่อวัน ต่อเดือน ต่อปี หรือเลขต่อเนื่องไม่ขึ้นใหม่ */
 export type NumberFormat = "วัน" | "เดือน" | "ปี" | "ต่อเนื่อง";
 export const NUMBER_FORMATS: { value: NumberFormat; label: string; example: string }[] = [
@@ -56368,6 +56375,8 @@ export const TRADE_SETTINGS = {
   } as Record<DocKind, string>,
   /** ราคาที่เอกสารใหม่เริ่มด้วย */
   priceMode: "ไม่รวมภาษี" as PriceMode,
+  /** ภาษี ส่วนลด และหัก ณ ที่จ่าย คิดทั้งเอกสารหรือแยกรายการ — ตั้งแยกเอกสารขายกับเอกสารซื้อและค่าใช้จ่าย */
+  lineMode: { sales: { ...DOC_LEVEL }, purchase: { ...DOC_LEVEL } } as { sales: LineMode; purchase: LineMode },
   /** แสดงช่องคลังสินค้าบนเอกสาร — ปิดแล้วตัดและรับเข้าคลังหลักเสมอ */
   showWarehouse: true,
   /** ตั้งคลังหลักให้เอกสารใหม่ — ปิดแล้วต้องเลือกคลังเองทุกครั้ง */
@@ -56446,8 +56455,9 @@ export function updateCompany(info: { name: string; address: string; taxId: stri
 }
 
 /** สิ่งที่เอกสารใหม่เริ่มด้วยตามตั้งค่า */
-export function newDocDefaults(kind: DocKind): { priceMode: PriceMode; note: string; warehouse: string } {
+export function newDocDefaults(kind: DocKind): { priceMode: PriceMode; note: string; warehouse: string; lineMode: LineMode } {
   return {
+    lineMode: { ...TRADE_SETTINGS.lineMode[PURCHASE_KINDS.includes(kind) ? "purchase" : "sales"] },
     priceMode: TRADE_SETTINGS.priceMode,
     note: TRADE_SETTINGS.remarks[kind] ?? "",
     warehouse: TRADE_SETTINGS.mainWarehouse || !TRADE_SETTINGS.showWarehouse ? WAREHOUSES[0].code : "",
@@ -56474,7 +56484,8 @@ export const EXPENSE_CATEGORIES: { group: "ค่าใช้จ่าย" | "�
 ];
 export const categoryGroup = (name: string) => EXPENSE_CATEGORIES.find((c) => c.name === name)?.group;
 
-export type Line = { key: string; product: string; name: string; qty: number; unit: string; price: number; category?: string };
+/** discount: ส่วนลดของรายการ (บาท) · vat: รายการนี้มี VAT 7% · wht: อัตราหัก ณ ที่จ่ายของรายการ — ใช้เมื่อเอกสารตั้งแยกรายการ */
+export type Line = { key: string; product: string; name: string; qty: number; unit: string; price: number; category?: string; discount?: number; vat?: boolean; wht?: number };
 export type LineInput = Omit<Line, "key"> & { key?: string };
 export type Payment = { date: string; method: PayMethod; account: string; fee: number; chequeNo?: string };
 export type Allocation = { doc: string; amount: number };
@@ -56494,6 +56505,8 @@ export type Doc = {
   vat: boolean;
   discount: Discount;
   whtRate: number;
+  /** ไม่มี = คิดทั้งเอกสาร */
+  lineMode?: LineMode;
   lines: Line[];
   note: string;
   status: string;
@@ -56526,6 +56539,7 @@ export type DocInput = {
   vat: boolean;
   discount: Discount;
   whtRate: number;
+  lineMode?: LineMode;
   lines: LineInput[];
   note: string;
   payment?: Payment;
@@ -56564,21 +56578,55 @@ export function nextNo(kind: DocKind, date: string): string {
 }
 
 export type Totals = {
+  /** รวมเป็นเงิน — หลังส่วนลดรายการแล้วเมื่อตั้งส่วนลดแยกรายการ */
   subtotal: number;
+  /** ส่วนลดทั้งเอกสาร */
   discount: number;
   afterDiscount: number;
+  /** มูลค่าก่อนภาษีของทั้งเอกสาร (รวมรายการที่ไม่มี VAT) */
   vatBase: number;
+  /** มูลค่าที่คำนวณภาษี */
+  taxable: number;
+  /** มูลค่าที่ไม่มีหรือยกเว้นภาษี */
+  exempt: number;
   vat: number;
   total: number;
+  /** ยอดก่อนภาษีของรายการที่ถูกหัก ณ ที่จ่าย */
+  whtBase: number;
   wht: number;
   payable: number;
 };
+
+type TotalsInput = {
+  lines: { qty: number; price: number; discount?: number; vat?: boolean; wht?: number }[];
+  priceMode: PriceMode;
+  vat: boolean;
+  discount: Discount;
+  whtRate: number;
+  lineMode?: LineMode;
+};
+
+const byLine = (m?: LineMode) => Boolean(m && (m.vat || m.discount || m.wht));
+
+/** ยอดก่อนภาษีของแต่ละรายการ หลังส่วนลดรายการ ส่วนลดทั้งเอกสาร และถอด VAT ออกจากราคาที่รวมภาษี */
+export function lineNets(d: TotalsInput): number[] {
+  const m = d.lineMode ?? DOC_LEVEL;
+  const after = d.lines.map((l) => l.qty * l.price - (m.discount ? (l.discount ?? 0) : 0));
+  const subtotal = after.reduce((n, x) => n + x, 0);
+  const docDiscount = m.discount ? 0 : d.discount.type === "%" ? (subtotal * d.discount.value) / 100 : d.discount.value;
+  const share = subtotal ? (subtotal - docDiscount) / subtotal : 0;
+  return d.lines.map((l, i) => {
+    const taxed = m.vat ? (l.vat ?? true) : d.vat;
+    return after[i] * share * (taxed && d.priceMode === "รวมภาษี" ? 100 / 107 : 1);
+  });
+}
 
 /**
  * ยอดเงินของเอกสาร: รวมรายการ → หักส่วนลด → ภาษีมูลค่าเพิ่ม 7% (บวกเพิ่ม หรือถอดออก
  * จากราคาที่รวมภาษีแล้ว) → หัก ณ ที่จ่ายคิดจากยอดก่อนภาษี → ยอดที่ต้องชำระ
  */
-export function docTotals(d: { lines: { qty: number; price: number }[]; priceMode: PriceMode; vat: boolean; discount: Discount; whtRate: number }): Totals {
+export function docTotals(d: TotalsInput): Totals {
+  if (byLine(d.lineMode)) return lineTotals(d, d.lineMode!);
   const subtotal = round2(d.lines.reduce((n, l) => n + l.qty * l.price, 0));
   const discount = round2(d.discount.type === "%" ? (subtotal * d.discount.value) / 100 : d.discount.value);
   const afterDiscount = round2(subtotal - discount);
@@ -56593,7 +56641,36 @@ export function docTotals(d: { lines: { qty: number; price: number }[]; priceMod
     total = round2(afterDiscount + vat);
   }
   const wht = round2((vatBase * d.whtRate) / 100);
-  return { subtotal, discount, afterDiscount, vatBase, vat, total, wht, payable: round2(total - wht) };
+  return {
+    subtotal, discount, afterDiscount, vatBase, taxable: d.vat ? vatBase : 0, exempt: d.vat ? 0 : vatBase, vat, total,
+    whtBase: d.whtRate ? vatBase : 0, wht, payable: round2(total - wht),
+  };
+}
+
+/** ยอดเงินเมื่อตั้งภาษี ส่วนลด หรือหัก ณ ที่จ่ายแยกรายการ — คิดทีละรายการแล้วรวม */
+function lineTotals(d: TotalsInput, m: LineMode): Totals {
+  const subtotal = round2(d.lines.reduce((n, l) => n + l.qty * l.price - (m.discount ? (l.discount ?? 0) : 0), 0));
+  const discount = m.discount ? 0 : round2(d.discount.type === "%" ? (subtotal * d.discount.value) / 100 : d.discount.value);
+  const afterDiscount = round2(subtotal - discount);
+  const nets = lineNets(d);
+  const taxed = d.lines.map((l) => (m.vat ? (l.vat ?? true) : d.vat));
+  const rate = d.lines.map((l) => (m.wht ? (l.wht ?? 0) : d.whtRate));
+  const sum = (f: (i: number) => number) => d.lines.reduce((n, _, i) => n + f(i), 0);
+  const taxable = round2(sum((i) => (taxed[i] ? nets[i] : 0)));
+  const exempt = round2(sum((i) => (taxed[i] ? 0 : nets[i])));
+  const inclusive = d.priceMode === "รวมภาษี";
+  const vat = inclusive ? round2(sum((i) => (taxed[i] ? nets[i] * 1.07 : 0)) - taxable) : round2(taxable * 0.07);
+  const total = inclusive ? afterDiscount : round2(afterDiscount + vat);
+  const whtBase = round2(sum((i) => (rate[i] > 0 ? nets[i] : 0)));
+  const wht = round2(sum((i) => (nets[i] * rate[i]) / 100));
+  return { subtotal, discount, afterDiscount, vatBase: round2(taxable + exempt), taxable, exempt, vat, total, whtBase, wht, payable: round2(total - wht) };
+}
+
+/** อัตราหัก ณ ที่จ่ายของเอกสาร — แยกรายการแล้วมีหลายอัตราได้ 0 */
+export function whtRateOf(d: TotalsInput): number {
+  if (!d.lineMode?.wht) return d.whtRate;
+  const rates = [...new Set(d.lines.map((l) => l.wht ?? 0).filter((r) => r > 0))];
+  return rates.length === 1 ? rates[0] : 0;
 }
 
 const STARTING_STATUS: Record<DocKind, string> = {
@@ -56628,6 +56705,12 @@ export function docErrors(input: DocInput): Record<string, string> {
   if (input.discount.type === "%" && (input.discount.value < 0 || input.discount.value > 100)) e.discount = "ส่วนลดต้องอยู่ระหว่าง 0–100%";
   if (input.discount.type === "บาท" && input.discount.value < 0) e.discount = "ส่วนลดต้องไม่ติดลบ";
   if (!WHT_RATES.includes(input.whtRate)) e.whtRate = "อัตราหัก ณ ที่จ่ายไม่ถูกต้อง";
+  const m = input.lineMode ?? DOC_LEVEL;
+  lines.forEach((l, i) => {
+    if (e.lines) return;
+    if (m.wht && !WHT_RATES.includes(l.wht ?? 0)) e.lines = \`หัก ณ ที่จ่ายของรายการที่ \${i + 1} ต้องเป็น 0, 1, 1.5, 2, 3 หรือ 5%\`;
+    else if (m.discount && ((l.discount ?? 0) < 0 || (l.discount ?? 0) > l.qty * l.price)) e.lines = \`ส่วนลดของรายการที่ \${i + 1} เกินยอดของรายการ\`;
+  });
   if (input.kind === "CA" && !input.payment) e.payment = "ขายเงินสดต้องบันทึกการรับเงิน";
   const needsWarehouse = ["IV", "CA", "RI", "CN"].includes(input.kind) && lines.some((l) => counted(l.product));
   if (needsWarehouse && !warehouseOf(input.warehouse)) e.warehouse = "เลือกคลังสินค้า";
@@ -56678,6 +56761,7 @@ function buildDoc(input: DocInput, extra: Partial<Doc> = {}): Doc {
     vat: input.vat,
     discount: { ...input.discount },
     whtRate: input.whtRate,
+    ...(byLine(input.lineMode) ? { lineMode: { ...input.lineMode! } } : {}),
     lines,
     note: input.note,
     status: STARTING_STATUS[input.kind],
@@ -56731,6 +56815,7 @@ export function updateDoc(no: string, input: DocInput): Doc {
       vat: input.vat,
       discount: { ...input.discount },
       whtRate: input.whtRate,
+      lineMode: byLine(input.lineMode) ? { ...input.lineMode! } : undefined,
       lines,
       note: input.note,
       payment: input.payment ?? d.payment,
@@ -56762,6 +56847,7 @@ export function inputOf(d: Doc): DocInput {
     vat: d.vat,
     discount: { ...d.discount },
     whtRate: d.whtRate,
+    lineMode: d.lineMode ? { ...d.lineMode } : undefined,
     lines: d.lines.map((l) => ({ ...l })),
     note: d.note,
     payment: d.payment,
@@ -56838,7 +56924,7 @@ export function convert(no: string, kind: DocKind, opts: { date?: string; contac
       date,
       contact: opts.contact ?? src.contact,
       warehouse: opts.warehouse ?? src.warehouse,
-      lines: [...src.lines.map((l) => ({ ...l, key: undefined })), ...deposits],
+      lines: [...src.lines.map((l) => ({ ...l, key: undefined, ...(kind === "PO" || kind === "RI" ? { wht: 0 } : {}) })), ...deposits],
       whtRate: kind === "PO" || kind === "RI" ? 0 : src.whtRate,
       payment: kind === "CA" ? opts.payment ?? { date, method: "เงินสด", account: "เงินสด", fee: 0 } : undefined,
       source: no,
@@ -56849,12 +56935,25 @@ export function convert(no: string, kind: DocKind, opts: { date?: string; contac
   });
 }
 
+/**
+ * งวดและมัดจำเป็นบรรทัดเดียว จึงคิดภาษีได้ทั้งเอกสารเท่านั้น: ใบเสนอราคาที่ตั้งแยกรายการ
+ * ใช้ได้เมื่อทุกรายการคิด VAT และหัก ณ ที่จ่ายเหมือนกัน แล้วงวดใช้ค่านั้นทั้งใบ
+ */
+function docLevelOf(src: Doc): { vat: boolean; whtRate: number; lineMode: undefined } {
+  const m = src.lineMode ?? DOC_LEVEL;
+  const vats = new Set(src.lines.map((l) => (m.vat ? (l.vat ?? true) : src.vat)));
+  const rates = new Set(src.lines.map((l) => (m.wht ? (l.wht ?? 0) : src.whtRate)));
+  if (vats.size > 1 || rates.size > 1) throw new Error("รายการในใบนี้คิดภาษีหรือหัก ณ ที่จ่ายต่างกัน แบ่งจ่ายหรือรับมัดจำไม่ได้ — สร้างเอกสารทั้งใบแทน");
+  return { vat: [...vats][0] ?? src.vat, whtRate: [...rates][0] ?? src.whtRate, lineMode: undefined };
+}
+
 /** แบ่งจ่าย: เอกสารหนึ่งงวด ร้อยละของยอดหลังส่วนลดของใบเสนอราคา */
 export function instalment(no: string, kind: "BL" | "IV" | "CA", pct: number, date?: string): Doc {
   const src = docOf(no);
   if (src.kind !== "QT" || src.status !== "อนุมัติแล้ว") throw new Error(\`\${no} ต้องเป็นใบเสนอราคาที่อนุมัติแล้ว\`);
   const left = round2(100 - quotedBilledPct(no));
   if (!(pct > 0) || pct > left) throw new Error(\`แบ่งจ่ายได้อีกไม่เกิน \${left}%\`);
+  const level = docLevelOf(src);
   const n = parts(no, "instalment").length + 1;
   const amount = round2((docTotals(src).afterDiscount * pct) / 100);
   const day = date ?? (src.date > TODAY ? src.date : TODAY);
@@ -56862,6 +56961,7 @@ export function instalment(no: string, kind: "BL" | "IV" | "CA", pct: number, da
     const d = buildDoc(
       {
         ...inputOf(src),
+        ...level,
         kind,
         date: day,
         discount: { type: "%", value: 0 },
@@ -56883,6 +56983,7 @@ export function instalment(no: string, kind: "BL" | "IV" | "CA", pct: number, da
 export function deposit(no: string, kind: "BL" | "IV" | "CA", amount: number, date?: string): Doc {
   const src = docOf(no);
   if (src.kind !== "QT" || src.status !== "อนุมัติแล้ว") throw new Error(\`\${no} ต้องเป็นใบเสนอราคาที่อนุมัติแล้ว\`);
+  const level = docLevelOf(src);
   const taken = parts(no, "deposit").reduce((n, d) => n + (d.part?.amount ?? 0), 0);
   if (!(amount > 0) || amount + taken >= docTotals(src).afterDiscount) throw new Error("มัดจำต้องมากกว่า 0 และน้อยกว่ายอดของใบเสนอราคา");
   const day = date ?? (src.date > TODAY ? src.date : TODAY);
@@ -56890,6 +56991,7 @@ export function deposit(no: string, kind: "BL" | "IV" | "CA", amount: number, da
     const d = buildDoc(
       {
         ...inputOf(src),
+        ...level,
         kind,
         date: day,
         discount: { type: "%", value: 0 },
@@ -57073,7 +57175,7 @@ function noteFor(kind: "CN" | "DN", invoice: string, input: { reason: string; re
   if (iv.kind !== "IV" || !live(iv)) throw new Error(\`\${invoice} ไม่ใช่ใบแจ้งหนี้ที่ใช้งานอยู่\`);
   if (!input.reason.trim()) throw new Error("ใส่เหตุผลของการลดหนี้หรือเพิ่มหนี้");
   const date = input.date ?? (iv.date > TODAY ? iv.date : TODAY);
-  const draft = { ...inputOf(iv), kind, date, discount: { type: "%" as const, value: 0 }, whtRate: 0, lines: input.lines, note: input.reason, source: invoice };
+  const draft = { ...inputOf(iv), kind, date, discount: { type: "%" as const, value: 0 }, whtRate: 0, lines: input.lines.map((l) => ({ ...l, wht: 0 })), note: input.reason, source: invoice };
   if (kind === "CN" && docTotals(draft).total > owedTotal(invoice)) throw new Error(\`ลดหนี้ได้ไม่เกิน \${money(owedTotal(invoice))} บาท\`);
   return commit(() => {
     const d = buildDoc(draft, { reason: input.reason.trim(), returnStock: kind === "CN" ? Boolean(input.returnStock) : undefined });
@@ -57156,20 +57258,16 @@ export function stockMoves(product?: string): Move[] {
       continue;
     }
     if (!sign) continue;
-    const t = docTotals(d);
-    const share = t.subtotal ? t.afterDiscount / t.subtotal : 1;
-    for (const l of d.lines) {
-      if (!counted(l.product) || (product && l.product !== product)) continue;
+    const nets = d.kind === "RI" ? lineNets(d) : [];
+    d.lines.forEach((l, i) => {
+      if (!counted(l.product) || (product && l.product !== product)) return;
       const factor = unitFactor(l.product, l.unit);
       const qty = l.qty * factor;
       let cost: number | undefined;
-      if (d.kind === "RI") {
-        const net = l.price * share * (d.vat && d.priceMode === "รวมภาษี" ? 100 / 107 : 1);
-        cost = round2(net / factor);
-      }
+      if (d.kind === "RI") cost = round2(nets[i] / l.qty / factor);
       const kind = d.kind === "ADJ" ? (l.qty >= 0 ? "ปรับเพิ่ม" : "ปรับลด") : d.kind === "RI" ? "รับเข้า" : d.kind === "CN" ? "รับคืน" : "ขายออก";
       out.push({ date: d.date, doc: d.no, kind, product: l.product, warehouse: d.warehouse, qty: sign * qty, cost });
-    }
+    });
   }
   return out;
 }
@@ -57261,15 +57359,14 @@ export const signOf = (d: Doc) => (d.kind === "CN" ? -1 : 1);
 export function salesBy(from: string, to: string, keyOf: (d: Doc, l: Line) => string): { key: string; qty: number; amount: number }[] {
   const m = new Map<string, { qty: number; amount: number }>();
   for (const d of salesDocs(from, to)) {
-    const t = docTotals(d);
-    const share = t.subtotal ? t.vatBase / t.subtotal : 0;
-    for (const l of d.lines) {
+    const nets = lineNets(d);
+    d.lines.forEach((l, i) => {
       const key = keyOf(d, l);
       const row = m.get(key) ?? { qty: 0, amount: 0 };
       row.qty += signOf(d) * l.qty;
-      row.amount = round2(row.amount + signOf(d) * l.qty * l.price * share);
+      row.amount = round2(row.amount + signOf(d) * nets[i]);
       m.set(key, row);
-    }
+    });
   }
   return [...m.entries()].map(([key, v]) => ({ key, ...v })).sort((a, b) => b.amount - a.amount);
 }
@@ -57295,10 +57392,10 @@ export function aging(kinds: DocKind[], asOf = TODAY): AgingRow[] {
 
 /** รายงานภาษีขายหรือภาษีซื้อของเดือน — ฐานภาษีและภาษีของเอกสารที่มีภาษี */
 export function vatReport(kinds: DocKind[], from: string, to: string) {
-  return DOCS.filter((d) => live(d) && kinds.includes(d.kind) && d.vat && inRange(d, from, to)).map((d) => {
+  return DOCS.filter((d) => live(d) && kinds.includes(d.kind) && inRange(d, from, to) && docTotals(d).taxable !== 0).map((d) => {
     const t = docTotals(d);
     const s = d.kind === "CN" ? -1 : 1;
-    return { doc: d, base: s * t.vatBase, vat: s * t.vat };
+    return { doc: d, base: s * t.taxable, vat: s * t.vat };
   });
 }
 

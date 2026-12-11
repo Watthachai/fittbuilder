@@ -21,6 +21,7 @@ import {
   contactOf,
   docTotals,
   thaiDate,
+  whtRateOf,
 } from "../sl/data";
 import { ActionMenu, Pick, Txt } from "../sl/docs";
 import type { Open } from "../sl/docs";
@@ -70,7 +71,7 @@ function IssueDialog({
                 onChange={setSource}
                 options={docs.map((x) => ({
                   value: x.no,
-                  label: `${x.no} · ${contactOf(x.contact)?.name} · หัก ${x.whtRate}% = ${money(docTotals(x).wht)}`,
+                  label: `${x.no} · ${contactOf(x.contact)?.name} · หัก ${whtRateOf(x) ? `${whtRateOf(x)}%` : "ตามรายการ"} = ${money(docTotals(x).wht)}`,
                 }))}
               />
             </Field>
@@ -175,7 +176,7 @@ export function CertPaper({ c }: { c: WhtCert }) {
           <tbody>
             <tr>
               <td className="border border-slate-300 px-2 py-1.5">
-                {c.income} (อัตรา {c.rate}%) · อ้างอิง {c.source}
+                {c.income} (อัตรา {c.rate ? `${c.rate}%` : "ตามรายการ"}) · อ้างอิง {c.source}
               </td>
               <td className="border border-slate-300 px-2 py-1.5 text-center tabular-nums">
                 {thaiDate(c.date)}
@@ -235,7 +236,7 @@ export function WhtSection({ open }: { open: Open }) {
       header: "ผู้ถูกหักภาษี ณ ที่จ่าย",
       cell: (c) => contactOf(c.contact)?.name,
     },
-    { key: "form", header: "แบบภาษี", cell: (c) => `${c.form} · ${c.rate}%` },
+    { key: "form", header: "แบบภาษี", cell: (c) => `${c.form} · ${c.rate ? `${c.rate}%` : "ตามรายการ"}` },
     {
       key: "base",
       header: "ยอดที่จ่าย",

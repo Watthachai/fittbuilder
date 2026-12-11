@@ -7802,12 +7802,39 @@ import { FileText, Loader2 } from "lucide-react";
  * without allow-popups that link could not open either. pdf.js draws onto
  * canvases, which works in the sandboxed preview and in /erp alike.
  *
- * It is loaded from the CDN when a PDF is first shown, the same way the
- * project's index.html loads Tailwind, so a project needs no new package and
- * the page that never shows a PDF never downloads it. The version is pinned.
+ * It is fetched from the CDN when a PDF is first shown, so a project needs no
+ * new package and a page that never shows a PDF never downloads it. Fetched, not
+ * imported: each file's SHA-384 is checked against the fingerprint pinned here
+ * before it runs, and only then is it run from a same-origin blob — this code
+ * also runs on FITT Builder's own origin (/erp), where a changed file on the CDN
+ * must not get to execute. The fingerprints are of pdfjs-dist 6.5.438 as npm
+ * publishes it (the CDN's bytes were compared with the npm tarball).
  */
 
 export const PDFJS_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/";
+
+export const PDFJS_FILES = {
+  lib: { name: "pdf.min.mjs", sha384: "6MTG6VynDVMfHzijur0VKc9BdrA6HaXHZd+pK6iGWh2acDj3CibR0CRwHizMoy1N" },
+  worker: { name: "pdf.worker.min.mjs", sha384: "/+r9qqXFj/8aZJ0d2yiuf6sqAR9T1UyN6NdZoI8cMvzccicdUNx62wDS8JsPedce" },
+};
+
+/** SHA-384 in base64, as a browser's integrity attribute writes it. */
+export async function sha384(bytes: ArrayBuffer): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-384", bytes));
+  return btoa(String.fromCharCode(...digest));
+}
+
+/** A same-origin blob URL of the file — only when its bytes match the pinned fingerprint. */
+export async function trusted(bytes: ArrayBuffer, file: { name: string; sha384: string }): Promise<string> {
+  if ((await sha384(bytes)) !== file.sha384) throw new Error(\`\${file.name} ไม่ตรงกับไฟล์ที่ตรวจไว้\`);
+  return URL.createObjectURL(new Blob([bytes], { type: "text/javascript" }));
+}
+
+async function fetchTrusted(file: { name: string; sha384: string }): Promise<string> {
+  const res = await fetch(PDFJS_BASE + file.name);
+  if (!res.ok) throw new Error(\`โหลด \${file.name} ไม่ได้ (สถานะ \${res.status})\`);
+  return trusted(await res.arrayBuffer(), file);
+}
 
 /** Pages drawn at most — a receipt is a page or two; a long file shows its start. */
 export const MAX_PAGES = 10;
@@ -7831,10 +7858,10 @@ type PdfLib = {
 let loading: Promise<PdfLib> | null = null;
 
 function loadPdfjs(): Promise<PdfLib> {
-  loading ??= (import(/* webpackIgnore: true */ /* turbopackIgnore: true */ /* @vite-ignore */ \`\${PDFJS_BASE}pdf.min.mjs\`) as Promise<PdfLib>)
-    .then((lib) => {
-      // A cross-origin worker is wrapped in a same-origin blob by pdf.js itself.
-      lib.GlobalWorkerOptions.workerSrc = \`\${PDFJS_BASE}pdf.worker.min.mjs\`;
+  loading ??= Promise.all([fetchTrusted(PDFJS_FILES.lib), fetchTrusted(PDFJS_FILES.worker)])
+    .then(async ([libUrl, workerUrl]) => {
+      const lib = (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ /* @vite-ignore */ libUrl)) as PdfLib;
+      lib.GlobalWorkerOptions.workerSrc = workerUrl;
       return lib;
     })
     .catch((e: unknown) => {

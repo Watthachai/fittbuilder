@@ -1,5 +1,7 @@
 import { commit } from "../kit";
-import { DOCS, TODAY, contactOf, docTotals, findDoc } from "../sl/data";
+import { CONTACTS, DOCS, TODAY, contactOf, docTotals, findDoc, isSupplier, taxIdProblem } from "../sl/data";
+import type { DocInput } from "../sl/data";
+import type { BillReading } from "./reader";
 
 /**
  * ซื้อและค่าใช้จ่าย — ของที่งานซื้อเป็นเจ้าของเอง บนสมุดเอกสารเล่มเดียวของงานขาย:
@@ -96,14 +98,67 @@ export function whtSummary(month: string): { form: WhtForm; count: number; base:
 
 /* -------------------------------------------------------------- assets */
 
-export const ASSET_CATEGORIES: { name: string; lifeYears: number }[] = [
-  { name: "คอมพิวเตอร์และอุปกรณ์ไอที", lifeYears: 3 },
-  { name: "ซอฟต์แวร์คอมพิวเตอร์", lifeYears: 3 },
-  { name: "เครื่องใช้สำนักงาน", lifeYears: 5 },
-  { name: "เฟอร์นิเจอร์และเครื่องตกแต่ง", lifeYears: 5 },
-  { name: "ยานพาหนะ", lifeYears: 5 },
-  { name: "อาคารและส่วนปรับปรุง", lifeYears: 20 },
+/** หมวดหมู่สินทรัพย์ที่กิจการตั้งเอง: คิดค่าเสื่อมหรือไม่ อายุการใช้งาน และบัญชีสามบัญชี */
+export type AssetCategory = {
+  name: string;
+  nameEn: string;
+  /** ที่ดินไม่คิดค่าเสื่อม */
+  depreciate: boolean;
+  lifeYears: number;
+  assetAccount: string;
+  expenseAccount: string;
+  accumulatedAccount: string;
+};
+
+const category = (name: string, nameEn: string, lifeYears: number, code: string, what: string): AssetCategory => ({
+  name,
+  nameEn,
+  depreciate: true,
+  lifeYears,
+  assetAccount: `12${code} ${what}`,
+  expenseAccount: `58${code} ค่าเสื่อมราคา${what}`,
+  accumulatedAccount: `18${code} ค่าเสื่อมราคาสะสม${what}`,
+});
+
+export const ASSET_CATEGORIES: AssetCategory[] = [
+  category("คอมพิวเตอร์และอุปกรณ์ไอที", "Computer & IT equipment", 3, "610", "คอมพิวเตอร์"),
+  category("ซอฟต์แวร์คอมพิวเตอร์", "Computer software", 3, "710", "ซอฟต์แวร์"),
+  category("เครื่องใช้สำนักงาน", "Office equipment", 5, "620", "เครื่องใช้สำนักงาน"),
+  category("เฟอร์นิเจอร์และเครื่องตกแต่ง", "Furniture & fixtures", 5, "630", "เฟอร์นิเจอร์"),
+  category("ยานพาหนะ", "Vehicles", 5, "640", "ยานพาหนะ"),
+  category("อาคารและส่วนปรับปรุง", "Buildings & improvements", 20, "650", "อาคาร"),
 ];
+
+export function assetCategoryErrors(c: AssetCategory, editing?: string): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!c.name.trim()) e.name = "ใส่ชื่อหมวดหมู่";
+  else if (c.name.trim() !== editing && ASSET_CATEGORIES.some((x) => x.name === c.name.trim())) e.name = "มีหมวดหมู่ชื่อนี้แล้ว";
+  if (c.depreciate && !(Number.isInteger(c.lifeYears) && c.lifeYears >= 1 && c.lifeYears <= 100)) e.lifeYears = "อายุการใช้งาน 1–100 ปี เป็นจำนวนเต็ม";
+  return e;
+}
+
+/** เพิ่มหรือแก้หมวดหมู่ — สินทรัพย์ที่ขึ้นทะเบียนแล้วคงอายุการใช้งานเดิม เปลี่ยนชื่อแล้วสินทรัพย์ในหมวดตามชื่อใหม่ */
+export function saveAssetCategory(c: AssetCategory, editing?: string): AssetCategory {
+  const e = assetCategoryErrors(c, editing);
+  if (Object.keys(e).length) throw new Error(Object.values(e)[0]);
+  return commit(() => {
+    const row = { ...c, name: c.name.trim(), lifeYears: c.depreciate ? c.lifeYears : 0 };
+    const i = editing ? ASSET_CATEGORIES.findIndex((x) => x.name === editing) : -1;
+    if (i >= 0) {
+      ASSET_CATEGORIES[i] = row;
+      for (const a of ASSETS) if (a.category === editing) a.category = row.name;
+    } else ASSET_CATEGORIES.push(row);
+    return row;
+  });
+}
+
+export function deleteAssetCategory(name: string): void {
+  if (ASSETS.some((a) => a.category === name)) throw new Error("หมวดหมู่นี้มีสินทรัพย์อยู่ ลบไม่ได้");
+  commit(() => {
+    const i = ASSET_CATEGORIES.findIndex((c) => c.name === name);
+    if (i >= 0) ASSET_CATEGORIES.splice(i, 1);
+  });
+}
 
 export type AssetStatus = "ใช้งานอยู่" | "พักการใช้งาน" | "เลิกใช้แล้ว";
 
@@ -120,6 +175,9 @@ export type Asset = {
   status: AssetStatus;
   /** ค่าเสื่อมราคาสะสมก่อนเริ่มใช้ระบบ */
   openingAccumulated: number;
+  /** อายุการใช้งานและการคิดค่าเสื่อม ณ วันขึ้นทะเบียน — แก้หมวดภายหลังไม่ย้อนเปลี่ยน */
+  lifeYears: number;
+  depreciate: boolean;
   disposedAt?: string;
   disposeReason?: string;
 };
@@ -129,7 +187,6 @@ export const ASSETS: Asset[] = [];
 export type DepreciationRun = { month: string; postedAt: string; lines: { asset: string; amount: number }[] };
 export const DEPRECIATION_RUNS: DepreciationRun[] = [];
 
-const lifeOf = (a: Asset) => ASSET_CATEGORIES.find((c) => c.name === a.category)?.lifeYears ?? 5;
 const daysIn = (ym: string) => {
   const [y, m] = ym.split("-").map(Number);
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -156,16 +213,16 @@ export const nextDepreciationMonth = () => {
 };
 
 /** ค่าเสื่อมต่อเดือนแบบเส้นตรง */
-export const monthlyDepreciation = (a: Asset) => round2((a.cost - a.salvage) / (lifeOf(a) * 12));
+export const monthlyDepreciation = (a: Asset) => (a.depreciate ? round2((a.cost - a.salvage) / (a.lifeYears * 12)) : 0);
 
 /** ค่าเสื่อมของเดือนหนึ่ง: เดือนแรกและเดือนที่เลิกใช้คิดตามวันที่ใช้งานจริง ไม่เกินอายุการใช้งาน */
 export function depreciationFor(a: Asset, ym: string): number {
   const start = a.acquired.slice(0, 7);
-  if (ym < start) return 0;
+  if (!a.depreciate || ym < start) return 0;
   if (a.disposedAt && ym > a.disposedAt.slice(0, 7)) return 0;
   const [sy, sm] = start.split("-").map(Number);
   const [y, m] = ym.split("-").map(Number);
-  if ((y - sy) * 12 + (m - sm) >= lifeOf(a) * 12 + 1) return 0;
+  if ((y - sy) * 12 + (m - sm) >= a.lifeYears * 12 + 1) return 0;
   const days = daysIn(ym);
   let used = days;
   if (ym === start) used = days - Number(a.acquired.slice(8, 10)) + 1;
@@ -186,13 +243,14 @@ export const bookValue = (code: string) => {
 
 export function registerAsset(input: { name: string; category: string; acquired: string; cost: number; salvage: number; source: string; openingAccumulated?: number }): Asset {
   if (!input.name.trim()) throw new Error("ใส่ชื่อสินทรัพย์");
-  if (!ASSET_CATEGORIES.some((c) => c.name === input.category)) throw new Error("เลือกหมวดหมู่สินทรัพย์");
+  const cat = ASSET_CATEGORIES.find((c) => c.name === input.category);
+  if (!cat) throw new Error("เลือกหมวดหมู่สินทรัพย์");
   if (!(input.cost > 0)) throw new Error("ราคาทุนต้องมากกว่า 0");
   if (input.salvage < 0 || input.salvage >= input.cost) throw new Error("มูลค่าซากต้องไม่ติดลบและน้อยกว่าราคาทุน");
   if (!input.acquired) throw new Error("ใส่วันที่เริ่มใช้งาน");
   if (input.source && ASSETS.some((a) => a.source === input.source && a.name === input.name.trim())) throw new Error("ขึ้นทะเบียนรายการนี้แล้ว");
   const last = lastPosted();
-  const probe: Asset = { ...input, code: "", name: input.name.trim(), status: "ใช้งานอยู่", openingAccumulated: 0 };
+  const probe: Asset = { ...input, code: "", name: input.name.trim(), status: "ใช้งานอยู่", openingAccumulated: 0, lifeYears: cat.lifeYears, depreciate: cat.depreciate };
   // เดือนที่ปิดไปแล้วก่อนขึ้นทะเบียน นับเป็นค่าเสื่อมสะสมยกมา จะได้ไม่ขาดหายไป
   const closed = last ? round2(monthsBetween(input.acquired.slice(0, 7), last).reduce((n, ym) => n + depreciationFor(probe, ym), 0)) : 0;
   return commit(() => {
@@ -206,6 +264,8 @@ export function registerAsset(input: { name: string; category: string; acquired:
       source: input.source,
       status: "ใช้งานอยู่",
       openingAccumulated: round2(input.openingAccumulated ?? closed),
+      lifeYears: cat.lifeYears,
+      depreciate: cat.depreciate,
     };
     ASSETS.push(a);
     return a;
@@ -270,12 +330,56 @@ export function expensesByCategory(from: string, to: string): { category: string
   return [...m.entries()].map(([category, v]) => ({ category, ...v })).sort((a, b) => b.amount - a.amount);
 }
 
+/* ------------------------------------------------ bills read from a picture */
+
+/** เลขประจำตัวผู้เสียภาษีของร้านที่อ่านได้จากใบเสร็จ (ผ่านหลักตรวจสอบ) */
+const taxIdOf = (r: BillReading) => r.extra.map((x) => x.value.replace(/\D/g, "")).find((v) => v.length === 13 && !taxIdProblem(v)) ?? "";
+
+/** ผู้จำหน่ายของใบเสร็จ: ตรงเลขผู้เสียภาษีก่อน แล้วตรงชื่อ ไม่พบให้ code ว่างพร้อมชื่อและเลขสำหรับสร้างใหม่ */
+export function supplierFromReading(r: BillReading): { code: string; name: string; taxId: string } {
+  const taxId = taxIdOf(r);
+  const suppliers = CONTACTS.filter(isSupplier);
+  const name = r.merchant.trim();
+  const byTax = taxId ? suppliers.find((c) => c.taxId === taxId) : undefined;
+  const byName = name ? suppliers.find((c) => c.name.includes(name) || name.includes(c.name)) : undefined;
+  return { code: (byTax ?? byName)?.code ?? "", name, taxId };
+}
+
+/**
+ * บันทึกค่าใช้จ่ายจากใบเสร็จที่อ่านได้ — ราคารวมภาษีจึงได้ยอดรวมตรงกับที่พิมพ์บนใบเสร็จ
+ * รายการรวมไม่ตรงยอดใบเสร็จ ใช้บรรทัดเดียวตามยอดใบเสร็จ ให้คนแก้ต่อ
+ */
+export function expenseFromReading(r: BillReading, opts: { contact: string; category: string }): DocInput {
+  const itemsTotal = r.items.reduce((n, i) => n + i.amountSatang, 0);
+  const lines =
+    r.items.length > 0 && itemsTotal === r.totalSatang
+      ? r.items.map((i) => ({ product: "", name: i.name, qty: i.qty, unit: "", price: i.unitSatang / 100, category: opts.category }))
+      : [{ product: "", name: `ตามใบเสร็จ ${r.merchant}${r.receiptNo ? ` เลขที่ ${r.receiptNo}` : ""}`, qty: 1, unit: "", price: r.totalSatang / 100, category: opts.category }];
+  return {
+    kind: "EXP",
+    date: r.date || TODAY,
+    contact: opts.contact,
+    creditDays: 0,
+    salesperson: "",
+    project: "",
+    reference: r.receiptNo,
+    warehouse: "",
+    priceMode: "รวมภาษี",
+    vat: true,
+    discount: { type: "%", value: 0 },
+    whtRate: 0,
+    lines,
+    note: `อ่านจากใบเสร็จ${r.origin === "AI" ? "ด้วย AI" : "ตัวอย่าง"} — ตรวจรายการและยอดก่อนบันทึก`,
+  };
+}
+
 /* ------------------------------------------------------- sample records */
 
 function seed() {
   /** ค่าเสื่อมสะสมก่อนใช้ระบบ: ทุกเดือนตั้งแต่เริ่มใช้ถึงมิถุนายน 2569 */
-  const opening = (input: Omit<Asset, "code" | "status" | "openingAccumulated">) => {
-    const probe = { ...input, code: "", status: "ใช้งานอยู่" as const, openingAccumulated: 0 };
+  const opening = (input: Omit<Asset, "code" | "status" | "openingAccumulated" | "lifeYears" | "depreciate">) => {
+    const cat = ASSET_CATEGORIES.find((c) => c.name === input.category)!;
+    const probe = { ...input, code: "", status: "ใช้งานอยู่" as const, openingAccumulated: 0, lifeYears: cat.lifeYears, depreciate: cat.depreciate };
     return round2(monthsBetween(input.acquired.slice(0, 7), "2026-06").reduce((n, ym) => n + depreciationFor(probe, ym), 0));
   };
   const old = [

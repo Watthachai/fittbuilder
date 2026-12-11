@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Plus,
   Receipt,
+  ScanText,
   Wallet,
 } from "lucide-react";
 import {
@@ -49,6 +50,9 @@ import type { Period } from "../sl/reports";
 import { WHT_CERTS, expensesByCategory, pendingWht } from "./data";
 import { WhtSection } from "./wht";
 import { AssetsSection } from "./assets";
+import { BillImport } from "./bills";
+import { billReader } from "./reader";
+import type { BillReader } from "./reader";
 
 /**
  * ซื้อและค่าใช้จ่าย — ใบสั่งซื้อ → ใบรับสินค้า → ใบสำคัญจ่าย, บันทึกค่าใช้จ่ายตามหมวด,
@@ -468,11 +472,15 @@ function Overview({
 export default function PuScreen({
   section,
   onOpenSection,
+  readReceipt,
 }: {
   section?: string;
   onOpenSection?: (index: number) => void;
+  /** อ่านใบเสร็จผ่าน FITT Builder — /erp ส่งตัวที่ใช้ origin เดียวกัน พรีวิวของโปรเจกต์ใช้ของโมดูล */
+  readReceipt?: BillReader;
 }) {
   useData();
+  const [bills, setBills] = useState(false);
   const tab = section && TABS.includes(section) ? section : undefined;
   const desk = useDesk();
   const open = desk.open;
@@ -522,12 +530,15 @@ export default function PuScreen({
       >
         สร้างใบสำคัญจ่าย
       </Button>
+    ) : kind === "EXP" ? (
+      <>
+        <Button variant="secondary" icon={<ScanText size={14} />} onClick={() => setBills(true)}>
+          นำเข้าบิลและใบเสร็จ
+        </Button>
+        <NewButton kind={kind} open={open} label="บันทึกค่าใช้จ่าย" />
+      </>
     ) : kind ? (
-      <NewButton
-        kind={kind}
-        open={open}
-        label={kind === "EXP" ? "บันทึกค่าใช้จ่าย" : undefined}
-      />
+      <NewButton kind={kind} open={open} />
     ) : null;
   const docs = kind ? docsOf(kind).filter((d) => d.status !== "ยกเลิก") : [];
   return (
@@ -548,6 +559,7 @@ export default function PuScreen({
       {tab === "หัก ณ ที่จ่าย" && <WhtSection open={open} />}
       {tab === "ทะเบียนสินทรัพย์" && <AssetsSection open={open} />}
       {tab === "รายงานซื้อและภาษี" && <PurchaseReports open={open} />}
+      {bills && <BillImport read={readReceipt ?? billReader} open={open} onClose={() => setBills(false)} />}
       {desk.panels}
       {doors}
     </div>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CalendarCheck, Plus } from "lucide-react";
+import { CalendarCheck, FolderCog, Plus } from "lucide-react";
 import { Badge, Button, Note, Segmented } from "../ui";
 import { ConfirmDialog, DataTable, Field, FormModal, money, notify, useData } from "../kit";
 import type { Column } from "../kit";
@@ -11,6 +11,7 @@ import {
   nextDepreciationMonth, postDepreciation, registerAsset, setAssetStatus,
 } from "./data";
 import type { Asset } from "./data";
+import { CategoriesModal } from "./categories";
 
 /**
  * ทะเบียนสินทรัพย์ — สินทรัพย์ที่ซื้อมาใช้งาน ราคาทุน ค่าเสื่อมราคาสะสม และมูลค่าตามบัญชี
@@ -26,7 +27,8 @@ function AssetForm({ from, onClose }: { from?: { doc: string; name: string; cost
   const [cost, setCost] = useState(from?.cost ?? 0);
   const [salvage, setSalvage] = useState(1);
   const [problem, setProblem] = useState("");
-  const life = ASSET_CATEGORIES.find((c) => c.name === category)?.lifeYears ?? 5;
+  const cat = ASSET_CATEGORIES.find((c) => c.name === category);
+  const life = cat?.lifeYears ?? 0;
   return (
     <FormModal open title={from ? `ขึ้นทะเบียนสินทรัพย์จาก ${from.doc}` : "เพิ่มสินทรัพย์"} subtitle="คิดค่าเสื่อมราคาแบบเส้นตรงตามอายุการใช้งานของหมวด" onClose={onClose}>
       <div className="space-y-3">
@@ -34,7 +36,7 @@ function AssetForm({ from, onClose }: { from?: { doc: string; name: string; cost
           <Txt value={name} onChange={setName} placeholder="เช่น คอมพิวเตอร์ฝ่ายบัญชี" />
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="หมวดหมู่สินทรัพย์" hint={`อายุการใช้งาน ${life} ปี`}>
+          <Field label="หมวดหมู่สินทรัพย์" hint={cat?.depreciate ? `อายุการใช้งาน ${life} ปี` : "หมวดนี้ไม่คิดค่าเสื่อมราคา"}>
             <Pick value={category} onChange={setCategory} options={ASSET_CATEGORIES.map((c) => ({ value: c.name, label: c.name }))} />
           </Field>
           <Field label="วันที่เริ่มใช้งาน">
@@ -47,7 +49,7 @@ function AssetForm({ from, onClose }: { from?: { doc: string; name: string; cost
             <Num value={salvage} onChange={setSalvage} min={0} />
           </Field>
         </div>
-        {cost > salvage && <Note tone="info">ค่าเสื่อมราคาเดือนละ {money((cost - salvage) / (life * 12))} บาท</Note>}
+        {cat?.depreciate && cost > salvage && <Note tone="info">ค่าเสื่อมราคาเดือนละ {money((cost - salvage) / (life * 12))} บาท</Note>}
         {problem && <Note tone="bad">{problem}</Note>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
@@ -189,6 +191,7 @@ export function AssetsSection({ open }: { open: Open }) {
   const [tab, setTab] = useState("ทั้งหมด");
   const [form, setForm] = useState<{ from?: { doc: string; name: string; cost: number; date: string } } | null>(null);
   const [posting, setPosting] = useState(false);
+  const [categories, setCategories] = useState(false);
   const [viewing, setViewing] = useState<Asset | null>(null);
   const [disposing, setDisposing] = useState<Asset | null>(null);
   const [reason, setReason] = useState("");
@@ -214,13 +217,17 @@ export function AssetsSection({ open }: { open: Open }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <Segmented options={["ทั้งหมด", "ใช้งานอยู่", "พักการใช้งาน", "เลิกใช้แล้ว"]} value={tab} onChange={setTab} counts={{ ทั้งหมด: ASSETS.length, ใช้งานอยู่: ASSETS.filter((a) => a.status === "ใช้งานอยู่").length, พักการใช้งาน: ASSETS.filter((a) => a.status === "พักการใช้งาน").length, เลิกใช้แล้ว: ASSETS.filter((a) => a.status === "เลิกใช้แล้ว").length }} />
-        <Button className="ml-auto" variant="secondary" icon={<CalendarCheck size={14} />} onClick={() => setPosting(true)}>
+        <Button className="ml-auto" variant="secondary" icon={<FolderCog size={14} />} onClick={() => setCategories(true)}>
+          หมวดหมู่สินทรัพย์
+        </Button>
+        <Button variant="secondary" icon={<CalendarCheck size={14} />} onClick={() => setPosting(true)}>
           บันทึกค่าเสื่อมราคา
         </Button>
         <Button icon={<Plus size={14} />} onClick={() => setForm({})}>
           เพิ่มสินทรัพย์
         </Button>
       </div>
+      {categories && <CategoriesModal onClose={() => setCategories(false)} />}
       {unregistered.length > 0 && (
         <Note tone="warn">
           <span className="mr-2">ค่าใช้จ่ายหมวดสินทรัพย์ที่ยังไม่ขึ้นทะเบียน:</span>

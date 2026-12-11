@@ -41535,7 +41535,7 @@ export function SettingsSection() {
 `,
 
   "pu/assets.tsx": `import { useState } from "react";
-import { CalendarCheck, Plus } from "lucide-react";
+import { CalendarCheck, FolderCog, Plus } from "lucide-react";
 import { Badge, Button, Note, Segmented } from "../ui";
 import { ConfirmDialog, DataTable, Field, FormModal, money, notify, useData } from "../kit";
 import type { Column } from "../kit";
@@ -41547,6 +41547,7 @@ import {
   nextDepreciationMonth, postDepreciation, registerAsset, setAssetStatus,
 } from "./data";
 import type { Asset } from "./data";
+import { CategoriesModal } from "./categories";
 
 /**
  * ทะเบียนสินทรัพย์ — สินทรัพย์ที่ซื้อมาใช้งาน ราคาทุน ค่าเสื่อมราคาสะสม และมูลค่าตามบัญชี
@@ -41562,7 +41563,8 @@ function AssetForm({ from, onClose }: { from?: { doc: string; name: string; cost
   const [cost, setCost] = useState(from?.cost ?? 0);
   const [salvage, setSalvage] = useState(1);
   const [problem, setProblem] = useState("");
-  const life = ASSET_CATEGORIES.find((c) => c.name === category)?.lifeYears ?? 5;
+  const cat = ASSET_CATEGORIES.find((c) => c.name === category);
+  const life = cat?.lifeYears ?? 0;
   return (
     <FormModal open title={from ? \`ขึ้นทะเบียนสินทรัพย์จาก \${from.doc}\` : "เพิ่มสินทรัพย์"} subtitle="คิดค่าเสื่อมราคาแบบเส้นตรงตามอายุการใช้งานของหมวด" onClose={onClose}>
       <div className="space-y-3">
@@ -41570,7 +41572,7 @@ function AssetForm({ from, onClose }: { from?: { doc: string; name: string; cost
           <Txt value={name} onChange={setName} placeholder="เช่น คอมพิวเตอร์ฝ่ายบัญชี" />
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="หมวดหมู่สินทรัพย์" hint={\`อายุการใช้งาน \${life} ปี\`}>
+          <Field label="หมวดหมู่สินทรัพย์" hint={cat?.depreciate ? \`อายุการใช้งาน \${life} ปี\` : "หมวดนี้ไม่คิดค่าเสื่อมราคา"}>
             <Pick value={category} onChange={setCategory} options={ASSET_CATEGORIES.map((c) => ({ value: c.name, label: c.name }))} />
           </Field>
           <Field label="วันที่เริ่มใช้งาน">
@@ -41583,7 +41585,7 @@ function AssetForm({ from, onClose }: { from?: { doc: string; name: string; cost
             <Num value={salvage} onChange={setSalvage} min={0} />
           </Field>
         </div>
-        {cost > salvage && <Note tone="info">ค่าเสื่อมราคาเดือนละ {money((cost - salvage) / (life * 12))} บาท</Note>}
+        {cat?.depreciate && cost > salvage && <Note tone="info">ค่าเสื่อมราคาเดือนละ {money((cost - salvage) / (life * 12))} บาท</Note>}
         {problem && <Note tone="bad">{problem}</Note>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
@@ -41725,6 +41727,7 @@ export function AssetsSection({ open }: { open: Open }) {
   const [tab, setTab] = useState("ทั้งหมด");
   const [form, setForm] = useState<{ from?: { doc: string; name: string; cost: number; date: string } } | null>(null);
   const [posting, setPosting] = useState(false);
+  const [categories, setCategories] = useState(false);
   const [viewing, setViewing] = useState<Asset | null>(null);
   const [disposing, setDisposing] = useState<Asset | null>(null);
   const [reason, setReason] = useState("");
@@ -41750,13 +41753,17 @@ export function AssetsSection({ open }: { open: Open }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <Segmented options={["ทั้งหมด", "ใช้งานอยู่", "พักการใช้งาน", "เลิกใช้แล้ว"]} value={tab} onChange={setTab} counts={{ ทั้งหมด: ASSETS.length, ใช้งานอยู่: ASSETS.filter((a) => a.status === "ใช้งานอยู่").length, พักการใช้งาน: ASSETS.filter((a) => a.status === "พักการใช้งาน").length, เลิกใช้แล้ว: ASSETS.filter((a) => a.status === "เลิกใช้แล้ว").length }} />
-        <Button className="ml-auto" variant="secondary" icon={<CalendarCheck size={14} />} onClick={() => setPosting(true)}>
+        <Button className="ml-auto" variant="secondary" icon={<FolderCog size={14} />} onClick={() => setCategories(true)}>
+          หมวดหมู่สินทรัพย์
+        </Button>
+        <Button variant="secondary" icon={<CalendarCheck size={14} />} onClick={() => setPosting(true)}>
           บันทึกค่าเสื่อมราคา
         </Button>
         <Button icon={<Plus size={14} />} onClick={() => setForm({})}>
           เพิ่มสินทรัพย์
         </Button>
       </div>
+      {categories && <CategoriesModal onClose={() => setCategories(false)} />}
       {unregistered.length > 0 && (
         <Note tone="warn">
           <span className="mr-2">ค่าใช้จ่ายหมวดสินทรัพย์ที่ยังไม่ขึ้นทะเบียน:</span>
@@ -41831,8 +41838,301 @@ export function AssetsSection({ open }: { open: Open }) {
 }
 `,
 
+  "pu/bills.tsx": `import { useState } from "react";
+import { FileImage, Loader2, ScanText, UserPlus } from "lucide-react";
+import { Badge, Button, Note } from "../ui";
+import { Field, FormModal, money, notify, useData } from "../kit";
+import { CONTACTS, EXPENSE_CATEGORIES, createContact, isSupplier, nextContactCode, thaiDate } from "../sl/data";
+import { Pick } from "../sl/docs";
+import type { Open } from "../sl/docs";
+import { expenseFromReading, supplierFromReading } from "./data";
+import { SAMPLE_BILL } from "./reader";
+import type { BillReader, BillReading } from "./reader";
+
+/**
+ * นำเข้าบิลและใบเสร็จ — เลือกรูปหรือ PDF ของใบเสร็จ AI อ่านร้าน วันที่ เลขที่ และรายการ
+ * แล้วเปิดฟอร์มบันทึกค่าใช้จ่ายที่กรอกไว้ให้ตรวจก่อนบันทึก
+ */
+
+const ACCEPT = "image/jpeg,image/png,image/webp,application/pdf";
+
+export function BillImport({ read, open, onClose }: { read: BillReader; open: Open; onClose: () => void }) {
+  useData();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [reading, setReading] = useState<BillReading | null>(null);
+  const [contact, setContact] = useState("");
+  const [category, setCategory] = useState("วัสดุสำนักงาน/เครื่องเขียน");
+  const take = (r: BillReading) => {
+    setReading(r);
+    setContact(supplierFromReading(r).code);
+  };
+  const suggested = reading ? supplierFromReading(reading) : null;
+  return (
+    <FormModal open size="lg" title="นำเข้าบิลและใบเสร็จ" subtitle="AI อ่านใบเสร็จแล้วกรอกบันทึกค่าใช้จ่ายให้ ตรวจก่อนบันทึกทุกครั้ง" onClose={onClose}>
+      <div className="space-y-4 text-[13px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className={\`inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3.5 py-2 font-medium dark:border-slate-700 \${busy ? "opacity-60" : "cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800"}\`}>
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <FileImage size={14} />}
+            {busy ? "กำลังอ่านใบเสร็จ…" : "เลือกรูปหรือ PDF ใบเสร็จ"}
+            <input
+              type="file"
+              accept={ACCEPT}
+              disabled={busy}
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                if (file.size > 10 * 1024 * 1024) return setProblem("ไฟล์ต้องไม่เกิน 10 MB");
+                setBusy(true);
+                setProblem("");
+                const answer = await read(file);
+                setBusy(false);
+                if (answer.ok) take(answer.reading);
+                else setProblem(answer.message);
+              }}
+            />
+          </label>
+          <Button variant="ghost" icon={<ScanText size={14} />} disabled={busy} onClick={() => take(SAMPLE_BILL)}>
+            ลองกับใบเสร็จตัวอย่าง
+          </Button>
+        </div>
+        {problem && <Note tone="bad">{problem} — บันทึกค่าใช้จ่ายเองได้จากปุ่ม “บันทึกค่าใช้จ่าย”</Note>}
+        {reading && suggested && (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{reading.merchant || "ไม่ทราบชื่อร้าน"}</span>
+                <Badge tone={reading.origin === "AI" ? "accent" : "idle"}>{reading.origin === "AI" ? "อ่านด้วย AI" : "ใบเสร็จตัวอย่าง"}</Badge>
+                {reading.needsReview.length > 0 && <Badge tone="warn">ควรตรวจ {reading.needsReview.join(" ")}</Badge>}
+              </div>
+              <p className="text-slate-500">
+                เลขที่ {reading.receiptNo || "—"} · วันที่ {reading.date ? thaiDate(reading.date) : "อ่านไม่ได้"} · ยอดรวม {money(reading.totalSatang / 100)} บาท
+                {suggested.taxId && \` · เลขผู้เสียภาษี \${suggested.taxId}\`}
+              </p>
+              <ul className="mt-2 space-y-0.5">
+                {reading.items.map((i, n) => (
+                  <li key={n} className="flex justify-between gap-3">
+                    <span className="min-w-0 truncate">
+                      {i.name} × {i.qty}
+                    </span>
+                    <span className="tabular-nums">{money(i.amountSatang / 100)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="ผู้จำหน่าย" hint={contact ? undefined : "ยังไม่มีในสมุดรายชื่อ — เลือกหรือสร้างจากชื่อร้าน"}>
+                <Pick value={contact} onChange={setContact} options={[{ value: "", label: "— เลือกผู้จำหน่าย —" }, ...CONTACTS.filter(isSupplier).map((c) => ({ value: c.code, label: c.name }))]} />
+              </Field>
+              <Field label="หมวดหมู่ค่าใช้จ่าย">
+                <Pick value={category} onChange={setCategory} options={EXPENSE_CATEGORIES.map((c) => ({ value: c.name, label: \`\${c.name} (\${c.group})\` }))} />
+              </Field>
+            </div>
+            {!contact && suggested.name && (
+              <Button
+                variant="secondary"
+                icon={<UserPlus size={14} />}
+                onClick={() => {
+                  const c = createContact({
+                    code: nextContactCode("ผู้จำหน่าย"),
+                    kind: "ผู้จำหน่าย",
+                    entity: suggested.taxId ? "นิติบุคคล" : "บุคคลธรรมดา",
+                    name: suggested.name,
+                    taxId: suggested.taxId,
+                    branch: suggested.taxId ? "สำนักงานใหญ่" : "",
+                    address: "",
+                    contactName: "",
+                    phone: "",
+                    email: "",
+                    creditDays: 0,
+                  });
+                  setContact(c.code);
+                  notify(\`เพิ่ม \${c.name} ในสมุดรายชื่อแล้ว\`);
+                }}
+              >
+                สร้างผู้จำหน่าย “{suggested.name}”
+              </Button>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={onClose}>
+                ยกเลิก
+              </Button>
+              <Button
+                onClick={() => {
+                  onClose();
+                  open({ kind: "form", docKind: "EXP", initial: expenseFromReading(reading, { contact, category }) });
+                }}
+              >
+                เปิดฟอร์มบันทึกค่าใช้จ่าย
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </FormModal>
+  );
+}
+`,
+
+  "pu/categories.tsx": `import { useState } from "react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Badge, Button, Note } from "../ui";
+import { Field, FormModal, notify, useData } from "../kit";
+import { Num, Txt, has } from "../sl/docs";
+import { ASSETS, ASSET_CATEGORIES, assetCategoryErrors, deleteAssetCategory, saveAssetCategory } from "./data";
+import type { AssetCategory } from "./data";
+
+/**
+ * ตั้งค่าหมวดหมู่สินทรัพย์ — ชื่อ คิดค่าเสื่อมหรือไม่ อายุการใช้งานทางบัญชี
+ * อัตราค่าเสื่อมต่อปี และบัญชีสินทรัพย์ ค่าเสื่อม และค่าเสื่อมสะสม
+ * สินทรัพย์ที่ขึ้นทะเบียนแล้วคงอายุการใช้งานเดิม แก้หมวดมีผลกับสินทรัพย์ใหม่
+ */
+
+const BLANK: AssetCategory = { name: "", nameEn: "", depreciate: true, lifeYears: 5, assetAccount: "", expenseAccount: "", accumulatedAccount: "" };
+const rateOf = (c: AssetCategory) => (c.depreciate && c.lifeYears > 0 ? \`\${(100 / c.lifeYears).toFixed(2)}%\` : "—");
+
+function CategoryForm({ editing, onClose }: { editing?: AssetCategory; onClose: () => void }) {
+  const [f, setF] = useState<AssetCategory>(editing ?? BLANK);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const set = (patch: Partial<AssetCategory>) => setF((x) => ({ ...x, ...patch }));
+  const used = editing ? ASSETS.filter((a) => a.category === editing.name).length : 0;
+  return (
+    <FormModal open title={editing ? \`แก้หมวดหมู่ \${editing.name}\` : "สร้างหมวดหมู่สินทรัพย์"} onClose={onClose}>
+      <div className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="ชื่อหมวดหมู่" error={errors.name}>
+            <Txt value={f.name} onChange={(v) => set({ name: v })} error={Boolean(errors.name)} />
+          </Field>
+          <Field label="ชื่อหมวดหมู่ (EN)">
+            <Txt value={f.nameEn} onChange={(v) => set({ nameEn: v })} />
+          </Field>
+        </div>
+        <label className="flex items-center gap-2 text-[13px]">
+          <input type="checkbox" className="size-4 accent-violet-600" checked={f.depreciate} onChange={(e) => set({ depreciate: e.target.checked })} />
+          คิดค่าเสื่อมราคาสินทรัพย์นี้
+        </label>
+        {f.depreciate && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="อายุการใช้งานทางบัญชี (ปี)" error={errors.lifeYears}>
+              <Num value={f.lifeYears} onChange={(v) => set({ lifeYears: v })} min={1} step="1" error={Boolean(errors.lifeYears)} />
+            </Field>
+            <Field label="ค่าเสื่อมต่อปี (%)" hint="คิดจากอายุการใช้งาน แบบเส้นตรง">
+              <Txt value={rateOf(f)} onChange={() => undefined} />
+            </Field>
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="บัญชีสินทรัพย์">
+            <Txt value={f.assetAccount} onChange={(v) => set({ assetAccount: v })} placeholder="12610 คอมพิวเตอร์" />
+          </Field>
+          <Field label="บัญชีค่าเสื่อมราคา">
+            <Txt value={f.expenseAccount} onChange={(v) => set({ expenseAccount: v })} />
+          </Field>
+          <Field label="บัญชีค่าเสื่อมราคาสะสม">
+            <Txt value={f.accumulatedAccount} onChange={(v) => set({ accumulatedAccount: v })} />
+          </Field>
+        </div>
+        {used > 0 && <Note tone="info">มีสินทรัพย์ในหมวดนี้ {used} รายการ — คงอายุการใช้งานเดิมที่ขึ้นทะเบียนไว้ ค่าที่แก้มีผลกับสินทรัพย์ที่ขึ้นทะเบียนหลังจากนี้</Note>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button
+            onClick={() => {
+              const e = assetCategoryErrors(f, editing?.name);
+              setErrors(e);
+              if (has(e)) return;
+              saveAssetCategory(f, editing?.name);
+              notify(\`บันทึกหมวดหมู่ \${f.name.trim()} แล้ว\`);
+              onClose();
+            }}
+          >
+            บันทึกและปิด
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+export function CategoriesModal({ onClose }: { onClose: () => void }) {
+  useData();
+  const [form, setForm] = useState<{ editing?: AssetCategory } | null>(null);
+  const [problem, setProblem] = useState("");
+  return (
+    <FormModal open size="xl" title="ตั้งค่าหมวดหมู่สินทรัพย์" subtitle="อายุการใช้งานและบัญชีของสินทรัพย์แต่ละหมวด" onClose={onClose}>
+      <div className="space-y-3">
+        <div className="flex justify-end">
+          <Button icon={<Plus size={14} />} onClick={() => setForm({})}>
+            เพิ่มหมวดหมู่สินทรัพย์
+          </Button>
+        </div>
+        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+          <table className="w-full min-w-[820px] text-[13px]">
+            <thead className="bg-slate-50 text-[12px] text-slate-500 dark:bg-slate-800/60">
+              <tr>
+                <th className="px-3 py-2 text-left font-medium">ชื่อหมวดหมู่</th>
+                <th className="px-3 py-2 text-right font-medium">อายุ (ปี)</th>
+                <th className="px-3 py-2 text-right font-medium">ต่อปี</th>
+                <th className="px-3 py-2 text-left font-medium">บัญชีสินทรัพย์</th>
+                <th className="px-3 py-2 text-left font-medium">บัญชีค่าเสื่อมราคา</th>
+                <th className="px-3 py-2 text-left font-medium">บัญชีค่าเสื่อมราคาสะสม</th>
+                <th className="px-3 py-2" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {ASSET_CATEGORIES.map((c) => (
+                <tr key={c.name}>
+                  <td className="px-3 py-2">
+                    <span className="font-medium">{c.name}</span>
+                    {c.nameEn && <span className="block text-[11.5px] text-slate-500">{c.nameEn}</span>}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">{c.depreciate ? c.lifeYears : <Badge tone="idle">ไม่คิดค่าเสื่อม</Badge>}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{rateOf(c)}</td>
+                  <td className="px-3 py-2">{c.assetAccount || "—"}</td>
+                  <td className="px-3 py-2">{c.expenseAccount || "—"}</td>
+                  <td className="px-3 py-2">{c.accumulatedAccount || "—"}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex justify-end gap-1">
+                      <Button variant="ghost" icon={<Pencil size={14} />} onClick={() => setForm({ editing: c })}>
+                        แก้ไข
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        icon={<Trash2 size={14} />}
+                        onClick={() => {
+                          try {
+                            deleteAssetCategory(c.name);
+                            setProblem("");
+                            notify(\`ลบหมวดหมู่ \${c.name} แล้ว\`);
+                          } catch (e) {
+                            setProblem(\`\${c.name}: \${(e as Error).message}\`);
+                          }
+                        }}
+                      >
+                        ลบ
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {problem && <Note tone="bad">{problem}</Note>}
+      </div>
+      {form && <CategoryForm editing={form.editing} onClose={() => setForm(null)} />}
+    </FormModal>
+  );
+}
+`,
+
   "pu/data.ts": `import { commit } from "../kit";
-import { DOCS, TODAY, contactOf, docTotals, findDoc } from "../sl/data";
+import { CONTACTS, DOCS, TODAY, contactOf, docTotals, findDoc, isSupplier, taxIdProblem } from "../sl/data";
+import type { DocInput } from "../sl/data";
+import type { BillReading } from "./reader";
 
 /**
  * ซื้อและค่าใช้จ่าย — ของที่งานซื้อเป็นเจ้าของเอง บนสมุดเอกสารเล่มเดียวของงานขาย:
@@ -41929,14 +42229,67 @@ export function whtSummary(month: string): { form: WhtForm; count: number; base:
 
 /* -------------------------------------------------------------- assets */
 
-export const ASSET_CATEGORIES: { name: string; lifeYears: number }[] = [
-  { name: "คอมพิวเตอร์และอุปกรณ์ไอที", lifeYears: 3 },
-  { name: "ซอฟต์แวร์คอมพิวเตอร์", lifeYears: 3 },
-  { name: "เครื่องใช้สำนักงาน", lifeYears: 5 },
-  { name: "เฟอร์นิเจอร์และเครื่องตกแต่ง", lifeYears: 5 },
-  { name: "ยานพาหนะ", lifeYears: 5 },
-  { name: "อาคารและส่วนปรับปรุง", lifeYears: 20 },
+/** หมวดหมู่สินทรัพย์ที่กิจการตั้งเอง: คิดค่าเสื่อมหรือไม่ อายุการใช้งาน และบัญชีสามบัญชี */
+export type AssetCategory = {
+  name: string;
+  nameEn: string;
+  /** ที่ดินไม่คิดค่าเสื่อม */
+  depreciate: boolean;
+  lifeYears: number;
+  assetAccount: string;
+  expenseAccount: string;
+  accumulatedAccount: string;
+};
+
+const category = (name: string, nameEn: string, lifeYears: number, code: string, what: string): AssetCategory => ({
+  name,
+  nameEn,
+  depreciate: true,
+  lifeYears,
+  assetAccount: \`12\${code} \${what}\`,
+  expenseAccount: \`58\${code} ค่าเสื่อมราคา\${what}\`,
+  accumulatedAccount: \`18\${code} ค่าเสื่อมราคาสะสม\${what}\`,
+});
+
+export const ASSET_CATEGORIES: AssetCategory[] = [
+  category("คอมพิวเตอร์และอุปกรณ์ไอที", "Computer & IT equipment", 3, "610", "คอมพิวเตอร์"),
+  category("ซอฟต์แวร์คอมพิวเตอร์", "Computer software", 3, "710", "ซอฟต์แวร์"),
+  category("เครื่องใช้สำนักงาน", "Office equipment", 5, "620", "เครื่องใช้สำนักงาน"),
+  category("เฟอร์นิเจอร์และเครื่องตกแต่ง", "Furniture & fixtures", 5, "630", "เฟอร์นิเจอร์"),
+  category("ยานพาหนะ", "Vehicles", 5, "640", "ยานพาหนะ"),
+  category("อาคารและส่วนปรับปรุง", "Buildings & improvements", 20, "650", "อาคาร"),
 ];
+
+export function assetCategoryErrors(c: AssetCategory, editing?: string): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!c.name.trim()) e.name = "ใส่ชื่อหมวดหมู่";
+  else if (c.name.trim() !== editing && ASSET_CATEGORIES.some((x) => x.name === c.name.trim())) e.name = "มีหมวดหมู่ชื่อนี้แล้ว";
+  if (c.depreciate && !(Number.isInteger(c.lifeYears) && c.lifeYears >= 1 && c.lifeYears <= 100)) e.lifeYears = "อายุการใช้งาน 1–100 ปี เป็นจำนวนเต็ม";
+  return e;
+}
+
+/** เพิ่มหรือแก้หมวดหมู่ — สินทรัพย์ที่ขึ้นทะเบียนแล้วคงอายุการใช้งานเดิม เปลี่ยนชื่อแล้วสินทรัพย์ในหมวดตามชื่อใหม่ */
+export function saveAssetCategory(c: AssetCategory, editing?: string): AssetCategory {
+  const e = assetCategoryErrors(c, editing);
+  if (Object.keys(e).length) throw new Error(Object.values(e)[0]);
+  return commit(() => {
+    const row = { ...c, name: c.name.trim(), lifeYears: c.depreciate ? c.lifeYears : 0 };
+    const i = editing ? ASSET_CATEGORIES.findIndex((x) => x.name === editing) : -1;
+    if (i >= 0) {
+      ASSET_CATEGORIES[i] = row;
+      for (const a of ASSETS) if (a.category === editing) a.category = row.name;
+    } else ASSET_CATEGORIES.push(row);
+    return row;
+  });
+}
+
+export function deleteAssetCategory(name: string): void {
+  if (ASSETS.some((a) => a.category === name)) throw new Error("หมวดหมู่นี้มีสินทรัพย์อยู่ ลบไม่ได้");
+  commit(() => {
+    const i = ASSET_CATEGORIES.findIndex((c) => c.name === name);
+    if (i >= 0) ASSET_CATEGORIES.splice(i, 1);
+  });
+}
 
 export type AssetStatus = "ใช้งานอยู่" | "พักการใช้งาน" | "เลิกใช้แล้ว";
 
@@ -41953,6 +42306,9 @@ export type Asset = {
   status: AssetStatus;
   /** ค่าเสื่อมราคาสะสมก่อนเริ่มใช้ระบบ */
   openingAccumulated: number;
+  /** อายุการใช้งานและการคิดค่าเสื่อม ณ วันขึ้นทะเบียน — แก้หมวดภายหลังไม่ย้อนเปลี่ยน */
+  lifeYears: number;
+  depreciate: boolean;
   disposedAt?: string;
   disposeReason?: string;
 };
@@ -41962,7 +42318,6 @@ export const ASSETS: Asset[] = [];
 export type DepreciationRun = { month: string; postedAt: string; lines: { asset: string; amount: number }[] };
 export const DEPRECIATION_RUNS: DepreciationRun[] = [];
 
-const lifeOf = (a: Asset) => ASSET_CATEGORIES.find((c) => c.name === a.category)?.lifeYears ?? 5;
 const daysIn = (ym: string) => {
   const [y, m] = ym.split("-").map(Number);
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -41989,16 +42344,16 @@ export const nextDepreciationMonth = () => {
 };
 
 /** ค่าเสื่อมต่อเดือนแบบเส้นตรง */
-export const monthlyDepreciation = (a: Asset) => round2((a.cost - a.salvage) / (lifeOf(a) * 12));
+export const monthlyDepreciation = (a: Asset) => (a.depreciate ? round2((a.cost - a.salvage) / (a.lifeYears * 12)) : 0);
 
 /** ค่าเสื่อมของเดือนหนึ่ง: เดือนแรกและเดือนที่เลิกใช้คิดตามวันที่ใช้งานจริง ไม่เกินอายุการใช้งาน */
 export function depreciationFor(a: Asset, ym: string): number {
   const start = a.acquired.slice(0, 7);
-  if (ym < start) return 0;
+  if (!a.depreciate || ym < start) return 0;
   if (a.disposedAt && ym > a.disposedAt.slice(0, 7)) return 0;
   const [sy, sm] = start.split("-").map(Number);
   const [y, m] = ym.split("-").map(Number);
-  if ((y - sy) * 12 + (m - sm) >= lifeOf(a) * 12 + 1) return 0;
+  if ((y - sy) * 12 + (m - sm) >= a.lifeYears * 12 + 1) return 0;
   const days = daysIn(ym);
   let used = days;
   if (ym === start) used = days - Number(a.acquired.slice(8, 10)) + 1;
@@ -42019,13 +42374,14 @@ export const bookValue = (code: string) => {
 
 export function registerAsset(input: { name: string; category: string; acquired: string; cost: number; salvage: number; source: string; openingAccumulated?: number }): Asset {
   if (!input.name.trim()) throw new Error("ใส่ชื่อสินทรัพย์");
-  if (!ASSET_CATEGORIES.some((c) => c.name === input.category)) throw new Error("เลือกหมวดหมู่สินทรัพย์");
+  const cat = ASSET_CATEGORIES.find((c) => c.name === input.category);
+  if (!cat) throw new Error("เลือกหมวดหมู่สินทรัพย์");
   if (!(input.cost > 0)) throw new Error("ราคาทุนต้องมากกว่า 0");
   if (input.salvage < 0 || input.salvage >= input.cost) throw new Error("มูลค่าซากต้องไม่ติดลบและน้อยกว่าราคาทุน");
   if (!input.acquired) throw new Error("ใส่วันที่เริ่มใช้งาน");
   if (input.source && ASSETS.some((a) => a.source === input.source && a.name === input.name.trim())) throw new Error("ขึ้นทะเบียนรายการนี้แล้ว");
   const last = lastPosted();
-  const probe: Asset = { ...input, code: "", name: input.name.trim(), status: "ใช้งานอยู่", openingAccumulated: 0 };
+  const probe: Asset = { ...input, code: "", name: input.name.trim(), status: "ใช้งานอยู่", openingAccumulated: 0, lifeYears: cat.lifeYears, depreciate: cat.depreciate };
   // เดือนที่ปิดไปแล้วก่อนขึ้นทะเบียน นับเป็นค่าเสื่อมสะสมยกมา จะได้ไม่ขาดหายไป
   const closed = last ? round2(monthsBetween(input.acquired.slice(0, 7), last).reduce((n, ym) => n + depreciationFor(probe, ym), 0)) : 0;
   return commit(() => {
@@ -42039,6 +42395,8 @@ export function registerAsset(input: { name: string; category: string; acquired:
       source: input.source,
       status: "ใช้งานอยู่",
       openingAccumulated: round2(input.openingAccumulated ?? closed),
+      lifeYears: cat.lifeYears,
+      depreciate: cat.depreciate,
     };
     ASSETS.push(a);
     return a;
@@ -42103,12 +42461,56 @@ export function expensesByCategory(from: string, to: string): { category: string
   return [...m.entries()].map(([category, v]) => ({ category, ...v })).sort((a, b) => b.amount - a.amount);
 }
 
+/* ------------------------------------------------ bills read from a picture */
+
+/** เลขประจำตัวผู้เสียภาษีของร้านที่อ่านได้จากใบเสร็จ (ผ่านหลักตรวจสอบ) */
+const taxIdOf = (r: BillReading) => r.extra.map((x) => x.value.replace(/\\D/g, "")).find((v) => v.length === 13 && !taxIdProblem(v)) ?? "";
+
+/** ผู้จำหน่ายของใบเสร็จ: ตรงเลขผู้เสียภาษีก่อน แล้วตรงชื่อ ไม่พบให้ code ว่างพร้อมชื่อและเลขสำหรับสร้างใหม่ */
+export function supplierFromReading(r: BillReading): { code: string; name: string; taxId: string } {
+  const taxId = taxIdOf(r);
+  const suppliers = CONTACTS.filter(isSupplier);
+  const name = r.merchant.trim();
+  const byTax = taxId ? suppliers.find((c) => c.taxId === taxId) : undefined;
+  const byName = name ? suppliers.find((c) => c.name.includes(name) || name.includes(c.name)) : undefined;
+  return { code: (byTax ?? byName)?.code ?? "", name, taxId };
+}
+
+/**
+ * บันทึกค่าใช้จ่ายจากใบเสร็จที่อ่านได้ — ราคารวมภาษีจึงได้ยอดรวมตรงกับที่พิมพ์บนใบเสร็จ
+ * รายการรวมไม่ตรงยอดใบเสร็จ ใช้บรรทัดเดียวตามยอดใบเสร็จ ให้คนแก้ต่อ
+ */
+export function expenseFromReading(r: BillReading, opts: { contact: string; category: string }): DocInput {
+  const itemsTotal = r.items.reduce((n, i) => n + i.amountSatang, 0);
+  const lines =
+    r.items.length > 0 && itemsTotal === r.totalSatang
+      ? r.items.map((i) => ({ product: "", name: i.name, qty: i.qty, unit: "", price: i.unitSatang / 100, category: opts.category }))
+      : [{ product: "", name: \`ตามใบเสร็จ \${r.merchant}\${r.receiptNo ? \` เลขที่ \${r.receiptNo}\` : ""}\`, qty: 1, unit: "", price: r.totalSatang / 100, category: opts.category }];
+  return {
+    kind: "EXP",
+    date: r.date || TODAY,
+    contact: opts.contact,
+    creditDays: 0,
+    salesperson: "",
+    project: "",
+    reference: r.receiptNo,
+    warehouse: "",
+    priceMode: "รวมภาษี",
+    vat: true,
+    discount: { type: "%", value: 0 },
+    whtRate: 0,
+    lines,
+    note: \`อ่านจากใบเสร็จ\${r.origin === "AI" ? "ด้วย AI" : "ตัวอย่าง"} — ตรวจรายการและยอดก่อนบันทึก\`,
+  };
+}
+
 /* ------------------------------------------------------- sample records */
 
 function seed() {
   /** ค่าเสื่อมสะสมก่อนใช้ระบบ: ทุกเดือนตั้งแต่เริ่มใช้ถึงมิถุนายน 2569 */
-  const opening = (input: Omit<Asset, "code" | "status" | "openingAccumulated">) => {
-    const probe = { ...input, code: "", status: "ใช้งานอยู่" as const, openingAccumulated: 0 };
+  const opening = (input: Omit<Asset, "code" | "status" | "openingAccumulated" | "lifeYears" | "depreciate">) => {
+    const cat = ASSET_CATEGORIES.find((c) => c.name === input.category)!;
+    const probe = { ...input, code: "", status: "ใช้งานอยู่" as const, openingAccumulated: 0, lifeYears: cat.lifeYears, depreciate: cat.depreciate };
     return round2(monthsBetween(input.acquired.slice(0, 7), "2026-06").reduce((n, ym) => n + depreciationFor(probe, ym), 0));
   };
   const old = [
@@ -42130,6 +42532,79 @@ function seed() {
 seed();
 `,
 
+  "pu/reader.ts": `/**
+ * อ่านบิลและใบเสร็จจากรูป — ส่งไฟล์ให้ FITT Builder อ่านด้วย AI ตัวเดียวกับระบบเบิกค่าใช้จ่าย
+ *
+ * โมดูลนี้รันสองที่: /erp ของมาร์เก็ตเพลส และโปรเจกต์ที่สร้างจากมัน ซึ่งพรีวิวรันบน
+ * *.webcontainer-api.io ทั้งสองที่ส่งไฟล์ไปที่ /api/erp/receipt-reading ของ FITT Builder
+ * ซึ่งถือกุญแจไว้ ไม่มีกุญแจในไฟล์นี้
+ */
+
+/** หนึ่งรายการบนใบเสร็จ หน่วยสตางค์ */
+export type BillItem = { name: string; qty: number; unitSatang: number; amountSatang: number };
+
+export type BillReading = {
+  /** "AI" เมื่อบริการอ่านไฟล์จริง "ตัวอย่าง" สำหรับใบเสร็จตัวอย่างที่เก็บไว้ */
+  origin: "AI" | "ตัวอย่าง";
+  merchant: string;
+  receiptNo: string;
+  /** YYYY-MM-DD หรือ "" เมื่ออ่านไม่ได้ */
+  date: string;
+  totalSatang: number;
+  items: BillItem[];
+  /** ข้อมูลอื่นบนใบเสร็จ เช่น เลขประจำตัวผู้เสียภาษีของร้าน */
+  extra: { label: string; value: string }[];
+  /** ช่องที่ควรตรวจก่อนบันทึก */
+  needsReview: string[];
+};
+
+export type BillAnswer = { ok: true; reading: BillReading } | { ok: false; message: string };
+export type BillReader = (file: File) => Promise<BillAnswer>;
+
+/**
+ * ที่อยู่ที่พรีวิวของโปรเจกต์ส่งใบเสร็จไป — เขียนเต็มโดยตั้งใจ เมื่อเปิดโปรเจกต์
+ * studio ย้าย origin นี้ไปที่ที่เสิร์ฟโปรเจกต์อยู่ (lib/asset-retarget.ts)
+ */
+export const BILL_READING_URL = "https://fitt-builder.fittbsa.com/api/erp/receipt-reading";
+
+export function billReaderAt(url: string): BillReader {
+  return async (file) => {
+    const form = new FormData();
+    form.append("file", file);
+    let res: Response;
+    try {
+      res = await fetch(url, { method: "POST", body: form });
+    } catch {
+      return { ok: false, message: "ติดต่อ FITT Builder ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง" };
+    }
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (res.ok) return { ok: true, reading: body.reading as BillReading };
+    return { ok: false, message: typeof body.message === "string" ? body.message : \`อ่านใบเสร็จไม่สำเร็จ (สถานะ \${res.status})\` };
+  };
+}
+
+export const billReader = billReaderAt(BILL_READING_URL);
+
+/** ใบเสร็จตัวอย่างสำหรับลองโดยไม่ต้องมีรูป — ร้านและรายการสมมติ */
+export const SAMPLE_BILL: BillReading = {
+  origin: "ตัวอย่าง",
+  merchant: "ร้านเครื่องเขียนตัวอย่าง",
+  receiptNo: "INV-2609-0142",
+  date: "2026-09-19",
+  totalSatang: 342400,
+  items: [
+    { name: "กระดาษถ่ายเอกสาร A4 80 แกรม (รีม)", qty: 10, unitSatang: 13500, amountSatang: 135000 },
+    { name: "ตลับหมึกเลเซอร์สีดำ", qty: 2, unitSatang: 89000, amountSatang: 178000 },
+    { name: "แฟ้มสันกว้าง 3 นิ้ว", qty: 12, unitSatang: 2450, amountSatang: 29400 },
+  ],
+  extra: [
+    { label: "สาขา", value: "สำนักงานใหญ่" },
+    { label: "เลขประจำตัวผู้เสียภาษี", value: "0105558045671" },
+  ],
+  needsReview: [],
+};
+`,
+
   "pu/screen.tsx": `import { useState } from "react";
 import {
   AlarmClock,
@@ -42138,6 +42613,7 @@ import {
   ClipboardList,
   Plus,
   Receipt,
+  ScanText,
   Wallet,
 } from "lucide-react";
 import {
@@ -42181,6 +42657,9 @@ import type { Period } from "../sl/reports";
 import { WHT_CERTS, expensesByCategory, pendingWht } from "./data";
 import { WhtSection } from "./wht";
 import { AssetsSection } from "./assets";
+import { BillImport } from "./bills";
+import { billReader } from "./reader";
+import type { BillReader } from "./reader";
 
 /**
  * ซื้อและค่าใช้จ่าย — ใบสั่งซื้อ → ใบรับสินค้า → ใบสำคัญจ่าย, บันทึกค่าใช้จ่ายตามหมวด,
@@ -42600,11 +43079,15 @@ function Overview({
 export default function PuScreen({
   section,
   onOpenSection,
+  readReceipt,
 }: {
   section?: string;
   onOpenSection?: (index: number) => void;
+  /** อ่านใบเสร็จผ่าน FITT Builder — /erp ส่งตัวที่ใช้ origin เดียวกัน พรีวิวของโปรเจกต์ใช้ของโมดูล */
+  readReceipt?: BillReader;
 }) {
   useData();
+  const [bills, setBills] = useState(false);
   const tab = section && TABS.includes(section) ? section : undefined;
   const desk = useDesk();
   const open = desk.open;
@@ -42654,12 +43137,15 @@ export default function PuScreen({
       >
         สร้างใบสำคัญจ่าย
       </Button>
+    ) : kind === "EXP" ? (
+      <>
+        <Button variant="secondary" icon={<ScanText size={14} />} onClick={() => setBills(true)}>
+          นำเข้าบิลและใบเสร็จ
+        </Button>
+        <NewButton kind={kind} open={open} label="บันทึกค่าใช้จ่าย" />
+      </>
     ) : kind ? (
-      <NewButton
-        kind={kind}
-        open={open}
-        label={kind === "EXP" ? "บันทึกค่าใช้จ่าย" : undefined}
-      />
+      <NewButton kind={kind} open={open} />
     ) : null;
   const docs = kind ? docsOf(kind).filter((d) => d.status !== "ยกเลิก") : [];
   return (
@@ -42680,6 +43166,7 @@ export default function PuScreen({
       {tab === "หัก ณ ที่จ่าย" && <WhtSection open={open} />}
       {tab === "ทะเบียนสินทรัพย์" && <AssetsSection open={open} />}
       {tab === "รายงานซื้อและภาษี" && <PurchaseReports open={open} />}
+      {bills && <BillImport read={readReceipt ?? billReader} open={open} onClose={() => setBills(false)} />}
       {desk.panels}
       {doors}
     </div>

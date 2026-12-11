@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { MODULES } from "@/lib/modules/registry";
 import { projectFilesFor } from "@/lib/modules/project";
+import { withNeeded } from "@/lib/modules/needs";
 import { createProject, saveProject } from "@/lib/storage";
 import { mayOpen } from "./session";
 import type { Role } from "./session";
@@ -22,7 +23,8 @@ export default function TakeProject({ role, only }: { role: Role; only?: ModuleF
   const router = useRouter();
 
   // In a trial, the parts of that system this seat may open; otherwise everything it may.
-  const selected = MODULES.filter((m) => mayOpen(role, m.id) && (!only || m.family === only));
+  // Plus whatever those read from — the expense system is built on the employee register.
+  const selected = withNeeded(MODULES.filter((m) => mayOpen(role, m.id) && (!only || m.family === only)));
 
   const take = async () => {
     if (busy) return;

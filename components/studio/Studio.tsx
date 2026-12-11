@@ -85,7 +85,7 @@ import { getOrg, updateOrgDna } from "@/lib/orgs";
 import {
   isPreviewSupported,
   prepareWorkdir,
-  readSource,
+  readContainerChanges,
   removeFile,
   runProject,
   warmBoot,
@@ -1032,7 +1032,7 @@ export default function Studio({ projectId }: { projectId: string }) {
         for (const path of deleted) delete streamed[path];
         // Mirror done-event deletes into the live container too — otherwise
         // ghost files linger there and the Code-panel container sync
-        // (readSource merge) resurrects files the model intentionally removed.
+        // (readContainerChanges merge) resurrects files the model intentionally removed.
         if (liveContainer && myEpoch === epochRef.current)
           for (const path of deleted) void removeFile(path).catch(() => {});
 
@@ -2097,7 +2097,7 @@ export default function Studio({ projectId }: { projectId: string }) {
     if (abortRef.current) return;
     if (!current || !previewSupported || !hasRunnableApp(current.files)) return;
     try {
-      const source = await readSource();
+      const source = await readContainerChanges();
       if (Object.keys(source).length > 0) {
         persist({ ...current, files: { ...current.files, ...source } });
       }

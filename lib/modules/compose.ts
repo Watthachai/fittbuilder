@@ -273,6 +273,17 @@ function assertOwnTerritory(m: Module): void {
 }
 
 /**
+ * The page's colour scheme. The scaffold's says dark, which suits its waiting
+ * stage; module screens are drawn on white cards and turn dark only through the
+ * shell's own switch (class-based `dark:` in index.html), so text that takes the
+ * page's default colour stays readable.
+ */
+const MODULE_INDEX_CSS = `:root { color-scheme: light; }
+html.dark { color-scheme: dark; }
+body { margin: 0; }
+`;
+
+/**
  * Turn a selection of modules into everything downstream needs from it.
  *
  * One pure function is the whole seam: modules in, answers out, no IO and no
@@ -296,6 +307,7 @@ export function composeModules(picked: Module[]): Composition {
   // Composer-owned, like the shell: shared by every screen, owned by no module.
   Object.assign(files, SHARED_SOURCES);
   files["src/App.tsx"] = shellFor(selected);
+  files["src/index.css"] = MODULE_INDEX_CSS;
 
   const quoteLines: QuoteLine[] = selected.map((m) => ({
     moduleId: m.id,

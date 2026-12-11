@@ -3,6 +3,7 @@
 import type { WebContainer, WebContainerProcess } from "@webcontainer/api";
 import { toFileSystemTree } from "./files";
 import { retargetAssetProxy, retargetAssetProxyText } from "@/lib/asset-retarget";
+import { changedInContainer } from "./container-changes";
 import { idbGet, idbSet } from "./idb";
 import { TSCONFIG, VITE_CONFIG } from "./scaffold";
 import type { GenerationPhase, ProjectFiles } from "./types";
@@ -102,6 +103,12 @@ export function warmBoot(onError: (message: string) => void): void {
 const KEEP_ON_RESET = new Set(["node_modules", "package.json", ".npmrc"]);
 
 /**
+ * What the studio last wrote to each path in the container, as written. The
+ * Code panel takes back only files that differ from this — see readContainerChanges.
+ */
+const written = new Map<string, string>();
+
+/**
  * Clear the shared workdir of the previous project's source files. The
  * container has a single workdir and mount() only overlays (never deletes), so
  * without this a project would inherit files another project authored.
@@ -125,6 +132,9 @@ async function resetWorkdir(): Promise<void> {
     );
   } catch {
     // Best effort — the next mount overlays the new project's files anyway.
+  }
+  for (const path of [...written.keys()]) {
+    if (!KEEP_ON_RESET.has(path.split("/")[0])) written.delete(path);
   }
   runChain = Promise.resolve();
 }
@@ -364,6 +374,7 @@ async function execRun(runId: number, files: ProjectFiles, cb: RunCallbacks): Pr
       "tsconfig.json": TSCONFIG,
     };
     await wc.mount(toFileSystemTree(mounted) as Parameters<typeof wc.mount>[0]);
+    for (const [path, contents] of Object.entries(mounted)) written.set(path, contents);
     if (runId !== currentRunId) return;
 
     const pkgJson = files["package.json"];
@@ -443,6 +454,7 @@ export async function applyChanges(
     for (const path of deleted ?? []) {
       try {
         await wc.fs.rm(path, { recursive: true });
+        written.delete(path);
         cb.onTerminal(`ลบไฟล์ ${path}`);
       } catch {
         // Already absent — nothing to do.
@@ -451,7 +463,9 @@ export async function applyChanges(
     for (const [path, contents] of Object.entries(changed)) {
       const dir = path.split("/").slice(0, -1).join("/");
       if (dir) await wc.fs.mkdir(dir, { recursive: true });
-      await wc.fs.writeFile(path, retargetAssetProxyText(contents, location.origin));
+      const text = retargetAssetProxyText(contents, location.origin);
+      await wc.fs.writeFile(path, text);
+      written.set(path, text);
       cb.onTerminal(`อัปเดต ${path}`);
     }
     cb.onPhase("ready");
@@ -465,21 +479,26 @@ export async function writeFile(path: string, contents: string): Promise<void> {
   const wc = await getContainer();
   const dir = path.split("/").slice(0, -1).join("/");
   if (dir) await wc.fs.mkdir(dir, { recursive: true });
-  await wc.fs.writeFile(path, retargetAssetProxyText(contents, location.origin));
+  const text = retargetAssetProxyText(contents, location.origin);
+  await wc.fs.writeFile(path, text);
+  written.set(path, text);
 }
 
 /** Remove a single file (incremental generation deletes). */
 export async function removeFile(path: string): Promise<void> {
   const wc = await getContainer();
   await wc.fs.rm(path, { recursive: true, force: true });
+  written.delete(path);
 }
 
 /**
- * Read the project's source files from the live container (excludes
- * node_modules) so the Code panel can mirror real container state — e.g. a
- * package the user installed from the interactive Shell.
+ * The source files changed inside the live container (excludes node_modules)
+ * since the studio wrote them, so the Code panel can mirror real container
+ * state — e.g. a package the user installed from the interactive Shell —
+ * without handing a newer project file back the text the container was booted
+ * with.
  */
-export async function readSource(): Promise<ProjectFiles> {
+export async function readContainerChanges(): Promise<ProjectFiles> {
   const wc = await getContainer();
   const tree = (await wc.export(".", {
     format: "json",
@@ -499,7 +518,7 @@ export async function readSource(): Promise<ProjectFiles> {
     }
   };
   walk(tree, "");
-  return files;
+  return changedInContainer(files, written);
 }
 
 /**

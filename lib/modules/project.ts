@@ -2,6 +2,7 @@ import { DOC_PATHS } from "@/lib/define";
 import { SCAFFOLD_FILES } from "@/lib/scaffold";
 import type { ProjectFiles } from "@/lib/types";
 import { composeModules } from "./compose";
+import { providerOf } from "./needs";
 import type { Module } from "./types";
 
 /**
@@ -25,6 +26,14 @@ import type { Module } from "./types";
  */
 export function projectFilesFor(selected: Module[]): ProjectFiles {
   const composed = composeModules(selected);
+  // A module's files import the modules it reads from. Without them the project
+  // opens on a missing import, and the first thing the model does is invent one.
+  for (const { moduleId, entity } of composed.missing) {
+    const owner = providerOf(entity);
+    if (!owner) continue; // nothing in the catalogue owns it yet: the PRD says so
+    const reader = selected.find((m) => m.id === moduleId)!;
+    throw new Error(`${reader.name} อ่านข้อมูลจาก ${owner.name} — สร้างโปรเจกต์พร้อม ${owner.name} ด้วย`);
+  }
   return {
     ...SCAFFOLD_FILES,
     ...composed.files,

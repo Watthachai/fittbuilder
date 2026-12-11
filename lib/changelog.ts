@@ -39,6 +39,17 @@ export const CHANGE_BADGE: Record<ChangeType, { label: string; className: string
 // Newest first. SemVer: fix → PATCH, feature → MINOR, breaking → MAJOR.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.137.1",
+    date: "2026-12-11",
+    title: "ตัวอย่างใบเสร็จ PDF แสดงในพรีวิวของโปรเจกต์",
+    items: [
+      {
+        type: "fix",
+        text: "หน้าอ่านใบเสร็จด้วย AI ของระบบเบิกค่าใช้จ่าย แสดงหน้าใบเสร็จ PDF ได้ทั้งในพรีวิวของ studio และใน /erp พร้อมซูมและหมุน (เดิมในพรีวิวขึ้นแค่ลิงก์ “เปิดไฟล์ PDF” ที่กดไม่ได้) (เคส #58)",
+      },
+    ],
+  },
+  {
     version: "0.137.0",
     date: "2026-12-11",
     title: "งานขาย ซื้อ สต๊อก และ Payroll ครบเมนูตั้งค่าและนำเข้าข้อมูล",

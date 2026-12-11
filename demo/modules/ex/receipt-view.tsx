@@ -2,12 +2,13 @@ import { useState } from "react";
 import { FileText, ReceiptText, RotateCw, TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
 import { REVIEW_LABEL, bahtOf } from "./data";
 import type { Receipt, Reading } from "./data";
+import { PdfPages } from "./pdf-pages";
 
 /**
  * The receipt itself, beside whatever is being checked against it.
  *
- * A file the person brought is shown as it is — the photo, or the PDF in the
- * browser's own viewer — because the whole point of checking a reading is
+ * A file the person brought is shown as it is — the photo, or the PDF drawn
+ * page by page (./pdf-pages) — because the whole point of checking a reading is
  * looking at the paper. Seeded and sample receipts have no file, so they are
  * drawn from their reading, faded where the reader could not make them out.
  */
@@ -78,8 +79,7 @@ export function ReceiptView({ receipt, highlight = [] }: { receipt: Receipt; hig
             {receipt.channel} · {fileSizeText(receipt.file.size)} · {receipt.file.url ? "ไฟล์จริง" : "ภาพจำลองจากผลอ่าน"}
           </div>
         </div>
-        {!pdf && (
-          <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
             <button className={tool} title="ซูมออก" onClick={() => setZoom((z) => Math.max(50, z - 25))} disabled={zoom <= 50}>
               <ZoomOut size={15} />
             </button>
@@ -91,16 +91,11 @@ export function ReceiptView({ receipt, highlight = [] }: { receipt: Receipt; hig
               <RotateCw size={15} />
             </button>
           </div>
-        )}
       </div>
 
       <div className="relative min-h-0 flex-1 overflow-auto p-4">
         {pdf ? (
-          <object data={receipt.file.url ?? undefined} type="application/pdf" className="h-full min-h-[480px] w-full rounded-lg bg-white">
-            <a href={receipt.file.url ?? undefined} target="_blank" rel="noreferrer" className="text-sm text-violet-600 underline">
-              เปิดไฟล์ PDF
-            </a>
-          </object>
+          <PdfPages url={receipt.file.url!} name={receipt.file.name} zoom={zoom} turn={turn} />
         ) : (
           <div
             className="origin-top transition-transform duration-200"

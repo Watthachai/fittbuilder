@@ -5,7 +5,7 @@ import { ConfirmDialog, DataTable, FormModal, downloadCsv, notify, useData } fro
 import type { Column } from "../kit";
 import { TODAY } from "../company";
 import { EMPLOYEES, employeeOf } from "../pa/data";
-import { APPROVER_ID, CATEGORIES, CLAIMS, approveClaim, assignReceipt, bahtOf } from "../ex/data";
+import { APPROVER_ID, CATEGORIES, CLAIMS, approveClaim, assignReceipt, bahtOf, journalOf } from "../ex/data";
 import type { AuditAction, AuditEntry, Claim, ClaimDraft, Receipt } from "../ex/data";
 import { ClaimForm } from "../ex/claim-form";
 import { ReceiptThumb, ReceiptView } from "../ex/receipt-view";
@@ -48,9 +48,9 @@ export default function ExaScreen({ section, onOpenSection }: { section?: string
   const approve = (c: Claim) => {
     try {
       approveClaim(c.no);
-      notify(`อนุมัติใบเบิก ${c.no} แล้ว`);
+      // The review stays open: an approved claim shows the entry it booked.
+      notify(`อนุมัติใบเบิก ${c.no} แล้ว — ลงบัญชี ${journalOf(c).voucherNo}`);
       setConfirming(null);
-      setReviewing(null);
     } catch (e) {
       notify((e as Error).message, "bad");
     }

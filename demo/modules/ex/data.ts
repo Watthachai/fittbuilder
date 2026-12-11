@@ -348,13 +348,46 @@ export const draftOnReceipt = (receiptNo: string) => CLAIMS.find((c) => c.receip
 /** What each flag in `needsReview` is called on screen. */
 export const REVIEW_LABEL: Record<string, string> = { merchant: "ร้านค้า", date: "วันที่", total: "ยอดรวม", รายการ: "รายการ" };
 
-/** A draft filled from a receipt's reading. Category and purpose are the person's to say. */
+/**
+ * Words on a receipt that say which category it belongs to. Matched against the
+ * shop's name and the items — not the extra fields, where a service charge or a
+ * payment method would only add noise.
+ */
+const CATEGORY_WORDS: Record<Exclude<Category, "เบ็ดเตล็ด">, string[]> = {
+  ค่าเดินทาง: ["แท็กซี่", "taxi", "ค่าโดยสาร", "ทางด่วน", "ทางพิเศษ", "ที่จอดรถ", "สถานีบริการน้ำมัน", "ปั๊มน้ำมัน", "เบนซิน", "ดีเซล", "แก๊สโซฮอล์", "bts", "mrt", "รถไฟ", "ตั๋วเครื่องบิน", "สายการบิน", "โรงแรม", "ที่พัก"],
+  ค่าอาหารและรับรอง: ["ร้านอาหาร", "อาหาร", "ภัตตาคาร", "กาแฟ", "coffee", "คาเฟ่", "cafe", "เครื่องดื่ม", "เบเกอรี่", "ขนม", "รับรอง", "restaurant"],
+  ค่าอุปกรณ์สำนักงาน: ["เครื่องเขียน", "กระดาษ", "ปากกา", "หมึก", "แฟ้ม", "เทปกาว", "คัตเตอร์", "สมุด", "ถ่ายเอกสาร", "เข้าเล่ม", "ฮาร์ดแวร์", "อุปกรณ์สำนักงาน", "stationery", "toner"],
+  ค่าบริการและซอฟต์แวร์: ["ซอฟต์แวร์", "software", "ค่าบริการ", "รายเดือน", "คลาวด์", "cloud", "โฮสติ้ง", "hosting", "โดเมน", "domain", "อินเทอร์เน็ต", "internet", "ไลเซนส์", "license", "subscription", "ขนส่ง", "ค่าส่ง", "ไปรษณีย์", "courier"],
+};
+
+/**
+ * The category a receipt's reading points to: the one with the most of its words
+ * in the shop's name and the items, the earlier category on a tie. Nothing when
+ * no word matches — a guess of เบ็ดเตล็ด would file real spending where nobody
+ * looks for it.
+ */
+export function suggestCategory(reading: Reading | undefined): Category | "" {
+  if (!reading) return "";
+  const text = [reading.merchant, ...reading.items.map((i) => i.name)].join(" ").toLowerCase();
+  let best: Category | "" = "";
+  let bestHits = 0;
+  for (const [category, words] of Object.entries(CATEGORY_WORDS) as [Category, string[]][]) {
+    const hits = words.filter((w) => text.includes(w)).length;
+    if (hits > bestHits) {
+      best = category;
+      bestHits = hits;
+    }
+  }
+  return best;
+}
+
+/** A draft filled from a receipt's reading, its category suggested from it. The purpose is the person's to say. */
 export function draftFromReceipt(r: Receipt, employeeId: number): ClaimDraft {
   return {
     employeeId,
     date: r.reading?.date ?? "",
     merchant: r.reading?.merchant ?? "",
-    category: "",
+    category: suggestCategory(r.reading),
     purpose: "",
     receiptNo: r.no,
     items: r.reading ? r.reading.items.map((i) => ({ ...i })) : [],
@@ -400,12 +433,21 @@ export function linkLine(employeeId: number): void {
   commit(() => LINE_LINKED.push(employeeId));
 }
 
+const notLinked = (employeeId: number) => `${nameOf(employeeId)} ยังไม่ได้เชื่อมบัญชี LINE — เชื่อมบัญชี LINE ก่อนแล้วส่งใบเสร็จใหม่`;
+
 /** A photo sent to the company's LINE: only from someone whose LINE is linked, so the system knows whose it is. */
 export function sendByLine(employeeId: number, id: SampleId): Receipt {
-  if (!LINE_LINKED.includes(employeeId)) {
-    throw new Error(`${nameOf(employeeId)} ยังไม่ได้เชื่อมบัญชี LINE — เชื่อมบัญชี LINE ก่อนแล้วส่งใบเสร็จใหม่`);
-  }
+  if (!LINE_LINKED.includes(employeeId)) throw new Error(notLinked(employeeId));
   return receiveSample(employeeId, id, "LINE");
+}
+
+/** What the company LINE answers once a receipt is in the sender's inbox — nothing more. */
+export const LINE_RECEIVED_REPLY = "ได้รับข้อมูลใบเสร็จแล้ว";
+
+/** A receipt photo sent in the LINE chat, and the line the company account answers with. */
+export function lineChat(employeeId: number, id: SampleId): { receipt?: Receipt; reply: string } {
+  if (!LINE_LINKED.includes(employeeId)) return { reply: notLinked(employeeId) };
+  return { receipt: sendByLine(employeeId, id), reply: LINE_RECEIVED_REPLY };
 }
 
 /**
@@ -494,6 +536,41 @@ export function submitClaim(claimNo: string, actor: string): Claim {
     AUDIT.unshift({ claimNo, action: "ส่ง", actor, at: claim.submittedAt, note: "ตรวจข้อมูลคู่กับใบเสร็จแล้วส่งให้ฝ่ายบัญชี" });
     return claim;
   });
+}
+
+/* ------------------------------------------------------------------ books */
+
+/**
+ * Where an approved claim lands in the books: one expense account per category,
+ * numbered under the chart's 5310 (selling and administrative expenses), and the
+ * amount owed back to the claimant under 2130 until it is paid out.
+ */
+export const EXPENSE_ACCOUNTS: Record<Category, { code: string; name: string }> = {
+  ค่าเดินทาง: { code: "5311", name: "ค่าพาหนะและเดินทาง" },
+  ค่าอาหารและรับรอง: { code: "5312", name: "ค่ารับรอง" },
+  ค่าอุปกรณ์สำนักงาน: { code: "5313", name: "ค่าเครื่องเขียนและวัสดุสำนักงาน" },
+  ค่าบริการและซอฟต์แวร์: { code: "5314", name: "ค่าบริการและค่าซอฟต์แวร์" },
+  เบ็ดเตล็ด: { code: "5319", name: "ค่าใช้จ่ายเบ็ดเตล็ด" },
+};
+export const OWED_TO_CLAIMANT = { code: "2130", name: "ค่าใช้จ่ายค้างจ่าย" };
+
+export type JournalLine = { code: string; name: string; party: string; debitSatang: number; creditSatang: number };
+export type JournalEntry = { voucherNo: string; date: string; memo: string; lines: JournalLine[] };
+
+/** The entry an approved claim books: the expense debited by category, the claimant credited. */
+export function journalOf(claim: Claim): JournalEntry {
+  if (claim.status !== "อนุมัติแล้ว" || !claim.approvedAt) throw new Error("ลงบัญชีได้เฉพาะใบเบิกที่อนุมัติแล้ว");
+  if (!claim.category) throw new Error(`ใบเบิก ${claim.no} ไม่มีหมวดค่าใช้จ่าย`);
+  const who = nameOf(claim.employeeId);
+  return {
+    voucherNo: `JV-${claim.no.slice("EXP-".length)}`,
+    date: claim.approvedAt.slice(0, 10),
+    memo: `เบิกค่าใช้จ่าย ${claim.no} · ${who} · ${claim.purpose}`,
+    lines: [
+      { ...EXPENSE_ACCOUNTS[claim.category], party: "", debitSatang: claim.totalSatang, creditSatang: 0 },
+      { ...OWED_TO_CLAIMANT, party: who, debitSatang: 0, creditSatang: claim.totalSatang },
+    ],
+  };
 }
 
 /** One-step approval by the accounting officer. */

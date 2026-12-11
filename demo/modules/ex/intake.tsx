@@ -4,8 +4,9 @@ import { ArrowDown, CircleCheck, CircleX, Link2, Mail, MessageCircle, Send, Spli
 import { Badge, Button, Card, FIELD, Note } from "../ui";
 import { notify } from "../kit";
 import { employeeOf } from "../pa/data";
-import { LINE_LINKED, SAMPLES, linkLine, receiveEmail, sendByLine } from "./data";
-import type { SampleId } from "./data";
+import { LINE_LINKED, SAMPLES, lineChat, linkLine, receiveEmail } from "./data";
+import type { Receipt, SampleId } from "./data";
+import { LineChat } from "./line-chat";
 
 /**
  * How a receipt gets in when the employee does not open the system: a photo to
@@ -99,14 +100,16 @@ export function IntakeSection({ actingId }: { actingId: number }) {
   const linked = LINE_LINKED.includes(actingId);
   const [sample, setSample] = useState<SampleId>("rounding");
   const [lineReply, setLineReply] = useState<{ ok: boolean; text: string } | null>(null);
+  const [chat, setChat] = useState<{ sample: SampleId; sent: { receipt?: Receipt; reply: string } } | null>(null);
 
   const sendLine = () => {
-    try {
-      const r = sendByLine(actingId, sample);
-      setLineReply({ ok: true, text: `รับใบเสร็จ ${r.no} แล้ว เข้ากล่องรับใบเสร็จของ${me.name}` });
-      notify(`รับใบเสร็จจาก LINE แล้ว (${r.no})`);
-    } catch (e) {
-      setLineReply({ ok: false, text: (e as Error).message });
+    const sent = lineChat(actingId, sample);
+    setChat({ sample, sent });
+    if (sent.receipt) {
+      setLineReply({ ok: true, text: `รับใบเสร็จ ${sent.receipt.no} แล้ว เข้ากล่องรับใบเสร็จของ${me.name}` });
+      notify(`รับใบเสร็จจาก LINE แล้ว (${sent.receipt.no})`);
+    } else {
+      setLineReply({ ok: false, text: sent.reply });
     }
   };
 
@@ -199,6 +202,8 @@ export function IntakeSection({ actingId }: { actingId: number }) {
           </div>
         </div>
       </Card>
+
+      {chat && <LineChat sample={chat.sample} sent={chat.sent} senderName={me.name} onClose={() => setChat(null)} />}
     </div>
   );
 }

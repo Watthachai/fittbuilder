@@ -6732,9 +6732,10 @@ import { Drawer, Field, notify } from "../kit";
 import { EMPLOYEES } from "../pa/data";
 import {
   AUDIT, CATEGORIES, bahtOf, claimErrors, fileProblem, fingerprintOf, nameOf, receiptOf, receiveUpload, saveClaim,
-  sentClaimOnFingerprint, submitClaim, totalOf, withAmount, withQty,
+  sentClaimOnFingerprint, submitClaim, suggestCategory, totalOf, withAmount, withQty,
 } from "./data";
 import type { Claim, ClaimDraft, ClaimStatus } from "./data";
+import { JournalCard } from "./journal";
 import { ReceiptView } from "./receipt-view";
 
 /**
@@ -6782,6 +6783,7 @@ export function ClaimForm({
   const total = totalOf(d.items);
   const twin = sentClaimOnFingerprint(receipt.fingerprint, claim?.no);
   const locked = readOnly || (claim !== undefined && claim.status !== "ร่าง");
+  const suggested = suggestCategory(receipt.reading);
   const set = (patch: Partial<ClaimDraft>) => setD((x) => ({ ...x, ...patch }));
   const setItem = (i: number, next: ClaimDraft["items"][number]) => set({ items: d.items.map((it, j) => (j === i ? next : it)) });
 
@@ -6941,7 +6943,7 @@ export function ClaimForm({
                 {review.includes("merchant") && <Flag />}
               </span>
             </Field>
-            <Field label="หมวดค่าใช้จ่าย">
+            <Field label="หมวดค่าใช้จ่าย" hint={!locked && suggested !== "" && d.category === suggested ? "เลือกให้จากรายการในใบเสร็จ เปลี่ยนได้" : undefined}>
               <select
                 className={FIELD}
                 value={d.category || PICK_CATEGORY}
@@ -7041,6 +7043,8 @@ export function ClaimForm({
               )}
             </p>
           </div>
+
+          {claim?.status === "อนุมัติแล้ว" && <JournalCard claim={claim} />}
 
           {trail.length > 0 && (
             <div>
@@ -7421,13 +7425,46 @@ export const draftOnReceipt = (receiptNo: string) => CLAIMS.find((c) => c.receip
 /** What each flag in \`needsReview\` is called on screen. */
 export const REVIEW_LABEL: Record<string, string> = { merchant: "ร้านค้า", date: "วันที่", total: "ยอดรวม", รายการ: "รายการ" };
 
-/** A draft filled from a receipt's reading. Category and purpose are the person's to say. */
+/**
+ * Words on a receipt that say which category it belongs to. Matched against the
+ * shop's name and the items — not the extra fields, where a service charge or a
+ * payment method would only add noise.
+ */
+const CATEGORY_WORDS: Record<Exclude<Category, "เบ็ดเตล็ด">, string[]> = {
+  ค่าเดินทาง: ["แท็กซี่", "taxi", "ค่าโดยสาร", "ทางด่วน", "ทางพิเศษ", "ที่จอดรถ", "สถานีบริการน้ำมัน", "ปั๊มน้ำมัน", "เบนซิน", "ดีเซล", "แก๊สโซฮอล์", "bts", "mrt", "รถไฟ", "ตั๋วเครื่องบิน", "สายการบิน", "โรงแรม", "ที่พัก"],
+  ค่าอาหารและรับรอง: ["ร้านอาหาร", "อาหาร", "ภัตตาคาร", "กาแฟ", "coffee", "คาเฟ่", "cafe", "เครื่องดื่ม", "เบเกอรี่", "ขนม", "รับรอง", "restaurant"],
+  ค่าอุปกรณ์สำนักงาน: ["เครื่องเขียน", "กระดาษ", "ปากกา", "หมึก", "แฟ้ม", "เทปกาว", "คัตเตอร์", "สมุด", "ถ่ายเอกสาร", "เข้าเล่ม", "ฮาร์ดแวร์", "อุปกรณ์สำนักงาน", "stationery", "toner"],
+  ค่าบริการและซอฟต์แวร์: ["ซอฟต์แวร์", "software", "ค่าบริการ", "รายเดือน", "คลาวด์", "cloud", "โฮสติ้ง", "hosting", "โดเมน", "domain", "อินเทอร์เน็ต", "internet", "ไลเซนส์", "license", "subscription", "ขนส่ง", "ค่าส่ง", "ไปรษณีย์", "courier"],
+};
+
+/**
+ * The category a receipt's reading points to: the one with the most of its words
+ * in the shop's name and the items, the earlier category on a tie. Nothing when
+ * no word matches — a guess of เบ็ดเตล็ด would file real spending where nobody
+ * looks for it.
+ */
+export function suggestCategory(reading: Reading | undefined): Category | "" {
+  if (!reading) return "";
+  const text = [reading.merchant, ...reading.items.map((i) => i.name)].join(" ").toLowerCase();
+  let best: Category | "" = "";
+  let bestHits = 0;
+  for (const [category, words] of Object.entries(CATEGORY_WORDS) as [Category, string[]][]) {
+    const hits = words.filter((w) => text.includes(w)).length;
+    if (hits > bestHits) {
+      best = category;
+      bestHits = hits;
+    }
+  }
+  return best;
+}
+
+/** A draft filled from a receipt's reading, its category suggested from it. The purpose is the person's to say. */
 export function draftFromReceipt(r: Receipt, employeeId: number): ClaimDraft {
   return {
     employeeId,
     date: r.reading?.date ?? "",
     merchant: r.reading?.merchant ?? "",
-    category: "",
+    category: suggestCategory(r.reading),
     purpose: "",
     receiptNo: r.no,
     items: r.reading ? r.reading.items.map((i) => ({ ...i })) : [],
@@ -7473,12 +7510,21 @@ export function linkLine(employeeId: number): void {
   commit(() => LINE_LINKED.push(employeeId));
 }
 
+const notLinked = (employeeId: number) => \`\${nameOf(employeeId)} ยังไม่ได้เชื่อมบัญชี LINE — เชื่อมบัญชี LINE ก่อนแล้วส่งใบเสร็จใหม่\`;
+
 /** A photo sent to the company's LINE: only from someone whose LINE is linked, so the system knows whose it is. */
 export function sendByLine(employeeId: number, id: SampleId): Receipt {
-  if (!LINE_LINKED.includes(employeeId)) {
-    throw new Error(\`\${nameOf(employeeId)} ยังไม่ได้เชื่อมบัญชี LINE — เชื่อมบัญชี LINE ก่อนแล้วส่งใบเสร็จใหม่\`);
-  }
+  if (!LINE_LINKED.includes(employeeId)) throw new Error(notLinked(employeeId));
   return receiveSample(employeeId, id, "LINE");
+}
+
+/** What the company LINE answers once a receipt is in the sender's inbox — nothing more. */
+export const LINE_RECEIVED_REPLY = "ได้รับข้อมูลใบเสร็จแล้ว";
+
+/** A receipt photo sent in the LINE chat, and the line the company account answers with. */
+export function lineChat(employeeId: number, id: SampleId): { receipt?: Receipt; reply: string } {
+  if (!LINE_LINKED.includes(employeeId)) return { reply: notLinked(employeeId) };
+  return { receipt: sendByLine(employeeId, id), reply: LINE_RECEIVED_REPLY };
 }
 
 /**
@@ -7569,6 +7615,41 @@ export function submitClaim(claimNo: string, actor: string): Claim {
   });
 }
 
+/* ------------------------------------------------------------------ books */
+
+/**
+ * Where an approved claim lands in the books: one expense account per category,
+ * numbered under the chart's 5310 (selling and administrative expenses), and the
+ * amount owed back to the claimant under 2130 until it is paid out.
+ */
+export const EXPENSE_ACCOUNTS: Record<Category, { code: string; name: string }> = {
+  ค่าเดินทาง: { code: "5311", name: "ค่าพาหนะและเดินทาง" },
+  ค่าอาหารและรับรอง: { code: "5312", name: "ค่ารับรอง" },
+  ค่าอุปกรณ์สำนักงาน: { code: "5313", name: "ค่าเครื่องเขียนและวัสดุสำนักงาน" },
+  ค่าบริการและซอฟต์แวร์: { code: "5314", name: "ค่าบริการและค่าซอฟต์แวร์" },
+  เบ็ดเตล็ด: { code: "5319", name: "ค่าใช้จ่ายเบ็ดเตล็ด" },
+};
+export const OWED_TO_CLAIMANT = { code: "2130", name: "ค่าใช้จ่ายค้างจ่าย" };
+
+export type JournalLine = { code: string; name: string; party: string; debitSatang: number; creditSatang: number };
+export type JournalEntry = { voucherNo: string; date: string; memo: string; lines: JournalLine[] };
+
+/** The entry an approved claim books: the expense debited by category, the claimant credited. */
+export function journalOf(claim: Claim): JournalEntry {
+  if (claim.status !== "อนุมัติแล้ว" || !claim.approvedAt) throw new Error("ลงบัญชีได้เฉพาะใบเบิกที่อนุมัติแล้ว");
+  if (!claim.category) throw new Error(\`ใบเบิก \${claim.no} ไม่มีหมวดค่าใช้จ่าย\`);
+  const who = nameOf(claim.employeeId);
+  return {
+    voucherNo: \`JV-\${claim.no.slice("EXP-".length)}\`,
+    date: claim.approvedAt.slice(0, 10),
+    memo: \`เบิกค่าใช้จ่าย \${claim.no} · \${who} · \${claim.purpose}\`,
+    lines: [
+      { ...EXPENSE_ACCOUNTS[claim.category], party: "", debitSatang: claim.totalSatang, creditSatang: 0 },
+      { ...OWED_TO_CLAIMANT, party: who, debitSatang: 0, creditSatang: claim.totalSatang },
+    ],
+  };
+}
+
 /** One-step approval by the accounting officer. */
 export function approveClaim(claimNo: string): Claim {
   const claim = claimOf(claimNo);
@@ -7589,8 +7670,9 @@ import { ArrowDown, CircleCheck, CircleX, Link2, Mail, MessageCircle, Send, Spli
 import { Badge, Button, Card, FIELD, Note } from "../ui";
 import { notify } from "../kit";
 import { employeeOf } from "../pa/data";
-import { LINE_LINKED, SAMPLES, linkLine, receiveEmail, sendByLine } from "./data";
-import type { SampleId } from "./data";
+import { LINE_LINKED, SAMPLES, lineChat, linkLine, receiveEmail } from "./data";
+import type { Receipt, SampleId } from "./data";
+import { LineChat } from "./line-chat";
 
 /**
  * How a receipt gets in when the employee does not open the system: a photo to
@@ -7684,14 +7766,16 @@ export function IntakeSection({ actingId }: { actingId: number }) {
   const linked = LINE_LINKED.includes(actingId);
   const [sample, setSample] = useState<SampleId>("rounding");
   const [lineReply, setLineReply] = useState<{ ok: boolean; text: string } | null>(null);
+  const [chat, setChat] = useState<{ sample: SampleId; sent: { receipt?: Receipt; reply: string } } | null>(null);
 
   const sendLine = () => {
-    try {
-      const r = sendByLine(actingId, sample);
-      setLineReply({ ok: true, text: \`รับใบเสร็จ \${r.no} แล้ว เข้ากล่องรับใบเสร็จของ\${me.name}\` });
-      notify(\`รับใบเสร็จจาก LINE แล้ว (\${r.no})\`);
-    } catch (e) {
-      setLineReply({ ok: false, text: (e as Error).message });
+    const sent = lineChat(actingId, sample);
+    setChat({ sample, sent });
+    if (sent.receipt) {
+      setLineReply({ ok: true, text: \`รับใบเสร็จ \${sent.receipt.no} แล้ว เข้ากล่องรับใบเสร็จของ\${me.name}\` });
+      notify(\`รับใบเสร็จจาก LINE แล้ว (\${sent.receipt.no})\`);
+    } else {
+      setLineReply({ ok: false, text: sent.reply });
     }
   };
 
@@ -7784,7 +7868,178 @@ export function IntakeSection({ actingId }: { actingId: number }) {
           </div>
         </div>
       </Card>
+
+      {chat && <LineChat sample={chat.sample} sent={chat.sent} senderName={me.name} onClose={() => setChat(null)} />}
     </div>
+  );
+}
+`,
+
+  "ex/journal.tsx": `import { BookOpen } from "lucide-react";
+import { bahtOf, journalOf } from "./data";
+import type { Claim } from "./data";
+
+/**
+ * The entry an approved claim books, laid out the way an accountant reads one:
+ * account, debit, credit, the credit line indented, both columns totalled.
+ */
+export function JournalCard({ claim }: { claim: Claim }) {
+  const entry = journalOf(claim);
+  const total = entry.lines.reduce((sum, l) => sum + l.debitSatang, 0);
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800 dark:text-slate-100">
+          <BookOpen size={14} className="text-violet-500" />
+          การลงบัญชี
+        </span>
+        <span className="text-[11.5px] tabular-nums text-slate-500 dark:text-slate-400">
+          {entry.voucherNo} · {entry.date}
+        </span>
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+        <table className="w-full text-[13px] text-slate-900 dark:text-slate-100">
+          <thead className="bg-slate-50 text-left text-[11.5px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+            <tr>
+              <th className="px-3 py-2">บัญชี</th>
+              <th className="w-28 px-3 py-2 text-right">เดบิต</th>
+              <th className="w-28 px-3 py-2 text-right">เครดิต</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entry.lines.map((l) => (
+              <tr key={l.code} className="border-t border-slate-100 dark:border-slate-800">
+                <td className={"py-2 pr-3 " + (l.creditSatang > 0 ? "pl-9" : "pl-3")}>
+                  <span className="tabular-nums text-slate-500 dark:text-slate-400">{l.code}</span> {l.name}
+                  {l.party && <span className="text-slate-500 dark:text-slate-400"> · {l.party}</span>}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">{l.debitSatang > 0 ? bahtOf(l.debitSatang) : ""}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{l.creditSatang > 0 ? bahtOf(l.creditSatang) : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot className="border-t border-slate-200 font-semibold dark:border-slate-700">
+            <tr>
+              <td className="px-3 py-2 text-right text-[12px] text-slate-500 dark:text-slate-400">รวม</td>
+              <td className="px-3 py-2 text-right tabular-nums">{bahtOf(total)}</td>
+              <td className="px-3 py-2 text-right tabular-nums">{bahtOf(total)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <p className="mt-1.5 text-[11.5px] text-slate-500 dark:text-slate-400">{entry.memo}</p>
+    </div>
+  );
+}
+`,
+
+  "ex/line-chat.tsx": `import { useEffect } from "react";
+import { motion } from "motion/react";
+import { CheckCheck, MessageCircle, X } from "lucide-react";
+import { Overlay } from "../ui";
+import { COMPANY } from "../company";
+import { SAMPLES } from "./data";
+import type { Receipt, SampleId } from "./data";
+import { DrawnReceipt, fileSizeText } from "./receipt-view";
+
+/**
+ * What the employee sees in LINE when they send a receipt photo to the company
+ * account: their photo, and the account's one-line answer. The chat is drawn,
+ * not connected — no LINE server is involved — but the answer is the system's
+ * real one, from \`lineChat\`.
+ */
+export function LineChat({
+  sample,
+  sent,
+  senderName,
+  onClose,
+}: {
+  sample: SampleId;
+  sent: { receipt?: Receipt; reply: string };
+  senderName: string;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const { file, reading } = SAMPLES[sample];
+  const time = new Date().toTimeString().slice(0, 5);
+
+  return (
+    <Overlay>
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label="แชต LINE ของบริษัท"
+        onClick={onClose}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
+      >
+        <motion.div
+          onClick={(e) => e.stopPropagation()}
+          initial={{ opacity: 0, y: 12, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ type: "spring", stiffness: 380, damping: 32 }}
+          className="flex max-h-[85vh] w-full max-w-sm flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-slate-900 dark:ring-1 dark:ring-slate-800"
+        >
+          <div className="flex items-center gap-2.5 bg-[#06c755] px-4 py-3 text-white">
+            <span className="grid size-8 place-items-center rounded-full bg-white/20">
+              <MessageCircle size={16} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[13.5px] font-semibold">{COMPANY.name}</div>
+              <div className="text-[11px] text-white/85">บัญชีทางการ LINE · รับใบเสร็จ</div>
+            </div>
+            <button onClick={onClose} aria-label="ปิด" className="rounded-lg p-1 text-white/90 hover:bg-white/15">
+              <X size={18} />
+            </button>
+          </div>
+
+          <div className="flex-1 space-y-3 overflow-y-auto bg-[#a9bfdc] px-3 py-4 dark:bg-slate-800">
+            <div className="flex items-end justify-end gap-1.5">
+              <span className="pb-1 text-right text-[10.5px] leading-tight text-slate-700 dark:text-slate-300">
+                อ่านแล้ว
+                <br />
+                {time}
+              </span>
+              <div className="max-w-[78%] rounded-2xl rounded-br-md bg-[#06c755] p-1.5 shadow-sm">
+                <div className="overflow-hidden rounded-xl bg-white">
+                  <div className="pointer-events-none bg-slate-100 p-2" style={{ zoom: 0.62 }}>
+                    <DrawnReceipt reading={reading} faded={sample === "faded"} />
+                  </div>
+                  <div className="truncate px-2.5 py-1.5 text-[11px] text-slate-600">
+                    {file.name} · {fileSizeText(file.size)}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="text-right text-[10.5px] text-slate-700 dark:text-slate-300">{senderName}</div>
+
+            <div className="flex items-end gap-1.5">
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#06c755] text-white">
+                <MessageCircle size={13} />
+              </span>
+              <div
+                className={
+                  "max-w-[78%] rounded-2xl rounded-bl-md px-3 py-2 text-[13px] shadow-sm " +
+                  (sent.receipt ? "bg-white text-slate-900" : "bg-white text-rose-700")
+                }
+              >
+                {sent.reply}
+              </div>
+              <span className="flex items-center gap-0.5 pb-1 text-[10.5px] text-slate-700 dark:text-slate-300">
+                <CheckCheck size={11} />
+                {time}
+              </span>
+            </div>
+          </div>
+        </motion.div>
+      </motion.div>
+    </Overlay>
   );
 }
 `,
@@ -8214,6 +8469,7 @@ import {
   receiveUpload,
   sentClaimOnFingerprint,
   setReading,
+  suggestCategory,
 } from "./data";
 import type { Claim, ClaimDraft, Reading, Receipt, SampleId } from "./data";
 import { aiReader } from "./reader";
@@ -8924,6 +9180,14 @@ function ReadingResult({ reading, onClaim }: { reading: Reading; onClaim: () => 
         {cell("วันที่", reading.date, "date")}
         {cell("ยอดชำระสุทธิ (บาท)", bahtOf(reading.totalSatang), "total")}
       </div>
+      {suggestCategory(reading) && (
+        <p className="flex items-center gap-1.5 text-[12.5px] text-slate-600 dark:text-slate-300">
+          <Sparkles size={13} className="text-violet-500" />
+          หมวดค่าใช้จ่ายจากรายการในใบเสร็จ:
+          <span className="font-semibold text-slate-900 dark:text-slate-50">{suggestCategory(reading)}</span>
+          — ใส่ให้ในใบเบิก เปลี่ยนได้
+        </p>
+      )}
       <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
         <table className="w-full text-[13px]">
           <thead className="bg-slate-50 text-left text-[11.5px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
@@ -9052,7 +9316,7 @@ import { ConfirmDialog, DataTable, FormModal, downloadCsv, notify, useData } fro
 import type { Column } from "../kit";
 import { TODAY } from "../company";
 import { EMPLOYEES, employeeOf } from "../pa/data";
-import { APPROVER_ID, CATEGORIES, CLAIMS, approveClaim, assignReceipt, bahtOf } from "../ex/data";
+import { APPROVER_ID, CATEGORIES, CLAIMS, approveClaim, assignReceipt, bahtOf, journalOf } from "../ex/data";
 import type { AuditAction, AuditEntry, Claim, ClaimDraft, Receipt } from "../ex/data";
 import { ClaimForm } from "../ex/claim-form";
 import { ReceiptThumb, ReceiptView } from "../ex/receipt-view";
@@ -9095,9 +9359,9 @@ export default function ExaScreen({ section, onOpenSection }: { section?: string
   const approve = (c: Claim) => {
     try {
       approveClaim(c.no);
-      notify(\`อนุมัติใบเบิก \${c.no} แล้ว\`);
+      // The review stays open: an approved claim shows the entry it booked.
+      notify(\`อนุมัติใบเบิก \${c.no} แล้ว — ลงบัญชี \${journalOf(c).voucherNo}\`);
       setConfirming(null);
-      setReviewing(null);
     } catch (e) {
       notify((e as Error).message, "bad");
     }

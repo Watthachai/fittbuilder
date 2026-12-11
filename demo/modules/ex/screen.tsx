@@ -41,6 +41,7 @@ import {
   receiveUpload,
   sentClaimOnFingerprint,
   setReading,
+  suggestCategory,
 } from "./data";
 import type { Claim, ClaimDraft, Reading, Receipt, SampleId } from "./data";
 import { aiReader } from "./reader";
@@ -751,6 +752,14 @@ function ReadingResult({ reading, onClaim }: { reading: Reading; onClaim: () => 
         {cell("วันที่", reading.date, "date")}
         {cell("ยอดชำระสุทธิ (บาท)", bahtOf(reading.totalSatang), "total")}
       </div>
+      {suggestCategory(reading) && (
+        <p className="flex items-center gap-1.5 text-[12.5px] text-slate-600 dark:text-slate-300">
+          <Sparkles size={13} className="text-violet-500" />
+          หมวดค่าใช้จ่ายจากรายการในใบเสร็จ:
+          <span className="font-semibold text-slate-900 dark:text-slate-50">{suggestCategory(reading)}</span>
+          — ใส่ให้ในใบเบิก เปลี่ยนได้
+        </p>
+      )}
       <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
         <table className="w-full text-[13px]">
           <thead className="bg-slate-50 text-left text-[11.5px] text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">

@@ -6,9 +6,10 @@ import { Drawer, Field, notify } from "../kit";
 import { EMPLOYEES } from "../pa/data";
 import {
   AUDIT, CATEGORIES, bahtOf, claimErrors, fileProblem, fingerprintOf, nameOf, receiptOf, receiveUpload, saveClaim,
-  sentClaimOnFingerprint, submitClaim, totalOf, withAmount, withQty,
+  sentClaimOnFingerprint, submitClaim, suggestCategory, totalOf, withAmount, withQty,
 } from "./data";
 import type { Claim, ClaimDraft, ClaimStatus } from "./data";
+import { JournalCard } from "./journal";
 import { ReceiptView } from "./receipt-view";
 
 /**
@@ -56,6 +57,7 @@ export function ClaimForm({
   const total = totalOf(d.items);
   const twin = sentClaimOnFingerprint(receipt.fingerprint, claim?.no);
   const locked = readOnly || (claim !== undefined && claim.status !== "ร่าง");
+  const suggested = suggestCategory(receipt.reading);
   const set = (patch: Partial<ClaimDraft>) => setD((x) => ({ ...x, ...patch }));
   const setItem = (i: number, next: ClaimDraft["items"][number]) => set({ items: d.items.map((it, j) => (j === i ? next : it)) });
 
@@ -215,7 +217,7 @@ export function ClaimForm({
                 {review.includes("merchant") && <Flag />}
               </span>
             </Field>
-            <Field label="หมวดค่าใช้จ่าย">
+            <Field label="หมวดค่าใช้จ่าย" hint={!locked && suggested !== "" && d.category === suggested ? "เลือกให้จากรายการในใบเสร็จ เปลี่ยนได้" : undefined}>
               <select
                 className={FIELD}
                 value={d.category || PICK_CATEGORY}
@@ -315,6 +317,8 @@ export function ClaimForm({
               )}
             </p>
           </div>
+
+          {claim?.status === "อนุมัติแล้ว" && <JournalCard claim={claim} />}
 
           {trail.length > 0 && (
             <div>

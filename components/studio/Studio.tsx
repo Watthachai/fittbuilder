@@ -241,7 +241,7 @@ function mediaOf(attachments?: ChatAttachmentInput[]): { path: string; name: str
   return pics.length ? pics : undefined;
 }
 
-export default function Studio({ projectId }: { projectId: string }) {
+export default function Studio({ projectId, documentAnalysisEnabled }: { projectId: string; documentAnalysisEnabled?: boolean }) {
   const [project, setProject] = useState<ProjectRecord | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [phase, setPhase] = useState<GenerationPhase>("idle");
@@ -3129,6 +3129,7 @@ export default function Studio({ projectId }: { projectId: string }) {
               <PreviewPanel
                 url={previewUrl}
                 previewKey={previewKey}
+                documentAnalysisProjectId={documentAnalysisEnabled && !readOnly ? projectId : undefined}
                 phase={phase}
                 supported={previewSupported}
                 build={{

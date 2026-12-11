@@ -109,7 +109,7 @@ export async function relay(request: Request, deps: RelayDeps): Promise<Response
  * moment it passes the cap, so a body that never ends cannot fill our memory
  * (arrayBuffer() would hold all of it first and only then let us look).
  */
-async function readCapped(request: Request, cap: number): Promise<Uint8Array | null> {
+export async function readCapped(request: Request, cap: number): Promise<Uint8Array | null> {
   if (!request.body) return new Uint8Array(0);
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];

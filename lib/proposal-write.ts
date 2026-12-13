@@ -71,9 +71,9 @@ export function screenBatches(names: string[]): string[][] {
   return out;
 }
 
-const CHAR_BUDGET = 6_000;
+export const CHAR_BUDGET = 6_000;
 
-const clip = (s: string, n: number): string =>
+export const clip = (s: string, n: number): string =>
   s.length <= n ? s : s.slice(0, n) + "\n…(ตัดทอน)";
 
 export function buildProposalUser(input: {

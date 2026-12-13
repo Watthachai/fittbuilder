@@ -29,14 +29,14 @@ const SECTION_NAMES: Record<SectionId, string> = {
   header: "หัวกระดาษ",
   subject: "เรื่อง",
   summary: "สรุป",
-  heard: "สิ่งที่เราได้ยิน",
-  criteria: "สิ่งที่ใช้ตัดสินใจ",
-  compare: "ใช้ระบบเดิมต่อ หรือเริ่มตอนนี้",
+  heard: "สิ่งที่เราได้รับฟัง",
+  criteria: "สิ่งที่ลูกค้าให้ความสำคัญ",
+  compare: "เทียบวิธีเดิมกับระบบใหม่",
   hardest: "งานที่ยากที่สุด",
   whyUs: "ทำไมต้องเป็นเรา",
-  lowRisk: "เริ่มแบบเสี่ยงน้อย",
+  lowRisk: "เริ่มต้นได้โดยมีความเสี่ยงน้อย",
   excluded: "ไม่รวม",
-  nextStep: "ขั้นต่อไป",
+  nextStep: "ขั้นตอนถัดไป",
 };
 
 export default function ProposalOnePager({
@@ -78,18 +78,18 @@ export default function ProposalOnePager({
             <Field label="สรุป">
               <textarea value={p.summary} onChange={(e) => set({ summary: e.target.value })} rows={2} className={inputCls} disabled={readOnly} />
             </Field>
-            <Field label="สิ่งที่เราได้ยิน (บรรทัดละข้อ ไม่เกิน 3)">
+            <Field label="สิ่งที่เราได้รับฟัง (บรรทัดละข้อ ไม่เกิน 3)">
               <textarea value={p.heard.join("\n")} onChange={(e) => set({ heard: e.target.value.split("\n") })} rows={3} className={inputCls} disabled={readOnly} />
             </Field>
-            <Field label="สิ่งที่ใช้ตัดสินใจ">
+            <Field label="สิ่งที่ลูกค้าให้ความสำคัญ">
               <input value={p.criteria} onChange={(e) => set({ criteria: e.target.value })} className={inputCls} disabled={readOnly} />
             </Field>
 
             <div>
-              <p className={label}>ใช้ระบบเดิมต่อ หรือเริ่มตอนนี้ (ไม่เกิน 3 แถว)</p>
+              <p className={label}>เทียบระหว่างใช้วิธีเดิมต่อไป กับเริ่มใช้ระบบตอนนี้ (ไม่เกิน 3 แถว)</p>
               <Rows
                 rows={p.compare.map((r) => [r.topic, r.today, r.start])}
-                heads={["เรื่อง", "ใช้ระบบเดิมต่อ", "เริ่มตอนนี้"]}
+                heads={["หัวข้อ", "ถ้าใช้วิธีเดิมต่อไป", "เมื่อเริ่มใช้ระบบใหม่"]}
                 max={3}
                 readOnly={readOnly}
                 onChange={(rows) => set({ compare: rows.map(([topic, today, start]) => ({ topic, today, start })) })}
@@ -100,7 +100,7 @@ export default function ProposalOnePager({
               <Field label="งานที่ยากที่สุด — ตัวอย่าง">
                 <input value={p.hardest.title} onChange={(e) => set({ hardest: { ...p.hardest, title: e.target.value } })} className={inputCls} disabled={readOnly} />
               </Field>
-              <Field label="เคสนี้ลองได้จริงในเดโม">
+              <Field label="เคสนี้ทดลองใช้ได้จริงในเดโม">
                 <select
                   value={p.hardest.demoCase}
                   onChange={(e) => set({ hardest: { ...p.hardest, demoCase: e.target.value } })}
@@ -122,19 +122,19 @@ export default function ProposalOnePager({
 
             <div className="grid gap-3 lg:grid-cols-2">
               <div>
-                <p className={label}>ทำไมต้องเป็นเรา (3 ข้อ)</p>
-                <Rows rows={p.whyUs.map((x) => [x.lead, x.text])} heads={["หัวข้อตัวหนา", "รายละเอียด"]} max={3} readOnly={readOnly} onChange={(rows) => set({ whyUs: rows.map(([lead, text]) => ({ lead, text })) })} />
+                <p className={label}>ทำไมต้องเป็นเรา (4 ข้อ — ข้อแรกคือเราออกแบบระบบตามวิธีทำงานของลูกค้า)</p>
+                <Rows rows={p.whyUs.map((x) => [x.lead, x.text])} heads={["หัวข้อตัวหนา", "รายละเอียด"]} max={4} readOnly={readOnly} onChange={(rows) => set({ whyUs: rows.map(([lead, text]) => ({ lead, text })) })} />
               </div>
               <div>
-                <p className={label}>เริ่มแบบเสี่ยงน้อย (4 ข้อ)</p>
+                <p className={label}>เริ่มต้นได้โดยมีความเสี่ยงน้อย (4 ข้อ)</p>
                 <Rows rows={p.lowRisk.map((x) => [x.lead, x.text])} heads={["หัวข้อตัวหนา", "รายละเอียด"]} max={4} readOnly={readOnly} onChange={(rows) => set({ lowRisk: rows.map(([lead, text]) => ({ lead, text })) })} />
               </div>
             </div>
 
-            <Field label="ไม่รวม (2 ข้อหลัก — ระบบต่อท้ายว่ารายการทั้งหมดดูหน้า 2)">
+            <Field label="ไม่รวม (2 ข้อหลัก — ระบบต่อท้ายว่ารายการทั้งหมดอยู่ในหน้า 2)">
               <input value={p.excludedShort} onChange={(e) => set({ excludedShort: e.target.value })} className={inputCls} disabled={readOnly} />
             </Field>
-            <Field label="ขั้นต่อไป">
+            <Field label="ขั้นตอนถัดไป">
               <textarea value={p.nextStep} onChange={(e) => set({ nextStep: e.target.value })} rows={2} className={inputCls} disabled={readOnly} />
             </Field>
             <Field label="การติดตั้งและบริการ (พิมพ์หลังขอบเขตงาน บรรทัดละข้อ)">

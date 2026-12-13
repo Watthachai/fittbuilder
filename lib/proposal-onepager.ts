@@ -1,5 +1,5 @@
 import type { ProposalDoc } from "@/lib/proposal";
-import { moduleShortName } from "@/lib/proposal-facts";
+import { moduleShortName, type DealFacts } from "@/lib/proposal-facts";
 
 /**
  * The proposal's first page: the summary a decision-maker reads in two or
@@ -21,7 +21,7 @@ export interface OnePager {
   compare: { topic: string; today: string; start: string }[];
   /** 7 งานที่ยากที่สุด — one example in 3 steps; `demoCase` names the ready case it shows, or "". */
   hardest: { title: string; steps: string[]; demoCase: string };
-  /** 8 ทำไมต้องเป็นเรา — 3 points. */
+  /** 8 ทำไมต้องเป็นเรา — 4 points; the first is always that the system is designed around the customer's way of working. */
   whyUs: { lead: string; text: string }[];
   /** 9 เริ่มแบบเสี่ยงน้อย — 4 points, no price. */
   lowRisk: { lead: string; text: string }[];
@@ -95,7 +95,7 @@ export const LINE_BUDGETS = {
   criteria: 1,
   compare: 9,
   hardest: 5,
-  whyUs: 6,
+  whyUs: 7,
   lowRisk: 7,
   excluded: 1,
   nextStep: 2,
@@ -207,6 +207,29 @@ export function onePagerChecks(doc: ProposalDoc): Check[] {
 const MONTHS_ABBR = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
 /** "2026-11-26" → "26 พ.ย. 2569", as the meeting is named on page 1; anything else stays as typed. */
+/**
+ * The fixed words page 1 prints around the written texts. One place, so the
+ * paper, the Word file and the reviewer's copy say the same thing; worded as
+ * polite, complete phrases rather than clipped labels (owner, 2026-12-13).
+ */
+export function pageOneLabels(f: Pick<DealFacts, "meeting" | "customerShort" | "ourShort">) {
+  const who = f.meeting.who.trim();
+  const when = f.meeting.date.trim();
+  return {
+    summary: "สรุป",
+    heard: `สิ่งที่เราได้รับฟังจาก${who}${when ? ` (${thaiDateAbbr(when)})` : ""}`,
+    criteria: `สิ่งที่${who}ให้ความสำคัญ:`,
+    compare: "เทียบระหว่างใช้วิธีเดิมต่อไป กับเริ่มใช้ระบบตอนนี้",
+    compareHeads: ["หัวข้อ", "ถ้าใช้วิธีเดิมต่อไป", "เมื่อเริ่มใช้ระบบใหม่"] as const,
+    hardest: `งานที่ยากที่สุดของ${f.customerShort} และระบบช่วยได้อย่างไร`,
+    hardestCase: (title: string, ready: boolean) => `ตัวอย่าง: ${title}${ready ? " — ทดลองใช้ได้จริงในเดโม" : ""}`,
+    whyUs: `ทำไมต้องเป็น ${f.ourShort}`,
+    lowRisk: "เริ่มต้นได้โดยมีความเสี่ยงน้อย",
+    excluded: (items: string) => `ไม่รวมในข้อเสนอนี้: ${items} (รายการทั้งหมดอยู่ในหน้า 2)`,
+    nextStep: "ขั้นตอนถัดไป:",
+  };
+}
+
 export function thaiDateAbbr(iso: string): string {
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return iso;

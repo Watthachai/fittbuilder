@@ -12,7 +12,7 @@ import {
 } from "@/lib/proposal";
 import { partPoints } from "@/lib/proposal-modules";
 import { orderedModules, rolloutLabel } from "@/lib/proposal-facts";
-import { hasOnePager, thaiDateAbbr } from "@/lib/proposal-onepager";
+import { hasOnePager, pageOneLabels } from "@/lib/proposal-onepager";
 import type { Shot } from "@/lib/shots";
 import {
   CONTENT,
@@ -146,7 +146,7 @@ export function proposalDocx(doc: ProposalDoc, quote: QuoteDoc | null, shots: Sh
   }
 
   if (story && doc.onePager.nextStep.trim()) {
-    body.push(para([run("ขั้นต่อไป: ", { bold: true }), run(doc.onePager.nextStep)], { spacing: { before: px(14) } }));
+    body.push(para([run(`${pageOneLabels(doc.facts).nextStep} `, { bold: true }), run(doc.onePager.nextStep)], { spacing: { before: px(14) } }));
   } else if (!story && doc.closing.trim()) {
     body.push(para(typed(doc.closing), { spacing: { before: px(14) } }));
   }
@@ -186,44 +186,43 @@ export function proposalDocx(doc: ProposalDoc, quote: QuoteDoc | null, shots: Sh
 function onePager(doc: ProposalDoc, accent: string): (Paragraph | Table)[] {
   const p = doc.onePager;
   const f = doc.facts;
-  const who = f.meeting.who.trim();
-  const when = f.meeting.date.trim();
+  const l = pageOneLabels(f);
   const ready = p.hardest.demoCase.trim() !== "" && f.demoReady.includes(p.hardest.demoCase);
   const bullet = (children: ReturnType<typeof run>[]) => para(children, { numbering: { reference: LIST.bullets, level: 0 }, spacing: { before: px(2) } });
   const out: (Paragraph | Table)[] = [];
 
-  if (p.summary.trim()) out.push(para([run("สรุป  ", { bold: true }), run(p.summary)], { spacing: { before: px(10) } }));
+  if (p.summary.trim()) out.push(para([run(`${l.summary}  `, { bold: true }), run(p.summary)], { spacing: { before: px(10) } }));
 
   const heard = p.heard.filter((x) => x.trim());
   if (heard.length) {
-    out.push(heading(`สิ่งที่เราได้ยินจาก${who}${when ? ` (${thaiDateAbbr(when)})` : ""}`, accent));
+    out.push(heading(l.heard, accent));
     for (const x of heard) out.push(bullet([run(x)]));
   }
-  if (p.criteria.trim()) out.push(para([run(`สิ่งที่${who}ใช้ตัดสินใจ: `, { bold: true }), run(p.criteria)], { spacing: { before: px(4) } }));
+  if (p.criteria.trim()) out.push(para([run(`${l.criteria} `, { bold: true }), run(p.criteria)], { spacing: { before: px(4) } }));
 
   const compare = p.compare.filter((r) => r.topic.trim() || r.today.trim() || r.start.trim());
-  if (compare.length) out.push(heading("ใช้ระบบเดิมต่อ หรือเริ่มตอนนี้", accent), compareTable(compare, accent));
+  if (compare.length) out.push(heading(l.compare, accent), compareTable(compare, l.compareHeads, accent));
 
   const steps = p.hardest.steps.filter((x) => x.trim());
   if (p.hardest.title.trim() || steps.length) {
-    out.push(heading(`งานที่ยากที่สุดของ${f.customerShort} ระบบทำแบบนี้`, accent));
-    out.push(para([run(`ตัวอย่าง: ${p.hardest.title}${ready ? " — ลองกดได้จริงในเดโม" : ""}`, { bold: true })]));
+    out.push(heading(l.hardest, accent));
+    out.push(para([run(l.hardestCase(p.hardest.title, ready), { bold: true })]));
     for (const x of steps) out.push(para([run(x)], { numbering: { reference: LIST.numbered, level: 0, instance: 50 }, spacing: { before: px(2) } }));
   }
 
   const lead = (x: { lead: string; text: string }) => bullet([run(`${x.lead} `, { bold: true }), run(x.text)]);
   const whyUs = p.whyUs.filter((x) => x.lead.trim() || x.text.trim());
-  if (whyUs.length) out.push(heading(`ทำไมต้องเป็น ${f.ourShort}`, accent), ...whyUs.map(lead));
+  if (whyUs.length) out.push(heading(l.whyUs, accent), ...whyUs.map(lead));
   const lowRisk = p.lowRisk.filter((x) => x.lead.trim() || x.text.trim());
-  if (lowRisk.length) out.push(heading("เริ่มแบบเสี่ยงน้อย", accent), ...lowRisk.map(lead));
+  if (lowRisk.length) out.push(heading(l.lowRisk, accent), ...lowRisk.map(lead));
 
-  if (p.excludedShort.trim()) out.push(para([run(`ไม่รวม: ${p.excludedShort} · รายการทั้งหมดดูหน้า 2`, { color: DIM })], { spacing: { before: px(8) } }));
-  if (p.nextStep.trim()) out.push(para([run("ขั้นต่อไป: ", { bold: true }), run(p.nextStep)], { spacing: { before: px(8) } }));
+  if (p.excludedShort.trim()) out.push(para([run(l.excluded(p.excludedShort), { color: DIM })], { spacing: { before: px(8) } }));
+  if (p.nextStep.trim()) out.push(para([run(`${l.nextStep} `, { bold: true }), run(p.nextStep)], { spacing: { before: px(8) } }));
   return out;
 }
 
-/** เรื่อง / ใช้ระบบเดิมต่อ / เริ่มตอนนี้, one row each. */
-function compareTable(rows: { topic: string; today: string; start: string }[], accent: string): Table {
+/** The compare table under its three heads, one row each. */
+function compareTable(rows: { topic: string; today: string; start: string }[], heads: readonly string[], accent: string): Table {
   const first = Math.floor(CONTENT * 0.18);
   const rest = Math.floor((CONTENT - first) / 2);
   const widths = [first, rest, CONTENT - first - rest];
@@ -231,7 +230,7 @@ function compareTable(rows: { topic: string; today: string; start: string }[], a
   const head = (i: number, text: string) =>
     cell(widths[i], [para([run(text, { bold: true, size: fs(11) })])], { margins: pad, borders: { bottom: solid(1.5, accent) } });
   return grid(widths, [
-    new TableRow({ tableHeader: true, children: [head(0, "เรื่อง"), head(1, "ใช้ระบบเดิมต่อ"), head(2, "เริ่มตอนนี้")] }),
+    new TableRow({ tableHeader: true, children: heads.map((h, i) => head(i, h)) }),
     ...rows.map(
       (r) =>
         new TableRow({

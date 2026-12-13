@@ -1,7 +1,7 @@
 import type { ProposalDoc } from "@/lib/proposal";
 import { orderedModules, rolloutLabel } from "@/lib/proposal-facts";
 import { partPoints } from "@/lib/proposal-modules";
-import { hasOnePager, thaiDateAbbr } from "@/lib/proposal-onepager";
+import { hasOnePager, pageOneLabels } from "@/lib/proposal-onepager";
 import { formatTHB, lineTotal, maintenanceTotals, quoteTotals, type QuoteDoc } from "@/lib/quote";
 
 /**
@@ -138,24 +138,26 @@ export function proposalText(doc: ProposalDoc): string {
   };
   const p = doc.onePager;
   const f = doc.facts;
+  const l = pageOneLabels(f);
   add(`เรื่อง : ${doc.subject}`);
   if (hasOnePager(doc)) {
     add("--- หน้า 1 ---");
-    add(`สรุป: ${p.summary}`);
+    add(`${l.summary}: ${p.summary}`);
     const heard = p.heard.filter((x) => x.trim());
     if (heard.length) {
-      add(`สิ่งที่เราได้ยินจาก${f.meeting.who}${f.meeting.date ? ` (${thaiDateAbbr(f.meeting.date)})` : ""}:`);
+      add(`${l.heard}:`);
       heard.forEach((x) => add(`- ${x}`));
     }
-    if (p.criteria.trim()) add(`สิ่งที่${f.meeting.who}ใช้ตัดสินใจ: ${p.criteria}`);
+    if (p.criteria.trim()) add(`${l.criteria} ${p.criteria}`);
     const compare = p.compare.filter((r) => r.topic.trim() || r.today.trim() || r.start.trim());
     if (compare.length) {
-      add("ใช้ระบบเดิมต่อ หรือเริ่มตอนนี้:");
-      compare.forEach((r) => add(`- ${r.topic} | ใช้ระบบเดิมต่อ: ${r.today} | เริ่มตอนนี้: ${r.start}`));
+      add(`${l.compare}:`);
+      const [, today, start] = l.compareHeads;
+      compare.forEach((r) => add(`- ${r.topic} | ${today}: ${r.today} | ${start}: ${r.start}`));
     }
     if (p.hardest.title.trim()) {
       const ready = p.hardest.demoCase.trim() !== "" && f.demoReady.includes(p.hardest.demoCase);
-      add(`งานที่ยากที่สุดของ${f.customerShort} ระบบทำแบบนี้: ตัวอย่าง: ${p.hardest.title}${ready ? " — ลองกดได้จริงในเดโม" : ""}`);
+      add(`${l.hardest}: ${l.hardestCase(p.hardest.title, ready)}`);
       p.hardest.steps.filter((x) => x.trim()).forEach((x, i) => add(`${i + 1}. ${x}`));
     }
     const leads = (title: string, xs: { lead: string; text: string }[]) => {
@@ -164,10 +166,10 @@ export function proposalText(doc: ProposalDoc): string {
       add(title);
       kept.forEach((x) => add(`- ${x.lead} ${x.text}`));
     };
-    leads(`ทำไมต้องเป็น ${f.ourShort}:`, p.whyUs);
-    leads("เริ่มแบบเสี่ยงน้อย:", p.lowRisk);
-    if (p.excludedShort.trim()) add(`ไม่รวม: ${p.excludedShort} · รายการทั้งหมดดูหน้า 2`);
-    if (p.nextStep.trim()) add(`ขั้นต่อไป: ${p.nextStep}`);
+    leads(`${l.whyUs}:`, p.whyUs);
+    leads(`${l.lowRisk}:`, p.lowRisk);
+    if (p.excludedShort.trim()) add(l.excluded(p.excludedShort));
+    if (p.nextStep.trim()) add(`${l.nextStep} ${p.nextStep}`);
     add("--- หน้า 2 เป็นต้นไป ---");
   }
   const points2 = doc.points.filter((x) => x.problem.trim() || x.feature.trim());

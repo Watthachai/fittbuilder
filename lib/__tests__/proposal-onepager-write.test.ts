@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyFacts, type DealFacts } from "@/lib/proposal-facts";
-import { buildOnePagerUser, parseOnePagerAnswer } from "@/lib/proposal-onepager-write";
+import { buildOnePagerUser, ONE_PAGER_SYSTEM, parseOnePagerAnswer } from "@/lib/proposal-onepager-write";
 
 /** The first-page writer: what it is given, and what of its answer survives. Invented sample. */
 
@@ -47,6 +47,19 @@ describe("what the first-page writer is given", () => {
     expect(user).toContain("ตัวเลขกำไร");
     expect(user).toContain("งานบัญชี");
   });
+
+  it("asks for 4 reasons why us, the first always that we design the system around the customer's way of working", () => {
+    expect(ONE_PAGER_SYSTEM).toMatch(/- whyUs \(7 บรรทัด\): 4 ข้อ/);
+    expect(ONE_PAGER_SYSTEM).toContain("ข้อแรกเสมอ: เราออกแบบระบบตามวิธีทำงานของ {customerShort}");
+  });
+
+  it("asks for the excluded items without the word the paper already prints", () => {
+    expect(ONE_PAGER_SYSTEM).toContain('ไม่ต้องขึ้นต้นด้วย "ไม่รวม"');
+  });
+
+  it("asks for polite, complete sentences rather than clipped notes", () => {
+    expect(ONE_PAGER_SYSTEM).toContain("ไม่เขียนเป็นคำหรือวลีสั้นเรียงกันแบบจดโน้ต");
+  });
 });
 
 describe("reading its answer", () => {
@@ -54,6 +67,13 @@ describe("reading its answer", () => {
     const out = parseOnePagerAnswer(answer(), facts)!;
     expect(out.onePager.heard).toEqual(["ก", "ข", "ค"]);
     expect(out.onePager.hardest.steps).toEqual(["1", "2", "3"]);
+  });
+
+  it("keeps at most 4 reasons why us", () => {
+    const why = Array.from({ length: 5 }, (_, i) => ({ lead: `ข้อ ${i}`, text: "มีหลักฐาน" }));
+    const sources = Object.fromEntries(why.map((_, i) => [`whyUs.${i}`, i === 0 ? ["meeting", "demoReady.0"] : ["whyUs.0"]]));
+    const out = parseOnePagerAnswer(answer({ onePager: { ...JSON.parse(answer()).onePager, whyUs: why, sources } }), facts)!;
+    expect(out.onePager.whyUs.map((x) => x.lead)).toEqual(["ข้อ 0", "ข้อ 1", "ข้อ 2", "ข้อ 3"]);
   });
 
   it("drops an item with no source and counts it", () => {

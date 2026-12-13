@@ -147,7 +147,7 @@ function story(demoCase = ""): ProposalDoc {
 describe("the first page in the Word file", () => {
   it("carries the sections in the paper's order, then a new page", async () => {
     const { body, bodyXml } = await readWord(proposalDocx(story(), quote, shots, art));
-    const at = ["สรุป", "สิ่งที่เราได้ยินจากคุณมานี (1 ธ.ค. 2569)", "สิ่งที่คุณมานีใช้ตัดสินใจ:", "ใช้ระบบเดิมต่อ หรือเริ่มตอนนี้", "งานที่ยากที่สุดของร้านไม้ดี ระบบทำแบบนี้", "ทำไมต้องเป็น ทีมเรา", "เริ่มแบบเสี่ยงน้อย", "ไม่รวม:", "ขั้นต่อไป:", "รายละเอียดแต่ละงาน", "ขอบเขตงาน", "การติดตั้งและบริการ"].map((t) => body.indexOf(t));
+    const at = ["สรุป", "สิ่งที่เราได้รับฟังจากคุณมานี (1 ธ.ค. 2569)", "สิ่งที่คุณมานีให้ความสำคัญ:", "เทียบระหว่างใช้วิธีเดิมต่อไป กับเริ่มใช้ระบบตอนนี้", "ถ้าใช้วิธีเดิมต่อไป", "เมื่อเริ่มใช้ระบบใหม่", "งานที่ยากที่สุดของร้านไม้ดี และระบบช่วยได้อย่างไร", "ทำไมต้องเป็น ทีมเรา", "เริ่มต้นได้โดยมีความเสี่ยงน้อย", "ไม่รวมในข้อเสนอนี้:", "(รายการทั้งหมดอยู่ในหน้า 2)", "ขั้นตอนถัดไป:", "รายละเอียดแต่ละงาน", "ขอบเขตงาน", "การติดตั้งและบริการ"].map((t) => body.indexOf(t));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(body).not.toContain("สภาพการทำงานในปัจจุบัน");
@@ -156,8 +156,8 @@ describe("the first page in the Word file", () => {
   });
 
   it("offers to try a case only when it is ready", async () => {
-    expect((await readWord(proposalDocx(story(), quote, shots, art))).body).not.toContain("ลองกดได้จริงในเดโม");
-    expect((await readWord(proposalDocx(story("สั่งตัดโต๊ะ 1 ตัว"), quote, shots, art))).body).toContain("ลองกดได้จริงในเดโม");
+    expect((await readWord(proposalDocx(story(), quote, shots, art))).body).not.toContain("ทดลองใช้ได้จริงในเดโม");
+    expect((await readWord(proposalDocx(story("สั่งตัดโต๊ะ 1 ตัว"), quote, shots, art))).body).toContain("ทดลองใช้ได้จริงในเดโม");
   });
 
   it("prints a row's title above its problem", async () => {

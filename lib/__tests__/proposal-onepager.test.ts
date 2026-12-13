@@ -5,7 +5,9 @@ import {
   applyPhraseRules,
   emptyOnePager,
   hasOnePager,
+  LINE_BUDGETS,
   onePagerChecks,
+  pageOneLabels,
   sectionsOver,
   type OnePager,
 } from "@/lib/proposal-onepager";
@@ -52,6 +54,34 @@ describe("a proposal saved before page 1 existed", () => {
 describe("line budgets", () => {
   it("names the sections taller than their budget", () => {
     expect(sectionsOver([{ id: "heard", px: 6 * 22 }, { id: "summary", px: 2 * 22 }], 22)).toEqual([{ id: "heard", lines: 6, budget: 5 }]);
+  });
+});
+
+describe("the printed labels", () => {
+  it("read as polite, complete phrases", () => {
+    const f = { ...emptyFacts(), meeting: { who: "คุณมานี", date: "2026-12-01" }, customerShort: "ร้านไม้ดี", ourShort: "ทีมเรา" };
+    const l = pageOneLabels(f);
+    expect(l.heard).toBe("สิ่งที่เราได้รับฟังจากคุณมานี (1 ธ.ค. 2569)");
+    expect(l.criteria).toBe("สิ่งที่คุณมานีให้ความสำคัญ:");
+    expect(l.compare).toBe("เทียบระหว่างใช้วิธีเดิมต่อไป กับเริ่มใช้ระบบตอนนี้");
+    expect(l.compareHeads).toEqual(["หัวข้อ", "ถ้าใช้วิธีเดิมต่อไป", "เมื่อเริ่มใช้ระบบใหม่"]);
+    expect(l.hardest).toBe("งานที่ยากที่สุดของร้านไม้ดี และระบบช่วยได้อย่างไร");
+    expect(l.hardestCase("สั่งตัดโต๊ะ 1 ตัว", true)).toBe("ตัวอย่าง: สั่งตัดโต๊ะ 1 ตัว — ทดลองใช้ได้จริงในเดโม");
+    expect(l.hardestCase("สั่งตัดโต๊ะ 1 ตัว", false)).toBe("ตัวอย่าง: สั่งตัดโต๊ะ 1 ตัว");
+    expect(l.whyUs).toBe("ทำไมต้องเป็น ทีมเรา");
+    expect(l.lowRisk).toBe("เริ่มต้นได้โดยมีความเสี่ยงน้อย");
+    expect(l.excluded("งานบัญชี")).toBe("ไม่รวมในข้อเสนอนี้: งานบัญชี (รายการทั้งหมดอยู่ในหน้า 2)");
+    expect(l.nextStep).toBe("ขั้นตอนถัดไป:");
+  });
+
+  it("leaves out the date when the meeting has none", () => {
+    expect(pageOneLabels({ ...emptyFacts(), meeting: { who: "คุณมานี", date: "" } }).heard).toBe("สิ่งที่เราได้รับฟังจากคุณมานี");
+  });
+});
+
+describe("4 reasons why us", () => {
+  it("share a row with the 4 low-risk points, so they get the same lines", () => {
+    expect(LINE_BUDGETS.whyUs).toBe(LINE_BUDGETS.lowRisk);
   });
 });
 

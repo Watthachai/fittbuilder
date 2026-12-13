@@ -136,7 +136,9 @@ export async function POST(request: Request) {
       }),
       json: true,
       level: "high",
-      maxOutputTokens: 16384,
+      // Keeping every section inside its word budget takes thinking: measured
+      // 7–12k tokens on a sample, so 16k left too little room for a long brief.
+      maxOutputTokens: 32768,
       onUsage: addUsage,
     });
     return parseOnePagerAnswer(raw, facts);

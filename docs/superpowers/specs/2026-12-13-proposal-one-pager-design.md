@@ -121,16 +121,27 @@ One A4 page, body 11pt. Fields the writer produces are stored as `doc.onePager`
 | 1 | หัวกระดาษ | 3 | the document | logo, เลขที่, วันที่, customer block, our company and presenter; our address moves to the footer |
 | 2 | เรื่อง | 1 | modules | what the system does + "ที่ออกแบบจากวิธีทำงานของ {ลูกค้า}"; fills `doc.subject` when empty |
 | 3 | สรุป | 2 | deadline, rollout | the customer's change first, then what we propose |
-| 4 | สิ่งที่เราได้ยินจาก {who} ({date}) | 5 | heard | 3 bullets in the customer's words |
-| 5 | สิ่งที่ {who} ใช้ตัดสินใจ | 1 | criteria | phrases on one line |
-| 6 | ใช้ระบบเดิมต่อ หรือเริ่มตอนนี้ | 9 | currentSystem, deadline, numbers | table of 3 rows: เรื่อง / ใช้ระบบเดิมต่อ / เริ่มตอนนี้ |
-| 7 | งานที่ยากที่สุดของ {ลูกค้า} ระบบทำแบบนี้ | 5 | demoReady | one example in 3 steps; "ลองกดได้จริงในเดโม" only when the case is in demoReady |
-| 8 | ทำไมต้องเป็น {เรา} | 6 | whyUs | 3 points, bold lead + rest; no advertising words |
-| 9 | เริ่มแบบเสี่ยงน้อย | 7 | pricingModel/Terms, rollout, risk answers | 4 points; no price, points to the quotation |
-| 10 | ไม่รวม | 1 | excluded | 2 main items + "รายการทั้งหมดดูหน้า 2" |
-| 11 | ขั้นต่อไป | 2 | nextStep, demoReady | who meets, what they see; "ลอง" only for demoReady cases |
+| 4 | สิ่งที่เราได้รับฟังจาก {who} ({date}) | 5 | heard | 3 bullets: the customer's points, worded as complete sentences |
+| 5 | สิ่งที่ {who} ให้ความสำคัญ | 1 | criteria | one flowing line, "และ" before the last |
+| 6 | เทียบระหว่างใช้วิธีเดิมต่อไป กับเริ่มใช้ระบบตอนนี้ | 9 | currentSystem, deadline, numbers | table of 3 rows: หัวข้อ / ถ้าใช้วิธีเดิมต่อไป / เมื่อเริ่มใช้ระบบใหม่ |
+| 7 | งานที่ยากที่สุดของ {ลูกค้า} และระบบช่วยได้อย่างไร | 5 | demoReady | one example in 3 steps; "ทดลองใช้ได้จริงในเดโม" only when the case is in demoReady |
+| 8 | ทำไมต้องเป็น {เรา} | 7 | meeting + whyUs | 4 points, bold lead + rest; no advertising words. The first is always that we design the system around the customer's way of working, with evidence from this deal (sources `meeting` + heard/demoReady); the other 3 from whyUs |
+| 9 | เริ่มต้นได้โดยมีความเสี่ยงน้อย | 7 | pricingModel/Terms, rollout, risk answers | 4 points; no price, says the details are in the quotation |
+| 10 | ไม่รวมในข้อเสนอนี้ | 1 | excluded | 2 main items (names only) + "(รายการทั้งหมดอยู่ในหน้า 2)" |
+| 11 | ขั้นตอนถัดไป | 2 | nextStep, demoReady | who meets, what they see; "ลอง" only for demoReady cases |
 
-Sections 8 and 9 sit side by side, as in the reference. Page 1 prints only when
+Sections 8 and 9 sit side by side, as in the reference; with 4 points each they
+share one row, so section 8 has section 9's 7 lines.
+
+**Wording (owner, 2026-12-14):** the whole page reads polite and complete, not
+clipped — the writer writes full sentences with connecting words and keeps each
+item inside a word budget (a full line ≈ 16 words; half-width columns 12 words per
+point), and the fixed labels are the polite forms above, defined once
+(`pageOneLabels`) for the paper, the Word file and the reviewer's copy. Budgets are
+in words, not characters: character limits made the model count in its thinking and
+run out of answer tokens (3/3 runs stopped at MAX_TOKENS). Measured on the invented
+sample: before 272–277 mm (5 runs); after 261–277 mm (12 runs), all with 4 points,
+the custom-design point first. Page 1 prints only when
 `doc.onePager` has content; a proposal without it prints exactly as today.
 
 ### Fitting one page

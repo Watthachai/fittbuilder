@@ -107,7 +107,7 @@ const story = (): ProposalDoc => ({
 describe("what the reviewer reads", () => {
   it("is the paper in its order", () => {
     const text = proposalText(story());
-    const at = ["เรื่อง", "สรุป", "สิ่งที่เราได้ยินจากคุณมานี", "ขั้นต่อไป", "รายละเอียดแต่ละงาน", "งานขาย"].map((t) => text.indexOf(t));
+    const at = ["เรื่อง", "สรุป", "สิ่งที่เราได้รับฟังจากคุณมานี", "ขั้นตอนถัดไป", "รายละเอียดแต่ละงาน", "งานขาย"].map((t) => text.indexOf(t));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });

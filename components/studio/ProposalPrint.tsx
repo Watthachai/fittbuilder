@@ -12,7 +12,7 @@ import {
 } from "@/lib/proposal";
 import { partPoints } from "@/lib/proposal-modules";
 import { orderedModules, rolloutLabel } from "@/lib/proposal-facts";
-import { hasOnePager } from "@/lib/proposal-onepager";
+import { hasOnePager, pageOneLabels } from "@/lib/proposal-onepager";
 import ProposalOnePagerPrint from "./ProposalOnePagerPrint";
 import type { Shot } from "@/lib/shots";
 import { Row, wordSafe } from "./QuotationPrint";
@@ -373,7 +373,7 @@ export default function ProposalPrint({
 
               {story && doc.onePager.nextStep.trim() ? (
                 <div className="p-one-next">
-                  <strong>ขั้นต่อไป:</strong> {doc.onePager.nextStep}
+                  <strong>{pageOneLabels(doc.facts).nextStep}</strong> {doc.onePager.nextStep}
                 </div>
               ) : (
                 !story && doc.closing.trim() && <p className="p-close">{doc.closing}</p>

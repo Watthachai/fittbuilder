@@ -166,6 +166,7 @@ export function parseProposalDraft(raw: string): ProposalDraft | null {
       const p = (raw ?? {}) as Record<string, unknown>;
       return {
         id: `ai-${i}`,
+        title: "",
         problem: str(p.problem),
         feature: str(p.feature),
         outcome: str(p.outcome),

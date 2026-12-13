@@ -2,6 +2,7 @@ import { quoteTotals, type QuoteDoc, type QuoteBrand, DEFAULT_ACCENT } from "@/l
 import { parseStoredModules, type ProposalModule } from "@/lib/proposal-modules";
 import type { Shot } from "@/lib/shots";
 import { emptyFacts, parseFacts, type DealFacts } from "@/lib/proposal-facts";
+import { emptyOnePager, parseOnePager, type OnePager } from "@/lib/proposal-onepager";
 
 /**
  * The proposal: what was built, what it does, and which problem each part of it
@@ -29,6 +30,8 @@ import { emptyFacts, parseFacts, type DealFacts } from "@/lib/proposal-facts";
  */
 export interface ProposalPoint {
   id: string;
+  /** The task the row is about ("งานขาย"), printed bold above the problem; "" on rows written before titles. */
+  title: string;
   problem: string;
   feature: string;
   outcome: string;
@@ -198,6 +201,8 @@ export interface ProposalDoc {
    * the first page may be written from it (lib/proposal-facts).
    */
   facts: DealFacts;
+  /** The first page, written from the confirmed facts (lib/proposal-onepager). */
+  onePager: OnePager;
 }
 
 export const DEFAULT_CLOSING =
@@ -208,6 +213,7 @@ const pointId = (seed: string, i: number): string => `${seed}-${i}-${Date.now().
 
 export const emptyPoint = (i = 0): ProposalPoint => ({
   id: pointId("pt", i),
+  title: "",
   problem: "",
   feature: "",
   outcome: "",
@@ -255,6 +261,7 @@ export function newProposal(projectName: string, today: string): ProposalDoc {
     showQuoteRef: true,
     short: false,
     facts: emptyFacts(),
+    onePager: emptyOnePager(),
   };
 }
 
@@ -380,6 +387,7 @@ export function parseProposal(payload: unknown, fallbackDate: string): ProposalD
       const p = obj(raw);
       return {
         id: str(p.id) || pointId("pt", i),
+        title: str(p.title),
         problem: str(p.problem),
         feature: str(p.feature),
         outcome: str(p.outcome),
@@ -405,5 +413,6 @@ export function parseProposal(payload: unknown, fallbackDate: string): ProposalD
     short: bool(o.short, false),
     // Empty for every proposal written before the facts step existed.
     facts: parseFacts(o.facts),
+    onePager: parseOnePager(o.onePager),
   };
 }

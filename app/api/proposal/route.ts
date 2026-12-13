@@ -16,6 +16,8 @@ import {
   SCREEN_DOCS_SYSTEM,
   screenBatches,
 } from "@/lib/proposal-write";
+import { isConfirmed, parseFacts } from "@/lib/proposal-facts";
+import { buildOnePagerUser, ONE_PAGER_SYSTEM, parseOnePagerAnswer } from "@/lib/proposal-onepager-write";
 import type { ScreenDoc } from "@/lib/proposal";
 import type { ProjectFiles } from "@/lib/types";
 
@@ -59,6 +61,12 @@ const bodySchema = z.object({
     .array(clamped(200))
     .transform((a) => a.slice(0, 400))
     .catch([]),
+  /** The proposal's deal facts; confirmed ones turn the argument into the first page. */
+  facts: z.unknown().optional(),
+  modules: z.array(clamped(200)).transform((a) => a.slice(0, 60)).catch([]),
+  customerName: clamped(300).default(""),
+  brandName: clamped(300).default(""),
+  excluded: z.array(clamped(300)).transform((a) => a.slice(0, 30)).catch([]),
 });
 
 export async function POST(request: Request) {
@@ -107,8 +115,36 @@ export async function POST(request: Request) {
   const known = new Set(screens.map((s) => s.name.trim()));
   const batches = screenBatches(body.document.filter((n) => known.has(n.trim())));
 
+  // Confirmed facts make the argument the first page; the route checks it
+  // itself, so unconfirmed facts never reach that writer.
+  const facts = parseFacts(body.facts);
+  const onePager = isConfirmed(facts);
+
+  const writeOnePager = async () => {
+    const raw = await generateText({
+      system: ONE_PAGER_SYSTEM,
+      user: buildOnePagerUser({
+        projectName: body.projectName,
+        customerName: body.customerName,
+        brandName: body.brandName,
+        brd: docs.brd ?? "",
+        prd: docs.prd ?? "",
+        screens,
+        modules: body.modules,
+        facts,
+        excluded: body.excluded,
+      }),
+      json: true,
+      level: "high",
+      maxOutputTokens: 16384,
+      onUsage: addUsage,
+    });
+    return parseOnePagerAnswer(raw, facts);
+  };
+
   const writeArgument = async () => {
     if (!body.argument) return null;
+    if (onePager) return writeOnePager();
     const raw = await generateText({
       system: PROPOSAL_SYSTEM,
       user: buildProposalUser({

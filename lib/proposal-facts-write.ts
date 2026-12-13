@@ -21,6 +21,9 @@ import {
 
 export const MAX_QUESTIONS = 7;
 
+/** Meeting summaries run long (up to 40,000 characters each); the round reads this much of them. */
+export const VOICE_CHARS = 30_000;
+
 export const FACTS_SYSTEM = `คุณคือผู้ช่วยเซลล์ที่เตรียม "ข้อมูลจากการคุยกับลูกค้า" ก่อนเขียนหน้าแรกของข้อเสนอโครงการ
 
 งาน
@@ -97,7 +100,7 @@ export function buildFactsUser(input: {
     input.modules.length ? `\nโมดูลในขอบเขตงาน\n${input.modules.map((m) => `- ${m}`).join("\n")}` : "",
     `\n--- ช่องข้อมูล ---\n${fields}`,
     input.orgContext ? `\n--- บริบทองค์กรของลูกค้า ---\n${input.orgContext}` : "",
-    input.voice ? `\n--- สรุปการประชุมจาก FITT Voice (ใช้ชี้เท่านั้น ไม่ใช่ข้อเท็จจริง) ---\n${clip(input.voice, CHAR_BUDGET)}` : "",
+    input.voice ? `\n--- สรุปการประชุมจาก FITT Voice (ใช้ชี้เท่านั้น ไม่ใช่ข้อเท็จจริง) ---\n${clip(input.voice, VOICE_CHARS)}` : "",
     input.brd ? `\n--- BRD ---\n${clip(input.brd, CHAR_BUDGET)}` : "",
     input.prd ? `\n--- PRD ---\n${clip(input.prd, CHAR_BUDGET)}` : "",
     screens ? `\n--- หน้าจอที่มีอยู่จริง ---\n${screens}` : "",

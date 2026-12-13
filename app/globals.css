@@ -1467,6 +1467,126 @@ body {
   line-height: 1.5;
 }
 
+/* ---- a proposal with a first page (spec 2026-12-13): the reference's look ----
+   Body 11pt — the template's line budgets are counted at that size, and the
+   page is never shrunk to fit. Headings carry an accent bar on the left. */
+.fitt-paper.p-story {
+  font-size: 11pt;
+  line-height: 1.55;
+}
+.fitt-paper.p-story .q-block h2,
+.fitt-paper .p-one h2 {
+  font-size: 11.5pt;
+  font-weight: 700;
+  border-bottom: 0;
+  border-left: 3px solid var(--accent);
+  padding: 0 0 0 7px;
+  margin: 0 0 4px;
+  line-height: 1.35;
+}
+.fitt-paper.p-story .p-points th {
+  font-size: 10pt;
+}
+.fitt-paper .p-row-title {
+  display: block;
+  font-weight: 700;
+}
+.fitt-paper .p-one {
+  margin-top: 8px;
+}
+.fitt-paper .p-one-sec {
+  margin-top: 10px;
+}
+.fitt-paper .p-one ul,
+.fitt-paper .p-service {
+  margin: 0;
+  padding-left: 20px;
+  list-style: disc outside;
+}
+.fitt-paper .p-one ol {
+  margin: 2px 0 0;
+  padding-left: 22px;
+  list-style: decimal outside;
+}
+.fitt-paper .p-one-summary {
+  background: #f3f4f6;
+  border-radius: 6px;
+  padding: 7px 12px;
+}
+.fitt-paper .p-one-criteria {
+  margin-top: 4px;
+}
+.fitt-paper .p-one-compare {
+  width: 100%;
+  border-collapse: collapse;
+}
+.fitt-paper .p-one-compare thead th {
+  text-align: left;
+  font-size: 10pt;
+  padding: 4px 8px;
+  background: #f9fafb;
+  border-bottom: 1.5px solid var(--accent);
+}
+.fitt-paper .p-one-compare tbody th {
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--rule);
+}
+.fitt-paper .p-one-compare td {
+  vertical-align: top;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--rule);
+  width: 42%;
+}
+.fitt-paper .p-one-compare .p-one-today {
+  color: var(--ink-dim);
+}
+.fitt-paper .p-one-hard {
+  background: color-mix(in srgb, var(--accent) 8%, #fff);
+  border-radius: 6px;
+  padding: 7px 12px;
+}
+.fitt-paper .p-one-hard-title {
+  font-weight: 700;
+}
+.fitt-paper .p-one-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.fitt-paper .p-one-excl,
+.fitt-paper .p-excl-inline {
+  margin-top: 8px;
+  color: var(--ink-dim);
+}
+.fitt-paper .p-excl-inline strong {
+  color: var(--ink);
+}
+.fitt-paper .p-one-next {
+  margin-top: 10px;
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  padding: 7px 12px;
+}
+.fitt-paper .p-chip {
+  float: right;
+  font-size: 9pt;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--accent) 70%, #000);
+  background: color-mix(in srgb, var(--accent) 12%, #fff);
+  border-radius: 4px;
+  padding: 1px 8px;
+}
+.fitt-paper .p-footline {
+  font-size: 7.5pt;
+  color: var(--ink-dim);
+  border-top: 1px solid var(--rule);
+  padding-top: 4px;
+  margin-top: 10px;
+}
+
 /* ---- phase documents (BRD, PRD, …): markdown on paper ---- */
 .fitt-paper .d-head {
   display: flex;
@@ -1680,6 +1800,16 @@ body {
   .fitt-paper .q-block h2,
   .fitt-paper .q-shots h2 {
     break-after: avoid;
+  }
+  /* Page one is one page: everything after it starts on the next. */
+  .fitt-paper .p-one {
+    break-after: page;
+  }
+  .fitt-paper .p-one-hard,
+  .fitt-paper .p-one-compare tbody tr,
+  .fitt-paper .p-one-pair li,
+  .fitt-paper .p-service li {
+    break-inside: avoid;
   }
   /* A heading stranded at the foot of a page, or a table row torn in two,
      reads as a broken document. */

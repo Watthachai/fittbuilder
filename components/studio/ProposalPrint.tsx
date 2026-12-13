@@ -11,6 +11,9 @@ import {
   type ProposalDoc,
 } from "@/lib/proposal";
 import { partPoints } from "@/lib/proposal-modules";
+import { orderedModules, rolloutLabel } from "@/lib/proposal-facts";
+import { hasOnePager } from "@/lib/proposal-onepager";
+import ProposalOnePagerPrint from "./ProposalOnePagerPrint";
 import type { Shot } from "@/lib/shots";
 import { Row, wordSafe } from "./QuotationPrint";
 
@@ -46,9 +49,15 @@ export default function ProposalPrint({
   const points = doc.points.filter((p) => p.problem.trim() || p.feature.trim());
   const excluded = doc.excluded.filter((x) => x.trim());
   const quoteNo = doc.quoteNo.trim() || quote?.quoteNo?.trim() || "";
+  // With a first page the paper follows the reference: page one in the
+  // customer's words, then the detail, the scope in rollout order, service.
+  const story = hasOnePager(doc);
+  const modules = story ? orderedModules(doc.modules, doc.facts) : doc.modules;
+  const service = doc.onePager.service.filter((x) => x.trim());
+  const footline = [brand.name, brand.address, brand.taxId ? `เลขผู้เสียภาษี ${brand.taxId}` : ""].filter(Boolean).join(" · ");
 
   return (
-    <div id="fitt-print-root" className="fitt-paper" style={{ ["--accent" as string]: accent }}>
+    <div id="fitt-print-root" className={story ? "fitt-paper p-story" : "fitt-paper"} style={{ ["--accent" as string]: accent }}>
       <table className="q-sheet">
         <thead>
           <tr>
@@ -89,10 +98,11 @@ export default function ProposalPrint({
         <tfoot>
           <tr>
             <td>
-              {/* Nothing prints down here — the letterhead tops every page, and
-                  the owner decided the paper carries no product mark.
-                  The empty tfoot stays: table-footer-group is what makes multi-
-                  page printing paginate correctly. */}
+              {/* No product mark down here — the owner decided the paper carries
+                  none. The tfoot stays even when empty: table-footer-group is what
+                  makes multi-page printing paginate correctly. With a first page,
+                  our address moves here from beside the customer (template §1). */}
+              {story && footline && <p className="p-footline">{footline}</p>}
             </td>
           </tr>
         </tfoot>
@@ -118,8 +128,8 @@ export default function ProposalPrint({
                     at the bottom. */}
                 <div className="q-from">
                   {brand.name && <p className="q-from-name">{wordSafe(brand.name)}</p>}
-                  {brand.address && <p className="q-from-line">{brand.address}</p>}
-                  {brand.taxId && (
+                  {!story && brand.address && <p className="q-from-line">{brand.address}</p>}
+                  {!story && brand.taxId && (
                     <p className="q-from-line">เลขประจำตัวผู้เสียภาษี : {brand.taxId}</p>
                   )}
                   {(doc.presentedBy || brand.contact) && (
@@ -133,7 +143,9 @@ export default function ProposalPrint({
               </div>
               {doc.subject && <p className="q-subject">เรื่อง : {doc.subject}</p>}
 
-              {doc.context.trim() && (
+              {story && <ProposalOnePagerPrint doc={doc} />}
+
+              {!story && doc.context.trim() && (
                 <section className="q-block p-context">
                   <h2>สภาพการทำงานในปัจจุบัน</h2>
                   {textBlocks(doc.context).map((b, i) =>
@@ -152,7 +164,7 @@ export default function ProposalPrint({
 
               {points.length > 0 && (
                 <section className="q-block">
-                  <h2>ระบบนี้แก้ปัญหาอะไรให้บ้าง</h2>
+                  <h2>{story ? "รายละเอียดแต่ละงาน" : "ระบบนี้แก้ปัญหาอะไรให้บ้าง"}</h2>
                   <table className="p-points">
                     <thead>
                       <tr>
@@ -164,24 +176,36 @@ export default function ProposalPrint({
                     <tbody>
                       {points.map((p) => (
                         <tr key={p.id}>
-                          <td>{p.problem || "—"}</td>
+                          <td>
+                            {p.title ? <strong className="p-row-title">{p.title}</strong> : null}
+                            {p.problem || "—"}
+                          </td>
                           <td>{p.feature || "—"}</td>
                           <td>{p.outcome || "—"}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
+                  {story && excluded.length > 0 && (
+                    <p className="p-excl-inline">
+                      <strong>ไม่รวมในเฟสนี้:</strong> {excluded.join(" · ")}
+                    </p>
+                  )}
                 </section>
               )}
 
-              {/* The short edition states the scope by module instead of walking every screen. */}
-              {doc.short && doc.modules.length > 0 && (
+              {/* The short edition states the scope by module instead of walking
+                  every screen; with a first page both editions state it. */}
+              {(doc.short || story) && modules.length > 0 && (
                 <section className="q-block">
                   <h2>ขอบเขตงาน</h2>
-                  {doc.modules.map((m, i) => (
+                  {modules.map((m, i) => (
                     <div key={m.id} className="p-mod">
                       <p className="p-mod-name">
                         <span className="p-n">{i + 1}</span> {m.name}
+                        {story && rolloutLabel(doc.facts, m.name) && (
+                          <span className="p-chip">{rolloutLabel(doc.facts, m.name)}</span>
+                        )}
                       </p>
                       {m.parts.map((p, j) => (
                         <div key={p.id} className="p-part">
@@ -202,6 +226,17 @@ export default function ProposalPrint({
                       ))}
                     </div>
                   ))}
+                </section>
+              )}
+
+              {story && service.length > 0 && (
+                <section className="q-block">
+                  <h2>การติดตั้งและบริการ</h2>
+                  <ul className="p-service">
+                    {service.map((x, i) => (
+                      <li key={i}>{x}</li>
+                    ))}
+                  </ul>
                 </section>
               )}
 
@@ -282,7 +317,7 @@ export default function ProposalPrint({
                 </section>
               )}
 
-              {time.known && (
+              {time.known && !(story && doc.short) && (
                 <section className="q-block">
                   <h2>ขั้นตอนและระยะเวลา</h2>
                   <div className="p-time">
@@ -329,7 +364,13 @@ export default function ProposalPrint({
                 </section>
               )}
 
-              {doc.closing.trim() && <p className="p-close">{doc.closing}</p>}
+              {story && doc.onePager.nextStep.trim() ? (
+                <div className="p-one-next">
+                  <strong>ขั้นต่อไป:</strong> {doc.onePager.nextStep}
+                </div>
+              ) : (
+                !story && doc.closing.trim() && <p className="p-close">{doc.closing}</p>
+              )}
 
               <section className="q-sign">
                 <div>

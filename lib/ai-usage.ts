@@ -21,6 +21,7 @@ export type UsageKind =
   | "quote_advice"
   | "proposal"
   | "proposal_modules"
+  | "proposal_review"
   | "premium_advice"
   | "split_tasks";
 

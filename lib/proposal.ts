@@ -1,6 +1,7 @@
 import { quoteTotals, type QuoteDoc, type QuoteBrand, DEFAULT_ACCENT } from "@/lib/quote";
 import { parseStoredModules, type ProposalModule } from "@/lib/proposal-modules";
 import type { Shot } from "@/lib/shots";
+import { emptyFacts, parseFacts, type DealFacts } from "@/lib/proposal-facts";
 
 /**
  * The proposal: what was built, what it does, and which problem each part of it
@@ -192,6 +193,11 @@ export interface ProposalDoc {
    * through every screen and its pictures. Like the full one it names no money.
    */
   short: boolean;
+  /**
+   * What the customer said and what was agreed, confirmed by a person before
+   * the first page may be written from it (lib/proposal-facts).
+   */
+  facts: DealFacts;
 }
 
 export const DEFAULT_CLOSING =
@@ -248,6 +254,7 @@ export function newProposal(projectName: string, today: string): ProposalDoc {
     quoteNo: "",
     showQuoteRef: true,
     short: false,
+    facts: emptyFacts(),
   };
 }
 
@@ -396,5 +403,7 @@ export function parseProposal(payload: unknown, fallbackDate: string): ProposalD
     showQuoteRef: bool(o.showQuoteRef, true),
     // Every proposal written before the short edition existed printed in full.
     short: bool(o.short, false),
+    // Empty for every proposal written before the facts step existed.
+    facts: parseFacts(o.facts),
   };
 }

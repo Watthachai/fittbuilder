@@ -179,7 +179,7 @@ export default function ProposalFacts({
                 {f.required && <span className="text-shine"> *</span>}
               </span>
               {facts.drafts.includes(f.key) && (
-                <span className="rounded bg-amber-400/15 px-1.5 py-px text-[0.6875rem] text-amber-300">ร่างจาก AI — ตรวจก่อน</span>
+                <span className="rounded bg-amber-400/15 px-1.5 py-px text-[0.6875rem] text-amber-300 light:text-amber-700">ร่างจาก AI — ตรวจก่อน</span>
               )}
               {f.required && !readOnly && (
                 <label className="ml-auto inline-flex items-center gap-1 text-[0.71875rem] text-chalk-dim">
@@ -199,7 +199,7 @@ export default function ProposalFacts({
 
       <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-night-edge pt-3">
         {confirmed ? (
-          <p className="inline-flex items-center gap-1.5 text-[0.8125rem] text-emerald-300">
+          <p className="inline-flex items-center gap-1.5 text-[0.8125rem] text-emerald-300 light:text-emerald-700">
             <CheckCircle2 size={14} /> ยืนยันแล้ว โดย {facts.confirmedBy}{" "}
             {new Date(facts.confirmedAt).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })} (ฉบับที่ {facts.version})
           </p>

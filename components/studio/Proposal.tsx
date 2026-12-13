@@ -36,6 +36,7 @@ import { DocEditions } from "./DocEditions";
 import ProposalModules from "./ProposalModules";
 import ProposalFacts from "./ProposalFacts";
 import ProposalOnePager from "./ProposalOnePager";
+import ProposalReview from "./ProposalReview";
 import ProposalPrint from "./ProposalPrint";
 import DocPreview, { PreviewButton } from "./DocPreview";
 import QuoteBrandBar from "./QuoteBrandBar";
@@ -490,6 +491,7 @@ export default function Proposal({
 
         <ProposalFacts doc={doc} edit={edit} readOnly={readOnly} projectId={projectId} projectName={projectName} steps={steps} />
         {(story || isConfirmed(doc.facts)) && <ProposalOnePager doc={doc} quote={quote} edit={edit} readOnly={readOnly} />}
+        {story && <ProposalReview doc={doc} quote={quote} edit={edit} readOnly={readOnly} projectId={projectId} />}
 
         {/* The argument */}
         <div className="rounded-xl border border-night-edge p-3.5">

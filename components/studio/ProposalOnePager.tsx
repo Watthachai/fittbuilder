@@ -67,7 +67,7 @@ export default function ProposalOnePager({
           {checks.length > 0 && (
             <ul className="mt-2 flex flex-col gap-1">
               {checks.map((c, i) => (
-                <li key={i} className="inline-flex items-start gap-1.5 text-[0.78125rem] text-amber-300">
+                <li key={i} className="inline-flex items-start gap-1.5 text-[0.78125rem] text-amber-300 light:text-amber-700">
                   <AlertTriangle size={12} className="mt-0.5 shrink-0" /> {c.text}
                 </li>
               ))}
@@ -241,13 +241,13 @@ function Fit({ doc, quote }: { doc: ProposalDoc; quote: QuoteDoc | null }) {
       {fit && (
         <div className="mt-2 text-[0.78125rem]">
           {overMm > 0 ? (
-            <p className="inline-flex items-start gap-1.5 text-amber-300">
+            <p className="inline-flex items-start gap-1.5 text-amber-300 light:text-amber-700">
               <Ruler size={12} className="mt-0.5 shrink-0" />
               หน้าแรกเกิน 1 หน้า {overMm.toFixed(0)} มม.
               {fit.over.length > 0 && ` — ส่วนที่ยาวเกิน: ${fit.over.map((o) => `${SECTION_NAMES[o.id]} (${o.lines}/${o.budget} บรรทัด)`).join(", ")}`}
             </p>
           ) : (
-            <p className="inline-flex items-center gap-1.5 text-emerald-300">
+            <p className="inline-flex items-center gap-1.5 text-emerald-300 light:text-emerald-700">
               <CheckCircle2 size={12} /> หน้าแรกพอดี 1 หน้า
               {fit.over.length > 0 && ` · ยาวกว่าที่แนะนำ: ${fit.over.map((o) => SECTION_NAMES[o.id]).join(", ")}`}
             </p>

@@ -18,6 +18,8 @@ import {
   type ScreenDoc,
 } from "@/lib/proposal";
 import { loadProposal, saveProposal } from "@/lib/proposal-store";
+import { editFacts, isConfirmed } from "@/lib/proposal-facts";
+import { applyPhraseRules, hasOnePager, type OnePager } from "@/lib/proposal-onepager";
 import { loadQuote } from "@/lib/quote-store";
 import { brandFromOrg, type QuoteDoc } from "@/lib/quote";
 import { getProjectLetterhead, nextProjectDocNumber } from "@/lib/orgs";
@@ -32,6 +34,8 @@ import { restoredDoc } from "@/lib/doc-editions";
 import { readProposal } from "./ApprovalBar";
 import { DocEditions } from "./DocEditions";
 import ProposalModules from "./ProposalModules";
+import ProposalFacts from "./ProposalFacts";
+import ProposalOnePager from "./ProposalOnePager";
 import ProposalPrint from "./ProposalPrint";
 import DocPreview, { PreviewButton } from "./DocPreview";
 import QuoteBrandBar from "./QuoteBrandBar";
@@ -171,13 +175,24 @@ export default function Proposal({
    */
   const draft = async () => {
     if (!doc || readOnly) return;
-    const wantContext = !doc.context.trim();
+    // Confirmed facts turn the argument into the first page (spec 2026-12-13);
+    // without them the argument is written as it always was.
+    const confirmed = isConfirmed(doc.facts);
+    const story = hasOnePager(doc);
+    const wantOnePager = confirmed && !story;
+    const wantContext = !confirmed && !story && !doc.context.trim();
     const wantPoints = doc.points.every((p) => !p.problem.trim() && !p.feature.trim());
-    const wantExcluded = doc.excluded.every((x) => !x.trim());
+    const wantExcluded = !confirmed && doc.excluded.every((x) => !x.trim());
+    const startedFacts = doc.facts.questions.length > 0 || doc.facts.drafts.length > 0 || doc.facts.version > 0;
+    if (!confirmed && !story && startedFacts) {
+      toast.info("ยืนยันข้อมูลจากการคุยกับลูกค้าก่อน หน้าแรกจึงเขียนได้", {
+        description: "ส่วนอื่นของข้อเสนอจะเขียนตามเดิม",
+      });
+    }
     // Screens are wanted individually: documenting the two new screens must
     // not depend on the other twenty being empty.
     const wantScreens = steps.filter((st) => !screenDocFor(doc, st.name)).map((st) => st.name);
-    if (!wantContext && !wantPoints && !wantExcluded && wantScreens.length === 0) {
+    if (!wantOnePager && !wantContext && !wantPoints && !wantExcluded && wantScreens.length === 0) {
       toast.info("ทุกส่วนมีข้อความอยู่แล้ว", {
         description: "ลบข้อความในส่วนที่อยากให้เขียนใหม่ก่อน แล้วกดอีกครั้ง",
       });
@@ -193,8 +208,13 @@ export default function Proposal({
           projectName,
           screens: steps.map((s) => ({ name: s.name, note: s.note })),
           journey: steps.map(stepJourney).filter((j): j is string => j !== null),
-          argument: wantContext || wantPoints || wantExcluded,
+          argument: wantOnePager || wantContext || wantPoints || wantExcluded,
           document: wantScreens,
+          facts: doc.facts,
+          modules: doc.modules.map((m) => m.name),
+          customerName: doc.customerName,
+          brandName: doc.brand.name,
+          excluded: doc.excluded,
         }),
       });
       const data = (await res.json()) as {
@@ -203,6 +223,10 @@ export default function Proposal({
           points: ProposalPoint[];
           excluded: string[];
           screens: Record<string, ScreenDoc>;
+          /** Present when the facts were confirmed: the first page. */
+          subject?: string;
+          onePager?: OnePager;
+          dropped?: number;
         };
         /** The context/points/exclusions answer failed; the screens may still have come back. */
         argumentFailed?: boolean;
@@ -219,8 +243,13 @@ export default function Proposal({
       // generated one — a sentence someone wrote outranks a generated one,
       // per screen, not per document.
       const wanted = new Set(wantScreens.map((n) => n.trim()));
+      const fixed = wantOnePager && d.onePager ? applyPhraseRules(d.onePager, doc.facts.phraseRules) : null;
+      const defaultSubject = projectName ? `ข้อเสนอโครงการ ${projectName}` : "ข้อเสนอโครงการ";
       edit((prev) => ({
         ...prev,
+        onePager: fixed ? fixed.onePager : prev.onePager,
+        subject:
+          fixed && d.subject && (!prev.subject.trim() || prev.subject === defaultSubject) ? d.subject : prev.subject,
         context: wantContext && d.context ? d.context : prev.context,
         points: wantPoints && d.points.length ? d.points : prev.points,
         excluded: wantExcluded && d.excluded.length ? d.excluded : prev.excluded,
@@ -231,6 +260,13 @@ export default function Proposal({
           ),
         },
       }));
+      if (fixed && fixed.changed > 0) toast.info(`เปลี่ยนคำตามกฎแล้ว ${fixed.changed} จุด`);
+      if ((d.dropped ?? 0) > 0) {
+        toast.warning(`ตัดข้อที่ไม่มีที่มาออก ${d.dropped} ข้อ`, { description: "ข้อที่อ้างข้อมูลที่ยืนยันแล้วไม่ได้จะไม่ถูกพิมพ์" });
+      }
+      if (wantOnePager && !d.onePager) {
+        toast.warning("ยังเขียนหน้าแรกไม่ได้", { description: "กดร่างอีกครั้ง ระบบจะเขียนเฉพาะส่วนที่ยังว่าง" });
+      }
       const missing = data.missing ?? 0;
       if (data.argumentFailed || missing > 0) {
         const left = [
@@ -335,6 +371,11 @@ export default function Proposal({
       </div>
     );
   }
+
+  const story = hasOnePager(doc);
+  // Exclusions are a fact too: editing them un-confirms the facts and clears their AI draft mark.
+  const setExcluded = (next: (prev: string[]) => string[]) =>
+    edit((d) => ({ ...d, excluded: next(d.excluded), facts: editFacts(d.facts, "excluded", {}) }));
 
   const setPoint = (id: string, patch: Partial<ProposalPoint>) =>
     edit((d) => ({
@@ -447,6 +488,9 @@ export default function Proposal({
           </div>
         </div>
 
+        <ProposalFacts doc={doc} edit={edit} readOnly={readOnly} projectId={projectId} projectName={projectName} steps={steps} />
+        {(story || isConfirmed(doc.facts)) && <ProposalOnePager doc={doc} quote={quote} edit={edit} readOnly={readOnly} />}
+
         {/* The argument */}
         <div className="rounded-xl border border-night-edge p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -468,7 +512,8 @@ export default function Proposal({
             )}
           </div>
 
-          <div className="mt-3">
+          {/* With a first page this opening is not printed — page one says it. */}
+          {!story && <div className="mt-3">
             <Field label="สภาพการทำงานในปัจจุบัน (ก่อนมีระบบนี้)">
               <textarea
                 value={doc.context}
@@ -482,10 +527,10 @@ export default function Proposal({
             <p className="mt-1.5 text-[0.78125rem] leading-relaxed text-chalk-dim">
               ขึ้นบรรทัดใหม่แล้วใส่ - นำหน้า จะพิมพ์เป็นข้อ 1. 2. 3.
             </p>
-          </div>
+          </div>}
 
           {/* Points: the three-column argument. */}
-          <p className={`mt-4 ${label}`}>ปัญหา → สิ่งที่ระบบทำให้ → ผลที่ได้</p>
+          <p className={`mt-4 ${label}`}>{story ? "รายละเอียดแต่ละงาน — ปัญหา → สิ่งที่ระบบทำให้ → ผลที่ได้" : "ปัญหา → สิ่งที่ระบบทำให้ → ผลที่ได้"}</p>
           <div className="mt-2 flex flex-col gap-2.5">
             {doc.points.map((p, i) => (
               <div key={p.id} data-coedit-row={p.id} className="rounded-lg border border-night-edge p-2.5">
@@ -494,6 +539,15 @@ export default function Proposal({
                     {i + 1}.
                   </span>
                   <div className="grid flex-1 gap-2 sm:grid-cols-3">
+                    {story && (
+                      <input
+                        value={p.title}
+                        onChange={(e) => setPoint(p.id, { title: e.target.value })}
+                        placeholder="ชื่องาน เช่น งานขาย (พิมพ์ตัวหนาเหนือปัญหา)"
+                        className={`${inputCls} sm:col-span-3`}
+                        disabled={readOnly}
+                      />
+                    )}
                     <textarea
                       value={p.problem}
                       onChange={(e) => setPoint(p.id, { problem: e.target.value })}
@@ -552,20 +606,13 @@ export default function Proposal({
               <div key={i} className="flex items-center gap-2">
                 <input
                   value={x}
-                  onChange={(e) =>
-                    edit((d) => ({
-                      ...d,
-                      excluded: d.excluded.map((v, j) => (j === i ? e.target.value : v)),
-                    }))
-                  }
+                  onChange={(e) => setExcluded((prev) => prev.map((v, j) => (j === i ? e.target.value : v)))}
                   className={inputCls}
                   disabled={readOnly}
                 />
                 {!readOnly && (
                   <button
-                    onClick={() =>
-                      edit((d) => ({ ...d, excluded: d.excluded.filter((_, j) => j !== i) }))
-                    }
+                    onClick={() => setExcluded((prev) => prev.filter((_, j) => j !== i))}
                     aria-label="ลบรายการนี้"
                     className="rounded-md p-1 text-chalk-dim transition hover:text-halt"
                   >
@@ -576,7 +623,7 @@ export default function Proposal({
             ))}
             {!readOnly && (
               <button
-                onClick={() => edit((d) => ({ ...d, excluded: [...d.excluded, ""] }))}
+                onClick={() => setExcluded((prev) => [...prev, ""])}
                 className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-night-edge px-2.5 py-1 font-display text-[0.78125rem] text-chalk-dim transition hover:border-shine/60 hover:text-chalk"
               >
                 <Plus size={12} /> เพิ่มรายการ
@@ -584,7 +631,8 @@ export default function Proposal({
             )}
           </div>
 
-          <div className="mt-4">
+          {/* With a first page the paper ends on its next-step box instead. */}
+          {!story && <div className="mt-4">
             <Field label="ประโยคปิดท้าย">
               <textarea
                 value={doc.closing}
@@ -595,7 +643,7 @@ export default function Proposal({
                 disabled={readOnly}
               />
             </Field>
-          </div>
+          </div>}
         </div>
 
         <ProposalModules

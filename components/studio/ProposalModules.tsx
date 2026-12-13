@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Boxes, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import type { ProposalDoc, ProposalStep } from "@/lib/proposal";
 import { emptyModule, emptyPart, unplacedScreens, type ModulePart, type ProposalModule } from "@/lib/proposal-modules";
+import { moduleScreens, requestModules } from "@/lib/proposal-modules-request";
 import { toast } from "@/lib/toast";
 import { inputCls } from "./QuoteFields";
 
@@ -34,14 +35,7 @@ export default function ProposalModules({
 
   // One entry per screen name, and the modals that open from each — a modal is
   // not a part of its own, it goes where its screen goes.
-  const unique = [...new Map(steps.map((st) => [st.name.trim(), st])).values()];
-  const screens = unique
-    .filter((st) => !st.parent)
-    .map((st) => ({
-      name: st.name.trim(),
-      does: doc.screenDocs[st.name.trim()]?.does ?? "",
-      modals: unique.filter((m) => m.parent?.trim() === st.name.trim()).map((m) => m.name.trim()),
-    }));
+  const screens = moduleScreens(doc, steps);
   const left = doc.modules.length > 0 ? unplacedScreens(doc.modules, screens.map((s) => s.name)) : [];
 
   const split = async () => {
@@ -52,23 +46,7 @@ export default function ProposalModules({
     }
     setSplitting(true);
     try {
-      const res = await fetch("/api/proposal-modules", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectId,
-          projectName,
-          context: doc.context,
-          features: doc.points.map((p) => p.feature.trim()).filter(Boolean),
-          screens,
-        }),
-      });
-      const data = (await res.json()) as { modules?: ProposalModule[]; error?: string };
-      if (!res.ok || !data.modules) {
-        toast.error("แตกเป็นโมดูลไม่สำเร็จ", { description: data.error });
-        return;
-      }
-      const modules = data.modules;
+      const modules = await requestModules({ projectId, projectName, doc, screens });
       edit((d) => ({ ...d, modules }));
       toast.success(`แตกได้ ${modules.length} โมดูล`, {
         description: "อ่านทวนแล้วแก้ได้ทุกช่อง จากนั้นไปแท็บใบเสนอราคา กด “สร้างรายการจากโมดูล”",

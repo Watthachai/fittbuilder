@@ -36,11 +36,18 @@ export default function ProposalPrint({
   doc,
   quote,
   shots,
+  probe = false,
 }: {
   doc: ProposalDoc;
   /** The priced scope this proposal points at — null when none exists yet. */
   quote: QuoteDoc | null;
   shots: Shot[];
+  /**
+   * Laid out off screen only to be measured (the page-1 fit check): it must
+   * not carry #fitt-print-root, or printSheet could find it before the real
+   * sheet and wait on the wrong paper's pictures.
+   */
+  probe?: boolean;
 }) {
   const brand = doc.brand;
   const accent = safeAccent(brand.accent);
@@ -57,7 +64,7 @@ export default function ProposalPrint({
   const footline = [brand.name, brand.address, brand.taxId ? `เลขผู้เสียภาษี ${brand.taxId}` : ""].filter(Boolean).join(" · ");
 
   return (
-    <div id="fitt-print-root" className={story ? "fitt-paper p-story" : "fitt-paper"} style={{ ["--accent" as string]: accent }}>
+    <div id={probe ? undefined : "fitt-print-root"} className={story ? "fitt-paper p-story" : "fitt-paper"} style={{ ["--accent" as string]: accent }}>
       <table className="q-sheet">
         <thead>
           <tr>

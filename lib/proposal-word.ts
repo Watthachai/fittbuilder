@@ -11,6 +11,8 @@ import {
   type ProposalStep,
 } from "@/lib/proposal";
 import { partPoints } from "@/lib/proposal-modules";
+import { orderedModules, rolloutLabel } from "@/lib/proposal-facts";
+import { hasOnePager, thaiDateAbbr } from "@/lib/proposal-onepager";
 import type { Shot } from "@/lib/shots";
 import {
   CONTENT,
@@ -49,11 +51,17 @@ export function proposalDocx(doc: ProposalDoc, quote: QuoteDoc | null, shots: Sh
   const points = doc.points.filter((p) => p.problem.trim() || p.feature.trim());
   const excluded = doc.excluded.filter((x) => x.trim());
   const quoteNo = doc.quoteNo.trim() || quote?.quoteNo?.trim() || "";
+  // With a first page the file follows the paper: page one, a new page, the rest.
+  const story = hasOnePager(doc);
+  const modules = story ? orderedModules(doc.modules, doc.facts) : doc.modules;
+  const service = doc.onePager.service.filter((x) => x.trim());
 
   const body: (Paragraph | Table)[] = [];
   if (doc.subject) body.push(para([run(`เรื่อง : ${doc.subject}`, { bold: true })], { spacing: { before: px(14) } }));
 
-  if (doc.context.trim()) {
+  if (story) body.push(...onePager(doc, accent), para([], { pageBreakBefore: true }));
+
+  if (!story && doc.context.trim()) {
     body.push(heading("สภาพการทำงานในปัจจุบัน", accent));
     // Each list is its own numbering instance, so a second list starts at 1 again.
     textBlocks(doc.context).forEach((b, k) => {
@@ -65,15 +73,20 @@ export function proposalDocx(doc: ProposalDoc, quote: QuoteDoc | null, shots: Sh
   }
 
   if (points.length > 0) {
-    body.push(heading("ระบบนี้แก้ปัญหาอะไรให้บ้าง", accent), pointsTable(points, accent));
+    body.push(heading(story ? "รายละเอียดแต่ละงาน" : "ระบบนี้แก้ปัญหาอะไรให้บ้าง", accent), pointsTable(points, accent));
+    if (story && excluded.length > 0) {
+      body.push(para([run("ไม่รวมในเฟสนี้: ", { bold: true }), run(excluded.join(" · "), { color: DIM })], { spacing: { before: px(6) } }));
+    }
   }
 
-  // The short edition states the scope by module instead of walking every screen.
-  if (doc.short && doc.modules.length > 0) {
+  // The short edition states the scope by module instead of walking every
+  // screen; with a first page both editions state it, in rollout order.
+  if ((doc.short || story) && modules.length > 0) {
     body.push(heading("ขอบเขตงาน", accent));
-    doc.modules.forEach((m, i) => {
+    modules.forEach((m, i) => {
+      const label = story ? rolloutLabel(doc.facts, m.name) : "";
       body.push(
-        para([run(`${i + 1}  `, { bold: true, color: accent }), run(m.name, { bold: true })], {
+        para([run(`${i + 1}  `, { bold: true, color: accent }), run(m.name, { bold: true }), ...(label ? [run(`   ${label}`, { bold: true, color: accent, size: fs(10.5) })] : [])], {
           keepNext: true,
           spacing: { before: px(8) },
         })
@@ -94,11 +107,16 @@ export function proposalDocx(doc: ProposalDoc, quote: QuoteDoc | null, shots: Sh
     });
   }
 
+  if (story && service.length > 0) {
+    body.push(heading("การติดตั้งและบริการ", accent));
+    for (const x of service) body.push(para([run(x)], { numbering: { reference: LIST.bullets, level: 0 }, spacing: { before: px(3) } }));
+  }
+
   if (!doc.short && doc.showSteps && steps.length > 0) {
     body.push(heading(`การใช้งานจริง — เดินให้ดูทีละหน้า (${steps.length})`, accent), walk(doc, steps, art, accent));
   }
 
-  if (time.known) {
+  if (time.known && !(story && doc.short)) {
     const boxes: [string, string, string][] = [];
     // A quotation priced by the unit counts no man-days; "0 วันทำการ" is not a schedule.
     if (time.buildDays > 0) boxes.push([String(time.buildDays), "วันทำการ", "พัฒนาและติดตั้งตามขอบเขต"]);
@@ -127,7 +145,11 @@ export function proposalDocx(doc: ProposalDoc, quote: QuoteDoc | null, shots: Sh
     );
   }
 
-  if (doc.closing.trim()) body.push(para(typed(doc.closing), { spacing: { before: px(14) } }));
+  if (story && doc.onePager.nextStep.trim()) {
+    body.push(para([run("ขั้นต่อไป: ", { bold: true }), run(doc.onePager.nextStep)], { spacing: { before: px(14) } }));
+  } else if (!story && doc.closing.trim()) {
+    body.push(para(typed(doc.closing), { spacing: { before: px(14) } }));
+  }
 
   body.push(
     gap(20),
@@ -160,6 +182,70 @@ export function proposalDocx(doc: ProposalDoc, quote: QuoteDoc | null, shots: Sh
   });
 }
 
+/** Page one: sections 3–11 of the reference template, in the paper's order. */
+function onePager(doc: ProposalDoc, accent: string): (Paragraph | Table)[] {
+  const p = doc.onePager;
+  const f = doc.facts;
+  const who = f.meeting.who.trim();
+  const when = f.meeting.date.trim();
+  const ready = p.hardest.demoCase.trim() !== "" && f.demoReady.includes(p.hardest.demoCase);
+  const bullet = (children: ReturnType<typeof run>[]) => para(children, { numbering: { reference: LIST.bullets, level: 0 }, spacing: { before: px(2) } });
+  const out: (Paragraph | Table)[] = [];
+
+  if (p.summary.trim()) out.push(para([run("สรุป  ", { bold: true }), run(p.summary)], { spacing: { before: px(10) } }));
+
+  const heard = p.heard.filter((x) => x.trim());
+  if (heard.length) {
+    out.push(heading(`สิ่งที่เราได้ยินจาก${who}${when ? ` (${thaiDateAbbr(when)})` : ""}`, accent));
+    for (const x of heard) out.push(bullet([run(x)]));
+  }
+  if (p.criteria.trim()) out.push(para([run(`สิ่งที่${who}ใช้ตัดสินใจ: `, { bold: true }), run(p.criteria)], { spacing: { before: px(4) } }));
+
+  const compare = p.compare.filter((r) => r.topic.trim() || r.today.trim() || r.start.trim());
+  if (compare.length) out.push(heading("ใช้ระบบเดิมต่อ หรือเริ่มตอนนี้", accent), compareTable(compare, accent));
+
+  const steps = p.hardest.steps.filter((x) => x.trim());
+  if (p.hardest.title.trim() || steps.length) {
+    out.push(heading(`งานที่ยากที่สุดของ${f.customerShort} ระบบทำแบบนี้`, accent));
+    out.push(para([run(`ตัวอย่าง: ${p.hardest.title}${ready ? " — ลองกดได้จริงในเดโม" : ""}`, { bold: true })]));
+    for (const x of steps) out.push(para([run(x)], { numbering: { reference: LIST.numbered, level: 0, instance: 50 }, spacing: { before: px(2) } }));
+  }
+
+  const lead = (x: { lead: string; text: string }) => bullet([run(`${x.lead} `, { bold: true }), run(x.text)]);
+  const whyUs = p.whyUs.filter((x) => x.lead.trim() || x.text.trim());
+  if (whyUs.length) out.push(heading(`ทำไมต้องเป็น ${f.ourShort}`, accent), ...whyUs.map(lead));
+  const lowRisk = p.lowRisk.filter((x) => x.lead.trim() || x.text.trim());
+  if (lowRisk.length) out.push(heading("เริ่มแบบเสี่ยงน้อย", accent), ...lowRisk.map(lead));
+
+  if (p.excludedShort.trim()) out.push(para([run(`ไม่รวม: ${p.excludedShort} · รายการทั้งหมดดูหน้า 2`, { color: DIM })], { spacing: { before: px(8) } }));
+  if (p.nextStep.trim()) out.push(para([run("ขั้นต่อไป: ", { bold: true }), run(p.nextStep)], { spacing: { before: px(8) } }));
+  return out;
+}
+
+/** เรื่อง / ใช้ระบบเดิมต่อ / เริ่มตอนนี้, one row each. */
+function compareTable(rows: { topic: string; today: string; start: string }[], accent: string): Table {
+  const first = Math.floor(CONTENT * 0.18);
+  const rest = Math.floor((CONTENT - first) / 2);
+  const widths = [first, rest, CONTENT - first - rest];
+  const pad = { top: px(4), bottom: px(4), left: px(6), right: px(6) };
+  const head = (i: number, text: string) =>
+    cell(widths[i], [para([run(text, { bold: true, size: fs(11) })])], { margins: pad, borders: { bottom: solid(1.5, accent) } });
+  return grid(widths, [
+    new TableRow({ tableHeader: true, children: [head(0, "เรื่อง"), head(1, "ใช้ระบบเดิมต่อ"), head(2, "เริ่มตอนนี้")] }),
+    ...rows.map(
+      (r) =>
+        new TableRow({
+          cantSplit: true,
+          children: [
+            cell(widths[0], [para([run(r.topic, { bold: true })])], { margins: pad, borders: { bottom: solid(1, RULE) } }),
+            cell(widths[1], [para([run(r.today, { color: DIM })])], { margins: pad, borders: { bottom: solid(1, RULE) } }),
+            cell(widths[2], [para([run(r.start)])], { margins: pad, borders: { bottom: solid(1, RULE) } }),
+          ],
+        })
+    ),
+  ]);
+}
+
 /** Problem → what the system does → outcome, one row each. */
 function pointsTable(points: ProposalDoc["points"], accent: string): Table {
   const col = Math.floor(CONTENT / 3);
@@ -180,7 +266,12 @@ function pointsTable(points: ProposalDoc["points"], accent: string): Table {
         new TableRow({
           cantSplit: true,
           children: [p.problem, p.feature, p.outcome].map((text, i) =>
-            cell(widths[i], [para(typed(text || "—"))], { margins: pad(i === 0), borders: { bottom: solid(1, RULE) } })
+            cell(
+              widths[i],
+              // A row's title prints bold above its problem, as on the paper.
+              i === 0 && p.title ? [para([run(p.title, { bold: true })]), para(typed(text || "—"))] : [para(typed(text || "—"))],
+              { margins: pad(i === 0), borders: { bottom: solid(1, RULE) } }
+            )
           ),
         })
     ),

@@ -4,6 +4,8 @@ import { newProposal, type ProposalDoc } from "@/lib/proposal";
 import { emptyRow, newDoc } from "@/lib/quote";
 import type { Shot } from "@/lib/shots";
 import { PIXEL, readWord } from "./fixtures/word";
+import { emptyFacts } from "@/lib/proposal-facts";
+import { emptyOnePager } from "@/lib/proposal-onepager";
 
 /**
  * Case #27: the proposal as a Word file — ProposalPrint's switches hold in the
@@ -109,5 +111,57 @@ describe("the current situation as a Word file", () => {
     const numIds = [...word.bodyXml.matchAll(/<w:numId w:val="(\d+)"\/>/g)].map((m) => m[1]);
     expect(numIds).toHaveLength(2);
     expect(numIds[0]).not.toBe(numIds[1]);
+  });
+});
+
+/** The first page in the Word file: same sections and order as the paper. Invented sample. */
+function story(demoCase = ""): ProposalDoc {
+  return proposal({
+    context: "ก่อนมีระบบ งานจดในสมุด",
+    points: [{ id: "p1", title: "งานขาย", problem: "ใบสั่งอยู่ในแชต", feature: "ใบสั่งในระบบ", outcome: "ไม่ตกหล่น" }],
+    modules: [{ id: "m1", name: "Module: Sales (งานขาย)", parts: [{ id: "a", name: "ใบสั่งตัด", points: ["บันทึกใบสั่ง"], screens: [] }] }],
+    facts: {
+      ...emptyFacts(),
+      meeting: { who: "คุณมานี", date: "2026-12-01" },
+      customerShort: "ร้านไม้ดี",
+      ourShort: "ทีมเรา",
+      demoReady: ["สั่งตัดโต๊ะ 1 ตัว"],
+      rollout: [{ modules: ["งานขาย"], when: "", label: "" }],
+    },
+    onePager: {
+      ...emptyOnePager(),
+      summary: "ร้านไม้ดีกำลังเปิดสาขาใหม่",
+      heard: ["ตัดไม้ผิดขนาดบ่อย"],
+      criteria: "ใช้ง่าย",
+      compare: [{ topic: "งานสั่งตัด", today: "จดในสมุด", start: "สั่งตัดจากหน้าจอ" }],
+      hardest: { title: "สั่งตัดโต๊ะ 1 ตัว", steps: ["เลือกขนาด", "ระบบคำนวณไม้", "ส่งให้ช่าง"], demoCase },
+      whyUs: [{ lead: "เดโมพร้อม", text: "เห็นงานจริง" }],
+      lowRisk: [{ lead: "รายเดือน", text: "ดูใบเสนอราคา" }],
+      excludedShort: "งานบัญชี",
+      nextStep: "นัดคุณมานีดูเดโม",
+      service: ["ติดตั้งบนเครื่องของร้าน"],
+    },
+  });
+}
+
+describe("the first page in the Word file", () => {
+  it("carries the sections in the paper's order, then a new page", async () => {
+    const { body, bodyXml } = await readWord(proposalDocx(story(), quote, shots, art));
+    const at = ["สรุป", "สิ่งที่เราได้ยินจากคุณมานี (1 ธ.ค. 2569)", "สิ่งที่คุณมานีใช้ตัดสินใจ:", "ใช้ระบบเดิมต่อ หรือเริ่มตอนนี้", "งานที่ยากที่สุดของร้านไม้ดี ระบบทำแบบนี้", "ทำไมต้องเป็น ทีมเรา", "เริ่มแบบเสี่ยงน้อย", "ไม่รวม:", "ขั้นต่อไป:", "รายละเอียดแต่ละงาน", "ขอบเขตงาน", "การติดตั้งและบริการ"].map((t) => body.indexOf(t));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(body).not.toContain("สภาพการทำงานในปัจจุบัน");
+    expect(bodyXml).toContain("<w:pageBreakBefore/>");
+    expect(body).toContain("ลำดับแรก");
+  });
+
+  it("offers to try a case only when it is ready", async () => {
+    expect((await readWord(proposalDocx(story(), quote, shots, art))).body).not.toContain("ลองกดได้จริงในเดโม");
+    expect((await readWord(proposalDocx(story("สั่งตัดโต๊ะ 1 ตัว"), quote, shots, art))).body).toContain("ลองกดได้จริงในเดโม");
+  });
+
+  it("prints a row's title above its problem", async () => {
+    const { body } = await readWord(proposalDocx(story(), quote, shots, art));
+    expect(body).toContain("งานขาย\nใบสั่งอยู่ในแชต");
   });
 });

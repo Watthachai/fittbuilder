@@ -6,6 +6,7 @@ import {
   confirmFacts,
   editFacts,
   emptyFacts,
+  isAnswerPath,
   isConfirmed,
   missingFacts,
   moduleShortName,
@@ -157,5 +158,27 @@ describe("the rollout", () => {
     expect(moduleShortName("Module: Sales Management (งานขาย)")).toBe("งานขาย");
     expect(moduleShortName("งานบัญชี")).toBe("งานบัญชี");
     expect(moduleShortName("Module: Inventory")).toBe("Inventory");
+  });
+});
+
+describe("a question may only fill a fact", () => {
+  const q = (path: string): FactQuestion => ({ id: "q-9", path, question: "?", options: [], multi: false, why: "" });
+
+  it("refuses a path into the confirmation's own fields", () => {
+    for (const path of ["declined", "drafts", "version", "confirmedAt", "confirmedBy", "questions", "risks.0.raised.x", "rollout.0.modules", "meeting.where"]) {
+      expect(isAnswerPath(path), path).toBe(false);
+      expect(() => answerQuestion({ ...emptyFacts(), questions: [q(path)] }, q(path), ["heard"]), path).toThrow("คำถามนี้ตอบไม่ได้");
+    }
+  });
+
+  it("accepts the paths a question can fill", () => {
+    for (const path of ["heard", "deadline", "meeting.date", "nextStep.what", "nextStep.who", "risks.2.answer", "rollout.1.when", "rollout.1.label"]) {
+      expect(isAnswerPath(path), path).toBe(true);
+    }
+  });
+
+  it("drops a stored question whose path cannot be answered", () => {
+    const parsed = parseProposal({ ...newProposal("x", "2026-12-01"), facts: { questions: [q("declined"), q("heard")] } }, "2026-12-01")!;
+    expect(parsed.facts.questions.map((x) => x.path)).toEqual(["heard"]);
   });
 });

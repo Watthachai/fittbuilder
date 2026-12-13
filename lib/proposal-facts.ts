@@ -114,6 +114,20 @@ export const FACT_FIELDS: { key: FactKey; label: string; required: boolean }[] =
 const KEYS = new Set<FactKey>(FACT_FIELDS.map((f) => f.key));
 export const isFactKey = (v: unknown): v is FactKey => typeof v === "string" && KEYS.has(v as FactKey);
 
+/** Fields a question fills whole: text and lists of text. */
+const WHOLE = new Set<string>([
+  "customerShort", "ourShort", "heard", "criteria", "currentSystem", "numbers", "deadline",
+  "demoReady", "whyUs", "pricingModel", "pricingTerms", "names", "forbidden",
+]);
+const PART = /^(?:meeting\.(?:who|date)|nextStep\.(?:who|what)|risks\.\d+\.answer|rollout\.\d+\.(?:when|label))$/;
+
+/**
+ * Whether a question may write at this path. Only facts are answerable — never
+ * `declined`, `drafts`, `version` or the confirmation itself, which a question
+ * the model made up could otherwise use to slip past the confirm gate.
+ */
+export const isAnswerPath = (path: string): boolean => WHOLE.has(path) || PART.test(path);
+
 export const emptyFacts = (): DealFacts => ({
   meeting: { who: "", date: "" },
   customerShort: "",
@@ -175,7 +189,7 @@ export function parseFacts(v: unknown): DealFacts {
     declined: keys(o.declined),
     drafts: keys(o.drafts),
     questions: list(o.questions).flatMap((q) =>
-      str(q.id) && str(q.path) && str(q.question)
+      str(q.id) && isAnswerPath(str(q.path)) && str(q.question)
         ? [{ id: str(q.id), path: str(q.path), question: str(q.question), options: strs(q.options), multi: q.multi === true, why: str(q.why) }]
         : []
     ),
@@ -258,13 +272,17 @@ function setAt(target: unknown, parts: string[], value: string | string[]): unkn
 }
 
 export function answerQuestion(facts: DealFacts, q: FactQuestion, value: string | string[]): DealFacts {
+  if (!isAnswerPath(q.path)) throw new Error(`คำถามนี้ตอบไม่ได้: ${q.path}`);
   const parts = q.path.split(".");
-  const field = parts[0];
+  const field = parts[0] as FactKey;
   const next = setAt(facts, parts, value) as DealFacts;
   return unconfirmed({
     ...next,
+    // Control fields come from the facts as they were, whatever the path wrote.
+    declined: facts.declined,
+    version: facts.version,
     questions: facts.questions.filter((x) => x.id !== q.id),
-    drafts: isFactKey(field) ? facts.drafts.filter((k) => k !== field) : facts.drafts,
+    drafts: facts.drafts.filter((k) => k !== field),
   });
 }
 

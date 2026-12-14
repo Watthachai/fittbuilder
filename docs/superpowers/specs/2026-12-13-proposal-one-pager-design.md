@@ -240,3 +240,34 @@ revision loop, Claude models and the Paperclip workflow, FITT Voice transcript i
 The exact field components in the panel, how questions are laid out, the measuring method
 for page 1, the no-break word list's home, prompt wording within the rules above, and how
 the review is displayed.
+
+## Addendum 2026-12-14 — the whole paper like the owner's "PRP-0001 ฉบับเต็ม ร่าง v20"
+
+The owner made a 6-page proposal outside FITT Builder (v20) and asked for the paper
+to come out like it ("ปรับตามเขาเลย"), keeping the 2026-12-14 first-page changes
+(4 reasons why us, polite labels, the excluded line on page 1), and with its page 3
+("หน้านี้ต้องมีครับ"). Approved 2026-12-14 ("จัดเลยครับ").
+
+Layout (story papers only; papers without a first page print as before):
+- Letterhead: เลขที่ · วันที่ on one line. Under it, on every page, a running line
+  "เรียน : {attn} · {customer}" with an accent rule. A table header cannot differ on
+  page one, so page one's parties block drops เรียน/ชื่อ (the running line says them)
+  and keeps ที่อยู่ · โทร. on the left, our company and the presenter on the right.
+- Footer in the page margin (named page + margin boxes, Chrome 131+): page one
+  "{brand} · {address} · เลขผู้เสียภาษี …", other pages "{brand} · {tagline}", and
+  "หน้า x / y" on the right of every page. The Word file does the same with a
+  different first-page header and footer and page fields.
+- รายละเอียดแต่ละงาน: a green check before each outcome.
+- Page 3 "ระบบเดียว ที่โตไปกับ{customer}" (`doc.growth`, null = not printed): box 1
+  "เปิดใช้ N โมดูล [เฟสแรก]" (an optional "เริ่มต้น" row + modules, prefilled from the
+  rollout), box 2 "ต่อยอดด้วย AI [รวมในค่ารายเดือนแล้ว]" and box 3 "ปรับให้ตรงหน้างาน
+  [รวมในค่ารายเดือนแล้ว]" from company defaults (v20's wording minus "สร้างอาวุธลับ…",
+  an advertising line the reviewer scores down), box 4 "เพิ่มโมดูลใหม่ [เมื่อพร้อม]"
+  typed per deal, the centre hexagon "คลังข้อมูล ความรู้ธุรกิจ / Business Data
+  Platform", the banner, and — only when "ติดตั้งบนเครื่องลูกค้า" is set with users and
+  price — the hardware strip, which also prints "สิ่งที่ลูกค้าต้องจัดเตรียม: …" at the end.
+- ขอบเขตงาน: an intro line "ระบบ N ฝ่าย ได้แก่ … เรียงตามลำดับการเปิดใช้งาน", module
+  titles "งานขาย (Sales)" from "Module: Sales (งานขาย)", การติดตั้งและบริการ as the
+  next numbered scope section, then one "ไม่รวมในเฟสนี้:" line (no separate list, no
+  line under the detail table), "สิ่งที่ลูกค้าต้องจัดเตรียม:", the next step, signatures.
+  The price section prints only when a quotation number is linked.

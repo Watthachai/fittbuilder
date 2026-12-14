@@ -4,6 +4,7 @@ import type { Shot } from "@/lib/shots";
 import { emptyFacts, parseFacts, type DealFacts } from "@/lib/proposal-facts";
 import { emptyOnePager, parseOnePager, type OnePager } from "@/lib/proposal-onepager";
 import { parseStoredReview, type StoredReview } from "@/lib/proposal-review";
+import { parseGrowth, type GrowthPage } from "@/lib/proposal-growth";
 
 /**
  * The proposal: what was built, what it does, and which problem each part of it
@@ -206,6 +207,8 @@ export interface ProposalDoc {
   onePager: OnePager;
   /** The last "ตรวจก่อนส่ง", with the revision of the paper it read (lib/proposal-review). */
   review: StoredReview | null;
+  /** Page 3, "ระบบเดียว ที่โตไปกับ{ลูกค้า}" (lib/proposal-growth); null prints none. */
+  growth: GrowthPage | null;
 }
 
 export const DEFAULT_CLOSING =
@@ -266,6 +269,7 @@ export function newProposal(projectName: string, today: string): ProposalDoc {
     facts: emptyFacts(),
     onePager: emptyOnePager(),
     review: null,
+    growth: null,
   };
 }
 
@@ -419,5 +423,6 @@ export function parseProposal(payload: unknown, fallbackDate: string): ProposalD
     facts: parseFacts(o.facts),
     onePager: parseOnePager(o.onePager),
     review: parseStoredReview(o.review),
+    growth: parseGrowth(o.growth),
   };
 }

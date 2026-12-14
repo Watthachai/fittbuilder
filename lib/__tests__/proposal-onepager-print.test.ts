@@ -178,6 +178,17 @@ describe("the paper like the owner's v20", () => {
     expect(t.split("เรียน :").length - 1).toBe(1);
   });
 
+  it("keeps a company name with control characters inside its footer string", () => {
+    // A CSS string ends at any newline — \f and \r as well as \n. A brand name
+    // carrying one must not close the string and add rules of its own.
+    const evil = "ทีมเรา\f} body { display: none } @page x { \u2028";
+    const html = paper(full({ brand: { ...story().brand, name: evil, tagline: "ทำระบบ" } }));
+    const css = html.slice(html.indexOf("<style>") + 7, html.indexOf("</style>"));
+    expect(css).not.toMatch(/[\u0000-\u001f\u007f\u2028\u2029]/);
+    // with every string literal taken out, nothing of the name is left as CSS
+    expect(css.replace(/"(?:[^"\\]|\\.)*"/g, '""')).not.toContain("display: none");
+  });
+
   it("names the presenter on the นำเสนอโดย line", () => {
     expect(text(paper(full({ presentedBy: "นายสมมุติ ทดสอบ" })))).toContain("นำเสนอโดย นายสมมุติ ทดสอบ");
   });

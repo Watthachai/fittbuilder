@@ -36,7 +36,14 @@ import { Row, wordSafe } from "./QuotationPrint";
  * It carries no "ตัวอย่าง" mark: only the quotation is approved (case #50).
  */
 /** A CSS string literal: quoted, with what would end the string or the <style> escaped. */
-const cssString = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]+/g, " ").replace(/</g, "\\3c ")}"`;
+const cssString = (s: string) =>
+  `"${s
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    // Any newline ends a CSS string (\n, \r, \f), and the line separators and the
+    // other control characters have no place in a footer: all become a space.
+    .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ")
+    .replace(/</g, "\\3c ")}"`;
 
 /**
  * The story paper's page furniture in the page margin, as in the owner's v20:
@@ -50,7 +57,7 @@ function storyPageCss(first: string, rest: string): string {
     `  @bottom-left { content: ${cssString(rest)}; font: 7.5pt Anuphan, sans-serif; color: #6b7280; padding-left: 14mm; vertical-align: top; }`,
     `  @bottom-right { content: "หน้า " counter(page) " / " counter(pages); font: 7.5pt Anuphan, sans-serif; color: #6b7280; padding-right: 14mm; vertical-align: top; } }`,
     `@page fitt-proposal:first { @bottom-left { content: ${cssString(first)}; } }`,
-  ].join("\n");
+  ].join(" ");
 }
 
 export default function ProposalPrint({

@@ -8,8 +8,9 @@ import { EMPLOYEES, employeeOf } from "../pa/data";
 import { APPROVER_ID, CATEGORIES, CLAIMS, approveClaim, assignReceipt, bahtOf, journalOf } from "../ex/data";
 import type { AuditAction, AuditEntry, Claim, ClaimDraft, Receipt } from "../ex/data";
 import { ClaimForm } from "../ex/claim-form";
+import { JournalBook } from "../ex/journal";
 import { ReceiptThumb, ReceiptView } from "../ex/receipt-view";
-import { approvedBy, auditRows, queue, unassigned, waitingDays } from "./data";
+import { approvedBy, auditRows, journalBook, queue, unassigned, waitingDays } from "./data";
 
 /**
  * ตรวจและอนุมัติค่าใช้จ่าย — accounting's side of expense claims.
@@ -485,45 +486,52 @@ function SummarySection() {
   const byMonth = approvedBy("month");
   const max = Math.max(1, ...byDepartment.map((d) => d.totalSatang));
   return (
-    <div className="grid gap-3 xl:grid-cols-3">
-      <Card title="ตามหมวดค่าใช้จ่าย" subtitle="เฉพาะใบที่อนุมัติแล้ว">
-        <div className="px-4 py-3">
-          <Donut
-            segments={byCategory.map((s) => ({ label: s.key, value: s.totalSatang / 100, swatch: swatchFor(s.key, CATEGORIES) }))}
-            center={<span className="text-[12px] text-slate-500">บาท</span>}
-            format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
-          />
-        </div>
-      </Card>
-      <Card title="ตามแผนกของผู้ขอเบิก" subtitle="แผนกจากทะเบียนพนักงาน">
-        <div className="px-4 py-3">
-          <ul className="space-y-2.5">
-            {byDepartment.map((d) => (
-              <li key={d.key}>
-                <div className="flex justify-between text-[12.5px]">
-                  <span className="text-slate-700 dark:text-slate-200">
-                    {d.key} <span className="text-slate-400">· {d.count} ใบ</span>
-                  </span>
-                  <span className="font-medium tabular-nums">{bahtOf(d.totalSatang)}</span>
-                </div>
-                <div className="mt-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800">
-                  <div className="h-1.5 rounded-full bg-violet-500" style={{ width: `${(d.totalSatang / max) * 100}%` }} />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </Card>
-      <Card title="ตามเดือนบนใบเสร็จ">
-        <div className="px-4 py-3">
-          <ColumnChart
-            data={byMonth.map((m) => ({ label: monthLabel(m.key), value: m.totalSatang / 100, tone: m.key === thisMonth ? "accent" : "idle" }))}
-            format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
-          />
-          <div className="mt-2 flex items-center gap-1.5 text-[12px] text-slate-500">
-            <Inbox size={13} />
-            รวมที่อนุมัติแล้ว {bahtOf(byMonth.reduce((n, m) => n + m.totalSatang, 0))} บาท
+    <div className="space-y-3">
+      <div className="grid gap-3 xl:grid-cols-3">
+        <Card title="ตามหมวดค่าใช้จ่าย" subtitle="เฉพาะใบที่อนุมัติแล้ว">
+          <div className="px-4 py-3">
+            <Donut
+              segments={byCategory.map((s) => ({ label: s.key, value: s.totalSatang / 100, swatch: swatchFor(s.key, CATEGORIES) }))}
+              center={<span className="text-[12px] text-slate-500">บาท</span>}
+              format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+            />
           </div>
+        </Card>
+        <Card title="ตามแผนกของผู้ขอเบิก" subtitle="แผนกจากทะเบียนพนักงาน">
+          <div className="px-4 py-3">
+            <ul className="space-y-2.5">
+              {byDepartment.map((d) => (
+                <li key={d.key}>
+                  <div className="flex justify-between text-[12.5px]">
+                    <span className="text-slate-700 dark:text-slate-200">
+                      {d.key} <span className="text-slate-400">· {d.count} ใบ</span>
+                    </span>
+                    <span className="font-medium tabular-nums">{bahtOf(d.totalSatang)}</span>
+                  </div>
+                  <div className="mt-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div className="h-1.5 rounded-full bg-violet-500" style={{ width: `${(d.totalSatang / max) * 100}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Card>
+        <Card title="ตามเดือนบนใบเสร็จ">
+          <div className="px-4 py-3">
+            <ColumnChart
+              data={byMonth.map((m) => ({ label: monthLabel(m.key), value: m.totalSatang / 100, tone: m.key === thisMonth ? "accent" : "idle" }))}
+              format={(n) => n.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+            />
+            <div className="mt-2 flex items-center gap-1.5 text-[12px] text-slate-500">
+              <Inbox size={13} />
+              รวมที่อนุมัติแล้ว {bahtOf(byMonth.reduce((n, m) => n + m.totalSatang, 0))} บาท
+            </div>
+          </div>
+        </Card>
+      </div>
+      <Card title="การลงบัญชี" subtitle="ใบเบิกที่อนุมัติแล้ว ล่าสุดก่อน · เดบิตค่าใช้จ่ายตามหมวด เครดิตค่าใช้จ่ายค้างจ่ายของผู้เบิก">
+        <div className="px-4 py-3">
+          <JournalBook entries={journalBook()} />
         </div>
       </Card>
     </div>

@@ -1,7 +1,7 @@
 import { TODAY } from "../company";
 import { employeeOf } from "../pa/data";
-import { AUDIT, CLAIMS, RECEIPTS } from "../ex/data";
-import type { AuditEntry, Claim } from "../ex/data";
+import { AUDIT, CLAIMS, RECEIPTS, journalOf } from "../ex/data";
+import type { AuditEntry, Claim, JournalEntry } from "../ex/data";
 
 /**
  * What accounting reads off the expense records: the queue it works through,
@@ -51,3 +51,9 @@ export function auditRows(filter: { claimNo?: string; action?: AuditEntry["actio
     b.at.localeCompare(a.at)
   );
 }
+
+/** The entries approved claims booked — debit and credit — newest approval first. */
+export const journalBook = (): JournalEntry[] =>
+  CLAIMS.filter((c) => c.status === "อนุมัติแล้ว")
+    .sort((a, b) => (b.approvedAt ?? "").localeCompare(a.approvedAt ?? ""))
+    .map(journalOf);

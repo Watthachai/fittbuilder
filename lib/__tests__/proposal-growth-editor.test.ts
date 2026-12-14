@@ -25,6 +25,11 @@ describe("page 3 in the panel", () => {
     expect(html).not.toContain("จำนวนผู้ใช้");
   });
 
+  it("gives the AI line most of the row and its short tag the rest", () => {
+    const html = editor({ ...base, growth: newGrowth(base) });
+    expect(html).toContain("sm:grid-cols-[2fr_1fr]");
+  });
+
   it("asks for users and price only for the customer's own server", () => {
     const html = editor({ ...base, growth: { ...newGrowth(base), hardware: { users: 20, price: 80000 } } });
     expect(html).toContain("จำนวนผู้ใช้");

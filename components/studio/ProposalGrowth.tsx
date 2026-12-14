@@ -74,6 +74,7 @@ export default function ProposalGrowth({
               <Rows
                 rows={g.ai.map((x) => [x.text, x.tag])}
                 heads={["สิ่งที่ได้", "ชื่อย่อ เช่น OCR"]}
+                cols="sm:grid-cols-[2fr_1fr]"
                 max={6}
                 readOnly={readOnly}
                 onChange={(rows) => set({ ai: rows.map(([text, tag]) => ({ text, tag })) })}

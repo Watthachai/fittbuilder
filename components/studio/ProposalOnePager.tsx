@@ -131,7 +131,7 @@ export default function ProposalOnePager({
               </div>
             </div>
 
-            <Field label="ไม่รวม (2 ข้อหลัก — ระบบต่อท้ายว่ารายการทั้งหมดอยู่ในหน้า 2)">
+            <Field label="ไม่รวม (2 ข้อหลัก — ระบบต่อท้ายว่ารายการทั้งหมดอยู่ท้ายขอบเขตงาน)">
               <input value={p.excludedShort} onChange={(e) => set({ excludedShort: e.target.value })} className={inputCls} disabled={readOnly} />
             </Field>
             <Field label="ขั้นตอนถัดไป">
@@ -153,18 +153,21 @@ export function Rows({
   max,
   readOnly,
   onChange,
+  cols,
 }: {
   rows: string[][];
   heads: string[];
   max: number;
   readOnly: boolean;
   onChange: (rows: string[][]) => void;
+  /** The row's column widths (a literal Tailwind class); by default 3 equal columns, or a short lead and a long text. */
+  cols?: string;
 }) {
   return (
     <div className="mt-1 flex flex-col gap-1.5">
       {rows.map((r, i) => (
         <div key={i} className="flex items-start gap-2">
-          <div className={`grid flex-1 gap-2 ${heads.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-[1fr_2fr]"}`}>
+          <div className={`grid flex-1 gap-2 ${cols ?? (heads.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-[1fr_2fr]")}`}>
             {heads.map((h, k) => (
               <input
                 key={k}

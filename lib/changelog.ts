@@ -40,7 +40,7 @@ export const CHANGE_BADGE: Record<ChangeType, { label: string; className: string
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "0.140.0",
-    date: "2026-12-13",
+    date: "2026-12-14",
     title: "ข้อเสนอโครงการมีหน้าแรกสรุป 1 หน้าด้วยคำของลูกค้า และตรวจก่อนส่ง",
     guide: "proposal",
     items: [

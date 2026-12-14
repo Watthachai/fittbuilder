@@ -6,6 +6,7 @@ import type { Shot } from "@/lib/shots";
 import { PIXEL, readWord } from "./fixtures/word";
 import { emptyFacts } from "@/lib/proposal-facts";
 import { emptyOnePager } from "@/lib/proposal-onepager";
+import { newGrowth } from "@/lib/proposal-growth";
 
 /**
  * Case #27: the proposal as a Word file — ProposalPrint's switches hold in the
@@ -147,7 +148,7 @@ function story(demoCase = ""): ProposalDoc {
 describe("the first page in the Word file", () => {
   it("carries the sections in the paper's order, then a new page", async () => {
     const { body, bodyXml } = await readWord(proposalDocx(story(), quote, shots, art));
-    const at = ["สรุป", "สิ่งที่เราได้รับฟังจากคุณมานี (1 ธ.ค. 2569)", "สิ่งที่คุณมานีให้ความสำคัญ:", "เทียบระหว่างใช้วิธีเดิมต่อไป กับเริ่มใช้ระบบตอนนี้", "ถ้าใช้วิธีเดิมต่อไป", "เมื่อเริ่มใช้ระบบใหม่", "งานที่ยากที่สุดของร้านไม้ดี และระบบช่วยได้อย่างไร", "ทำไมต้องเป็น ทีมเรา", "เริ่มต้นได้โดยมีความเสี่ยงน้อย", "ไม่รวมในข้อเสนอนี้:", "(รายการทั้งหมดอยู่ท้ายขอบเขตงาน)", "ขั้นตอนถัดไป:", "รายละเอียดแต่ละงาน", "ขอบเขตงานมี 2 ส่วน", "การติดตั้งและบริการ"].map((t) => body.indexOf(t));
+    const at = ["สรุป", "สิ่งที่เราได้รับฟังจากคุณมานี (1 ธ.ค. 2569)", "สิ่งที่คุณมานีให้ความสำคัญ:", "เทียบระหว่างใช้วิธีเดิมต่อไป กับเริ่มใช้ระบบตอนนี้", "ถ้าใช้วิธีเดิมต่อไป", "เมื่อเริ่มใช้ระบบใหม่", "งานที่ยากที่สุดของร้านไม้ดี และระบบช่วยได้อย่างไร", "ทำไมต้องเป็น ทีมเรา", "เริ่มต้นได้โดยมีความเสี่ยงน้อย", "ไม่รวมในข้อเสนอนี้:", "(รายการทั้งหมดอยู่ท้ายขอบเขตงาน)", "ขั้นตอนถัดไป:", "รายละเอียดแต่ละงาน", "\nขอบเขตงาน\n", "การติดตั้งและบริการ"].map((t) => body.indexOf(t));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(body).not.toContain("สภาพการทำงานในปัจจุบัน");
@@ -163,5 +164,67 @@ describe("the first page in the Word file", () => {
   it("prints a row's title above its problem", async () => {
     const { body } = await readWord(proposalDocx(story(), quote, shots, art));
     expect(body).toContain("งานขาย\nใบสั่งอยู่ในแชต");
+  });
+});
+
+describe("the Word file like the owner's v20", () => {
+  const v20 = (over: Partial<ProposalDoc> = {}): ProposalDoc => ({
+    ...story(),
+    customerAttn: "คุณมานี ใจดี",
+    customerName: "บริษัท ร้านไม้ดี จำกัด",
+    customerAddress: "9 ถนนตัวอย่าง",
+    customerPhone: "02 000 0000",
+    presentedBy: "นายสมมุติ ทดสอบ",
+    brand: { ...story().brand, name: "บริษัท ทีมเรา จำกัด", address: "1 ถนนตัวอย่าง", taxId: "0000000000000", tagline: "ทำระบบตามงานจริง" },
+    ...over,
+  });
+  const count = (s: string, x: string) => s.split(x).length - 1;
+
+  it("tops every page with the number, the date and the customer", async () => {
+    const { header, body } = await readWord(proposalDocx(v20(), quote, shots, art));
+    expect(header).toContain("เลขที่ : PRP-0003 · วันที่ : 14/10/2569");
+    expect(header).toContain("เรียน : คุณมานี ใจดี · บริษัท ร้านไม้ดี จำกัด");
+    expect(header).not.toContain("ที่อยู่ :");
+    expect(body).toContain("9 ถนนตัวอย่าง");
+    expect(body).toContain("นำเสนอโดย นายสมมุติ ทดสอบ");
+  });
+
+  it("numbers the pages in the footer, page one with our address", async () => {
+    const { footer, footerXml, bodyXml } = await readWord(proposalDocx(v20(), quote, shots, art));
+    expect(footerXml).toContain("NUMPAGES");
+    expect(footerXml).toMatch(/PAGE\b/);
+    expect(footer).toContain("บริษัท ทีมเรา จำกัด · 1 ถนนตัวอย่าง · เลขผู้เสียภาษี 0000000000000");
+    expect(footer).toContain("บริษัท ทีมเรา จำกัด · ทำระบบตามงานจริง");
+    expect(bodyXml).toContain("<w:titlePg/>");
+  });
+
+  it("ticks every outcome", async () => {
+    expect((await readWord(proposalDocx(v20(), quote, shots, art))).body).toContain("✓ ไม่ตกหล่น");
+  });
+
+  it("adds page 3 between the detail and the scope, with the hardware only for the customer's own server", async () => {
+    const d = v20();
+    const without = (await readWord(proposalDocx({ ...d, growth: newGrowth(d) }, quote, shots, art))).body;
+    const at = ["รายละเอียดแต่ละงาน", "ระบบเดียว ที่โตไปกับร้านไม้ดี", "\nขอบเขตงาน\n"].map((x) => without.indexOf(x));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    for (const x of ["เปิดใช้ 1 โมดูล", "ต่อยอดด้วย AI", "ปรับให้ตรงหน้างาน", "เพิ่มโมดูลใหม่", "Business Data Platform", "นอกจากการเพิ่มโมดูลใหม่ ทุกอย่างรวมในค่าบริการรายเดือน"]) {
+      expect(without).toContain(x);
+    }
+    expect(without).not.toContain("ลงทุนฮาร์ดแวร์");
+    expect(without).not.toContain("สิ่งที่ลูกค้าต้องจัดเตรียม");
+    const own = (await readWord(proposalDocx({ ...d, growth: { ...newGrowth(d), hardware: { users: 20, price: 80000 } } }, quote, shots, art))).body;
+    expect(own).toContain("ลงทุนฮาร์ดแวร์ของร้านไม้ดีเอง ได้อะไรกลับมา");
+    expect(own).toContain("ประมาณ 80,000 บาท");
+    expect(own).toContain("สิ่งที่ลูกค้าต้องจัดเตรียม:");
+  });
+
+  it("names modules Thai first, numbers installation after them, and says once what is not included", async () => {
+    const { body } = await readWord(proposalDocx(v20({ excluded: ["งานบัญชี", "ขายออนไลน์"] }), null, shots, art));
+    expect(body).toContain("งานขาย (Sales)");
+    expect(body).toContain("2  การติดตั้งและบริการ");
+    expect(count(body, "ไม่รวมในเฟสนี้:")).toBe(1);
+    expect(body).not.toContain("สิ่งที่ไม่รวมในเฟสนี้");
+    expect(body).not.toContain("ราคาและเงื่อนไขการชำระเงิน");
   });
 });

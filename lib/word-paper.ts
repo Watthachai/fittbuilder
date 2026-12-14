@@ -2,7 +2,9 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
+  Footer,
   Header,
+  PageNumber,
   ImageRun,
   LevelFormat,
   LineRuleType,
@@ -315,6 +317,54 @@ export function letterhead(h: Letterhead): Header {
   return new Header({ children: [top, gap(10), parties, gap(1)] });
 }
 
+/**
+ * The story paper's page header, as in the owner's v20: logo and title, the
+ * number and date on one line, then the customer on a line ruled in the accent.
+ * The same on every page; page one's parties go in the body (as on the paper).
+ */
+export function storyHeader(h: { title: string; meta: string; to: string; logo: WordImage | null; accent: string }): Header {
+  const left = Math.round(CONTENT * 0.45);
+  const right = CONTENT - left;
+  const top = grid(
+    [left, right],
+    [
+      new TableRow({
+        children: [
+          cell(left, [para(h.logo ? [fitImage(h.logo, 200, 84)] : [])]),
+          cell(right, [
+            para([run(h.title, { bold: true, size: fs(24) })], { alignment: AlignmentType.RIGHT }),
+            para([run(h.meta, { size: fs(13), color: DIM })], { alignment: AlignmentType.RIGHT }),
+          ]),
+        ],
+      }),
+    ]
+  );
+  const to = h.to
+    ? [
+        para([run("เรียน : ", { color: DIM }), run(h.to, { bold: true })], {
+          spacing: { before: px(8), after: px(6) },
+          border: { bottom: { ...solid(2, h.accent), space: 4 } },
+        }),
+      ]
+    : [];
+  return new Header({ children: [top, ...to, gap(1)] });
+}
+
+/** A page footer: the left text, and "หน้า x / y" at the right edge. */
+export function pageFooter(left: string): Footer {
+  return new Footer({
+    children: [
+      para(
+        [
+          run(left, { size: fs(10), color: DIM }),
+          new TextRun({ children: [new Tab(), "หน้า ", PageNumber.CURRENT, " / ", PageNumber.TOTAL_PAGES], ...BASE, size: fs(10), color: DIM }),
+        ],
+        { tabStops: [{ type: TabStopType.RIGHT, position: CONTENT }] }
+      ),
+    ],
+  });
+}
+
 /** The two signature lines at the foot of the document. */
 export function signatures(left: [string, string], right: [string, string]): Table {
   const gap = px(44);
@@ -335,7 +385,16 @@ export function signatures(left: [string, string], right: [string, string]): Tab
 export const LIST = { numbered: "numbered", bullets: "bullets" } as const;
 
 /** One A4 section with the letterhead on every page, in the shared face and size. */
-export function wordDocument(opts: { title: string; creator: string; header: Header; body: (Paragraph | Table)[] }): Document {
+export function wordDocument(opts: {
+  title: string;
+  creator: string;
+  header: Header;
+  body: (Paragraph | Table)[];
+  /** The other pages' footer. Absent prints none (the quotation). */
+  footer?: Footer;
+  /** Page one's own header and footer (the story paper); its header is a second copy, Word keeps one per page kind. */
+  first?: { header: Header; footer: Footer };
+}): Document {
   const indent = { left: px(20), hanging: px(20) };
   return new Document({
     title: opts.title,
@@ -363,6 +422,8 @@ export function wordDocument(opts: { title: string; creator: string; header: Hea
     sections: [
       {
         properties: {
+          // Page one's footer differs from the others' (the story paper).
+          titlePage: Boolean(opts.first),
           page: {
             size: { width: PAGE.width, height: PAGE.height },
             margin: {
@@ -377,7 +438,8 @@ export function wordDocument(opts: { title: string; creator: string; header: Hea
             },
           },
         },
-        headers: { default: opts.header },
+        headers: opts.first ? { default: opts.header, first: opts.first.header } : { default: opts.header },
+        ...(opts.footer ? { footers: opts.first ? { default: opts.footer, first: opts.first.footer } : { default: opts.footer } } : {}),
         children: opts.body,
       },
     ],

@@ -1,4 +1,4 @@
-import { AlignmentType, TableRow, TabStopType, type Document, type Paragraph, type Table } from "docx";
+import { AlignmentType, ShadingType, TableRow, TabStopType, VerticalAlign, type Document, type Paragraph, type Table } from "docx";
 import { thaiDate, thaiDateShort, type QuoteDoc } from "@/lib/quote";
 import {
   howLines,
@@ -13,15 +13,18 @@ import {
 import { partPoints } from "@/lib/proposal-modules";
 import { orderedModules, rolloutLabel } from "@/lib/proposal-facts";
 import { hasOnePager, pageOneLabels } from "@/lib/proposal-onepager";
+import { hardwareStrip, moduleTitle, prepareLine, scopeIntro, type GrowthPage } from "@/lib/proposal-growth";
 import type { Shot } from "@/lib/shots";
 import {
   CONTENT,
   DIM,
+  GREEN,
   LIST,
   NOTE,
   RULE,
   accentOf,
   cell,
+  dashed,
   framedShot,
   fs,
   gap,
@@ -29,11 +32,13 @@ import {
   heading,
   letterhead,
   mm,
+  pageFooter,
   para,
   px,
   run,
   signatures,
   solid,
+  storyHeader,
   typed,
   wordDocument,
   type WordArt,
@@ -56,7 +61,11 @@ export function proposalDocx(doc: ProposalDoc, quote: QuoteDoc | null, shots: Sh
   const modules = story ? orderedModules(doc.modules, doc.facts) : doc.modules;
   const service = doc.onePager.service.filter((x) => x.trim());
 
+  const prepare = story ? prepareLine(doc.growth) : "";
+
   const body: (Paragraph | Table)[] = [];
+  // The owner's v20: page one's parties under the running header (it names the customer).
+  if (story) body.push(storyParties(doc), gap(4));
   if (doc.subject) body.push(para([run(`เรื่อง : ${doc.subject}`, { bold: true })], { spacing: { before: px(14) } }));
 
   if (story) body.push(...onePager(doc, accent), para([], { pageBreakBefore: true }));
@@ -73,20 +82,24 @@ export function proposalDocx(doc: ProposalDoc, quote: QuoteDoc | null, shots: Sh
   }
 
   if (points.length > 0) {
-    body.push(heading(story ? "รายละเอียดแต่ละงาน" : "ระบบนี้แก้ปัญหาอะไรให้บ้าง", accent), pointsTable(points, accent));
-    if (story && excluded.length > 0) {
-      body.push(para([run("ไม่รวมในเฟสนี้: ", { bold: true }), run(excluded.join(" · "), { color: DIM })], { spacing: { before: px(6) } }));
-    }
+    body.push(heading(story ? "รายละเอียดแต่ละงาน" : "ระบบนี้แก้ปัญหาอะไรให้บ้าง", accent), pointsTable(points, accent, story));
+  }
+
+  // Page 3, a page of its own.
+  if (story && doc.growth) {
+    body.push(para([], { pageBreakBefore: true }), ...growthPage(doc.growth, doc.facts.customerShort || doc.customerName, accent), para([], { pageBreakBefore: true }));
   }
 
   // The short edition states the scope by module instead of walking every
   // screen; with a first page both editions state it, in rollout order.
-  if ((doc.short || story) && modules.length > 0) {
+  if ((doc.short || story) && (modules.length > 0 || (story && service.length > 0))) {
     body.push(heading("ขอบเขตงาน", accent));
+    const intro = story ? scopeIntro(modules.map((m) => m.name)) : "";
+    if (intro) body.push(para([run(intro)], { spacing: { before: px(2), after: px(2) } }));
     modules.forEach((m, i) => {
       const label = story ? rolloutLabel(doc.facts, m.name) : "";
       body.push(
-        para([run(`${i + 1}  `, { bold: true, color: accent }), run(m.name, { bold: true }), ...(label ? [run(`   ${label}`, { bold: true, color: accent, size: fs(10.5) })] : [])], {
+        para([run(`${i + 1}  `, { bold: true, color: accent }), run(story ? moduleTitle(m.name) : m.name, { bold: true }), ...(label ? [run(`   ${label}`, { bold: true, color: accent, size: fs(10.5) })] : [])], {
           keepNext: true,
           spacing: { before: px(8) },
         })
@@ -105,12 +118,17 @@ export function proposalDocx(doc: ProposalDoc, quote: QuoteDoc | null, shots: Sh
         }
       });
     });
+    // The owner's v20: installation and service is the scope's last numbered part.
+    if (story && service.length > 0) {
+      body.push(para([run(`${modules.length + 1}  `, { bold: true, color: accent }), run("การติดตั้งและบริการ", { bold: true })], { keepNext: true, spacing: { before: px(8) } }));
+      for (const x of service) body.push(para([run(x)], { numbering: { reference: LIST.bullets, level: 0 }, spacing: { before: px(3) } }));
+    }
   }
 
-  if (story && service.length > 0) {
-    body.push(heading("การติดตั้งและบริการ", accent));
-    for (const x of service) body.push(para([run(x)], { numbering: { reference: LIST.bullets, level: 0 }, spacing: { before: px(3) } }));
+  if (story && excluded.length > 0) {
+    body.push(para([run("ไม่รวมในเฟสนี้: ", { bold: true }), run(excluded.join(" · "), { color: DIM })], { spacing: { before: px(10) } }));
   }
+  if (prepare) body.push(para([run("สิ่งที่ลูกค้าต้องจัดเตรียม: ", { bold: true }), run(prepare, { color: DIM })], { spacing: { before: px(6) } }));
 
   if (!doc.short && doc.showSteps && steps.length > 0) {
     body.push(heading(`การใช้งานจริง — เดินให้ดูทีละหน้า (${steps.length})`, accent), walk(doc, steps, art, accent));
@@ -125,14 +143,14 @@ export function proposalDocx(doc: ProposalDoc, quote: QuoteDoc | null, shots: Sh
     body.push(heading("ขั้นตอนและระยะเวลา", accent), timeline(boxes));
   }
 
-  if (excluded.length > 0) {
+  if (!story && excluded.length > 0) {
     body.push(heading("สิ่งที่ไม่รวมในเฟสนี้", accent));
     for (const x of excluded) {
       body.push(para([run(x)], { numbering: { reference: LIST.bullets, level: 0 }, spacing: { before: px(3) } }));
     }
   }
 
-  if (doc.showQuoteRef) {
+  if (doc.showQuoteRef && (!story || quoteNo)) {
     body.push(
       heading("ราคาและเงื่อนไขการชำระเงิน", accent),
       para([
@@ -161,6 +179,28 @@ export function proposalDocx(doc: ProposalDoc, quote: QuoteDoc | null, shots: Sh
     ["วันที่ :", thaiDateShort(doc.issuedAt)],
   ];
   if (doc.showQuoteRef && quoteNo) meta.push(["อ้างถึงใบเสนอราคา :", quoteNo]);
+
+  if (story) {
+    const brand = doc.brand;
+    const footline = [brand.name, brand.address, brand.taxId ? `เลขผู้เสียภาษี ${brand.taxId}` : ""].filter(Boolean).join(" · ");
+    const tagline = [brand.name, brand.tagline].filter((x) => x.trim()).join(" · ");
+    const header = () =>
+      storyHeader({
+        title: "ข้อเสนอโครงการ",
+        meta: `เลขที่ : ${doc.proposalNo || "—"} · วันที่ : ${thaiDateShort(doc.issuedAt)}`,
+        to: [doc.customerAttn, doc.customerName].filter((x) => x.trim()).join(" · "),
+        logo: art.logo,
+        accent,
+      });
+    return wordDocument({
+      title: `ข้อเสนอโครงการ ${doc.proposalNo}`.trim(),
+      creator: brand.name,
+      header: header(),
+      footer: pageFooter(tagline),
+      first: { header: header(), footer: pageFooter(footline) },
+      body,
+    });
+  }
 
   return wordDocument({
     title: `ข้อเสนอโครงการ ${doc.proposalNo}`.trim(),
@@ -245,8 +285,8 @@ function compareTable(rows: { topic: string; today: string; start: string }[], h
   ]);
 }
 
-/** Problem → what the system does → outcome, one row each. */
-function pointsTable(points: ProposalDoc["points"], accent: string): Table {
+/** Problem → what the system does → outcome, one row each; `tick` puts the v20's check before each outcome. */
+function pointsTable(points: ProposalDoc["points"], accent: string, tick: boolean): Table {
   const col = Math.floor(CONTENT / 3);
   const widths = [col, col, CONTENT - 2 * col];
   const pad = (first: boolean) => ({ top: px(6), bottom: px(6), left: first ? 0 : px(8), right: px(8) });
@@ -268,7 +308,11 @@ function pointsTable(points: ProposalDoc["points"], accent: string): Table {
             cell(
               widths[i],
               // A row's title prints bold above its problem, as on the paper.
-              i === 0 && p.title ? [para([run(p.title, { bold: true })]), para(typed(text || "—"))] : [para(typed(text || "—"))],
+              i === 0 && p.title
+                ? [para([run(p.title, { bold: true })]), para(typed(text || "—"))]
+                : i === 2 && tick
+                  ? [para([run("✓ ", { bold: true, color: GREEN }), ...typed(text || "—")])]
+                  : [para(typed(text || "—"))],
               { margins: pad(i === 0), borders: { bottom: solid(1, RULE) } }
             )
           ),
@@ -378,4 +422,127 @@ function timeline(boxes: [string, string, string][]): Table {
     ],
     { alignment: AlignmentType.LEFT }
   );
+}
+
+/** Page one's parties on a story paper: address and phone, our company and the presenter. */
+function storyParties(doc: ProposalDoc): Table {
+  const left = Math.round(CONTENT * 0.6);
+  const right = CONTENT - left;
+  const label = px(52);
+  const rows = (
+    [
+      ["ที่อยู่ :", doc.customerAddress],
+      ["โทร. :", doc.customerPhone],
+    ] as const
+  ).map(
+    ([l, value]) =>
+      new TableRow({
+        children: [
+          cell(label, [para([run(l, { bold: true })], { alignment: AlignmentType.RIGHT, indent: { right: px(10) } })]),
+          cell(left - label, [para(typed(value || "—"))]),
+        ],
+      })
+  );
+  const from: Paragraph[] = [];
+  const toRight = { alignment: AlignmentType.RIGHT } as const;
+  if (doc.brand.name) from.push(para([run(doc.brand.name, { bold: true, size: fs(14) })], toRight));
+  if (doc.presentedBy) from.push(para([run("นำเสนอโดย ", { bold: true }), run(doc.presentedBy)], { ...toRight, spacing: { before: px(6) } }));
+  if (doc.brand.contact) from.push(para(typed(doc.brand.contact, { size: fs(11), color: DIM }), toRight));
+  return grid([left, right], [new TableRow({ children: [cell(left, [grid([label, left - label], rows), gap(1)]), cell(right, from.length ? from : [para([])])] })]);
+}
+
+/** The brand colour mixed toward white: `amount` of the colour is kept. */
+function tint(hex: string, amount: number): string {
+  const c = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return c.map((v) => Math.round(255 - (255 - v) * amount).toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+/**
+ * Page 3 in Word, after the owner's v20. Word cannot lay a hexagon over four
+ * boxes, so the customer's data sits in a tinted cell between the two rows.
+ */
+function growthPage(g: GrowthPage, who: string, accent: string): (Paragraph | Table)[] {
+  const out: (Paragraph | Table)[] = [];
+  out.push(para([run(g.title, { bold: true, size: fs(17) })], { border: { left: { ...solid(4, accent), space: 6 } }, spacing: { before: px(4) } }));
+  if (g.subtitle.trim()) out.push(para([run(g.subtitle, { color: DIM })], { indent: { left: px(12) }, spacing: { after: px(10) } }));
+
+  const mid = mm(30);
+  const half = Math.floor((CONTENT - mid) / 2);
+  const phase = g.phase.filter((x) => x.trim());
+  const head = (n: number, title: string, tag: string, later = false) =>
+    para([run(`${n}  `, { bold: true, color: accent }), run(title, { bold: true, size: fs(14) }), run(`   ${tag}`, { bold: true, size: fs(10), color: later ? DIM : "3F7D45" })], {
+      spacing: { after: px(4) },
+    });
+  const row = (lead: string, text: string) =>
+    para([run(`${lead}\t`, { color: accent }), run(text)], { tabStops: [{ type: TabStopType.LEFT, position: px(52) }], indent: { left: px(52), hanging: px(52) }, spacing: { before: px(3) } });
+  const bullets = (xs: string[]) => xs.filter((x) => x.trim()).map((x) => para([run(x)], { numbering: { reference: LIST.bullets, level: 0 }, spacing: { before: px(2) } }));
+  const edge = (later: boolean) => (later ? dashed(1, RULE) : solid(1, RULE));
+  const box = (kids: Paragraph[], later = false) =>
+    cell(half, kids, {
+      margins: { top: px(8), bottom: px(10), left: px(12), right: px(12) },
+      borders: { top: edge(later), bottom: edge(later), left: edge(later), right: edge(later) },
+    });
+  const blank = (w: number) => cell(w, [para([])]);
+
+  const box1 = box([head(1, `เปิดใช้ ${phase.length} โมดูล`, "เฟสแรก"), ...(g.start.trim() ? [row("เริ่มต้น", g.start)] : []), ...phase.map((m, i) => row(String(i + 1), m))]);
+  const box2 = box([
+    head(2, "ต่อยอดด้วย AI", "รวมในค่ารายเดือนแล้ว"),
+    ...g.ai
+      .filter((x) => x.text.trim())
+      .map((x) => para([run(x.text), run(`\t${x.tag}`, { size: fs(10), color: DIM })], { tabStops: [{ type: TabStopType.RIGHT, position: half - px(24) }], spacing: { before: px(3) } })),
+  ]);
+  const box3 = box([head(3, "ปรับให้ตรงหน้างาน", "รวมในค่ารายเดือนแล้ว"), ...bullets(g.adjust)]);
+  const box4 = box([head(4, "เพิ่มโมดูลใหม่", "เมื่อพร้อม", true), ...bullets(g.next)], true);
+  const hex = cell(
+    mid,
+    [
+      para([run("คลังข้อมูล", { bold: true, color: accent })], { alignment: AlignmentType.CENTER }),
+      para([run("ความรู้ธุรกิจ", { bold: true, color: accent })], { alignment: AlignmentType.CENTER }),
+      para([run("Business Data Platform", { size: fs(9), color: accent })], { alignment: AlignmentType.CENTER }),
+    ],
+    {
+      verticalAlign: VerticalAlign.CENTER,
+      margins: { top: px(6), bottom: px(6) },
+      shading: { type: ShadingType.CLEAR, color: "auto", fill: tint(accent, 0.14) },
+      borders: { top: solid(1.5, accent), bottom: solid(1.5, accent), left: solid(1.5, accent), right: solid(1.5, accent) },
+    }
+  );
+  out.push(
+    grid(
+      [half, mid, half],
+      [
+        new TableRow({ cantSplit: true, children: [box1, blank(mid), box2] }),
+        new TableRow({ cantSplit: true, children: [blank(half), hex, blank(half)] }),
+        new TableRow({ cantSplit: true, children: [box3, blank(mid), box4] }),
+      ]
+    )
+  );
+
+  if (g.banner.trim()) {
+    out.push(para([run(g.banner, { bold: true })], { alignment: AlignmentType.CENTER, shading: { type: ShadingType.CLEAR, color: "auto", fill: "F3F4F6" }, spacing: { before: px(14), after: px(4) } }));
+  }
+
+  if (g.hardware) {
+    const hw = hardwareStrip(g, who);
+    out.push(para([run(hw.title, { bold: true, size: fs(14) }), run(`   ${hw.tag}`, { size: fs(10), color: DIM })], { spacing: { before: px(14), after: px(6) } }));
+    const third = Math.floor(CONTENT / 3);
+    out.push(
+      grid(
+        [third, third, CONTENT - 2 * third],
+        [
+          new TableRow({
+            cantSplit: true,
+            children: hw.steps.map((s, i) =>
+              cell(i === 2 ? CONTENT - 2 * third : third, [
+                para(typed(s.title, { bold: true }), { alignment: AlignmentType.CENTER }),
+                para([run(s.text, { color: DIM })], { alignment: AlignmentType.CENTER, spacing: { before: px(2) } }),
+                para([run(s.strong, { bold: true, color: accent })], { alignment: AlignmentType.CENTER }),
+              ])
+            ),
+          }),
+        ]
+      )
+    );
+  }
+  return out;
 }

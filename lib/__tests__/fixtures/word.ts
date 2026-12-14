@@ -15,16 +15,19 @@ import { Packer, type Document } from "docx";
  */
 export async function readWord(
   doc: Document
-): Promise<{ header: string; headerXml: string; body: string; bodyXml: string; pictures: { header: number; body: number } }> {
+): Promise<{ header: string; headerXml: string; footer: string; footerXml: string; body: string; bodyXml: string; pictures: { header: number; body: number } }> {
   const zip = await JSZip.loadAsync(await Packer.toBuffer(doc));
   const names = Object.keys(zip.files);
   const read = (name: string) => zip.file(name)!.async("string");
   const headers = (await Promise.all(names.filter((n) => /^word\/header\d+\.xml$/.test(n)).map(read))).join("");
+  const footers = (await Promise.all(names.filter((n) => /^word\/footer\d+\.xml$/.test(n)).map(read))).join("");
   const body = await read("word/document.xml");
   const count = (xml: string) => xml.split("<pic:pic ").length - 1;
   return {
     header: text(headers),
     headerXml: headers,
+    footer: text(footers),
+    footerXml: footers,
     body: text(body),
     bodyXml: body,
     pictures: { header: count(headers), body: count(body) },

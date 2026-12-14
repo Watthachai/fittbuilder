@@ -13,7 +13,10 @@ import {
 import { partPoints } from "@/lib/proposal-modules";
 import { orderedModules, rolloutLabel } from "@/lib/proposal-facts";
 import { hasOnePager, pageOneLabels } from "@/lib/proposal-onepager";
+import { moduleTitle, prepareLine, scopeIntro } from "@/lib/proposal-growth";
+import { CircleCheck } from "lucide-react";
 import ProposalOnePagerPrint from "./ProposalOnePagerPrint";
+import ProposalGrowthPrint from "./ProposalGrowthPrint";
 import type { Shot } from "@/lib/shots";
 import { Row, wordSafe } from "./QuotationPrint";
 
@@ -32,6 +35,24 @@ import { Row, wordSafe } from "./QuotationPrint";
  *
  * It carries no "ตัวอย่าง" mark: only the quotation is approved (case #50).
  */
+/** A CSS string literal: quoted, with what would end the string or the <style> escaped. */
+const cssString = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]+/g, " ").replace(/</g, "\\3c ")}"`;
+
+/**
+ * The story paper's page furniture in the page margin, as in the owner's v20:
+ * page one carries our address, the others our name and tagline, and every page
+ * "หน้า x / y" — which a repeating table footer cannot count. Margin boxes of a
+ * named page (Chrome 131+); the strings are per document, hence inline.
+ */
+function storyPageCss(first: string, rest: string): string {
+  return [
+    `@page fitt-proposal { size: A4; margin: 0 0 10mm 0;`,
+    `  @bottom-left { content: ${cssString(rest)}; font: 7.5pt Anuphan, sans-serif; color: #6b7280; padding-left: 14mm; vertical-align: top; }`,
+    `  @bottom-right { content: "หน้า " counter(page) " / " counter(pages); font: 7.5pt Anuphan, sans-serif; color: #6b7280; padding-right: 14mm; vertical-align: top; } }`,
+    `@page fitt-proposal:first { @bottom-left { content: ${cssString(first)}; } }`,
+  ].join("\n");
+}
+
 export default function ProposalPrint({
   doc,
   quote,
@@ -62,9 +83,13 @@ export default function ProposalPrint({
   const modules = story ? orderedModules(doc.modules, doc.facts) : doc.modules;
   const service = doc.onePager.service.filter((x) => x.trim());
   const footline = [brand.name, brand.address, brand.taxId ? `เลขผู้เสียภาษี ${brand.taxId}` : ""].filter(Boolean).join(" · ");
+  const tagline = [brand.name, brand.tagline].filter((x) => x.trim()).join(" · ");
+  const to = [doc.customerAttn, doc.customerName].filter((x) => x.trim()).join(" · ");
+  const prepare = story ? prepareLine(doc.growth) : "";
 
   return (
     <div id={probe ? undefined : "fitt-print-root"} className={story ? "fitt-paper p-story" : "fitt-paper"} style={{ ["--accent" as string]: accent }}>
+      {story && !probe && <style dangerouslySetInnerHTML={{ __html: storyPageCss(footline, tagline) }} />}
       <table className="q-sheet">
         <thead>
           <tr>
@@ -78,6 +103,11 @@ export default function ProposalPrint({
                 </div>
                 <div className="q-title">
                   <h1>ข้อเสนอโครงการ</h1>
+                  {story ? (
+                    <p className="p-meta-line">
+                      <span>เลขที่ :</span> <strong>{doc.proposalNo || "—"}</strong> · <span>วันที่ :</span> <strong>{thaiDateShort(doc.issuedAt)}</strong>
+                    </p>
+                  ) : (
                   <table className="q-meta">
                     <tbody>
                       <tr>
@@ -96,8 +126,15 @@ export default function ProposalPrint({
                       )}
                     </tbody>
                   </table>
+                  )}
                 </div>
               </div>
+              {/* The owner's v20: the customer under the letterhead on every page. */}
+              {story && to && (
+                <p className="p-to-line">
+                  <span>เรียน :</span> <strong>{to}</strong>
+                </p>
+              )}
             </td>
           </tr>
         </thead>
@@ -109,7 +146,7 @@ export default function ProposalPrint({
                   none. The tfoot stays even when empty: table-footer-group is what
                   makes multi-page printing paginate correctly. With a first page,
                   our address moves here from beside the customer (template §1). */}
-              {story && footline && <p className="p-footline">{footline}</p>}
+              {/* Story papers print their footer in the page margin (storyPageCss). */}
             </td>
           </tr>
         </tfoot>
@@ -124,8 +161,8 @@ export default function ProposalPrint({
               <div className="q-parties">
                 <table className="q-to">
                   <tbody>
-                    <Row label="เรียน :" value={doc.customerAttn} />
-                    <Row label="ชื่อ :" value={doc.customerName} strong />
+                    {!story && <Row label="เรียน :" value={doc.customerAttn} />}
+                    {!story && <Row label="ชื่อ :" value={doc.customerName} strong />}
                     <Row label="ที่อยู่ :" value={doc.customerAddress} />
                     <Row label="โทร. :" value={doc.customerPhone} />
                   </tbody>
@@ -139,13 +176,22 @@ export default function ProposalPrint({
                   {!story && brand.taxId && (
                     <p className="q-from-line">เลขประจำตัวผู้เสียภาษี : {brand.taxId}</p>
                   )}
-                  {(doc.presentedBy || brand.contact) && (
-                    <div className="q-from-by">
-                      <p className="q-from-label">นำเสนอโดย</p>
-                      {doc.presentedBy && <p className="q-from-person">{doc.presentedBy}</p>}
-                      {brand.contact && <p className="q-from-line">{brand.contact}</p>}
-                    </div>
-                  )}
+                  {(doc.presentedBy || brand.contact) &&
+                    (story ? (
+                      // The owner's v20: "นำเสนอโดย {person}" on one line, the contact under it.
+                      <div className="q-from-by">
+                        <p className="q-from-person">
+                          <span className="q-from-label">นำเสนอโดย</span> {doc.presentedBy}
+                        </p>
+                        {brand.contact && <p className="q-from-line">{brand.contact}</p>}
+                      </div>
+                    ) : (
+                      <div className="q-from-by">
+                        <p className="q-from-label">นำเสนอโดย</p>
+                        {doc.presentedBy && <p className="q-from-person">{doc.presentedBy}</p>}
+                        {brand.contact && <p className="q-from-line">{brand.contact}</p>}
+                      </div>
+                    ))}
                 </div>
               </div>
               {doc.subject && <p className="q-subject">เรื่อง : {doc.subject}</p>}
@@ -188,28 +234,33 @@ export default function ProposalPrint({
                             {p.problem || "—"}
                           </td>
                           <td>{p.feature || "—"}</td>
-                          <td>{p.outcome || "—"}</td>
+                          <td>
+                            {story && (
+                              <span className="p-ok">
+                                <CircleCheck size={13} aria-hidden />
+                              </span>
+                            )}
+                            {p.outcome || "—"}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                  {story && excluded.length > 0 && (
-                    <p className="p-excl-inline">
-                      <strong>ไม่รวมในเฟสนี้:</strong> {excluded.join(" · ")}
-                    </p>
-                  )}
                 </section>
               )}
 
+              {story && doc.growth && <ProposalGrowthPrint growth={doc.growth} customerShort={doc.facts.customerShort || doc.customerName} />}
+
               {/* The short edition states the scope by module instead of walking
                   every screen; with a first page both editions state it. */}
-              {(doc.short || story) && modules.length > 0 && (
+              {(doc.short || story) && (modules.length > 0 || (story && service.length > 0)) && (
                 <section className="q-block">
                   <h2>ขอบเขตงาน</h2>
+                  {story && scopeIntro(modules.map((m) => m.name)) && <p className="p-scope-intro">{scopeIntro(modules.map((m) => m.name))}</p>}
                   {modules.map((m, i) => (
                     <div key={m.id} className="p-mod">
                       <p className="p-mod-name">
-                        <span className="p-n">{i + 1}</span> {m.name}
+                        <span className="p-n">{i + 1}</span> {story ? moduleTitle(m.name) : m.name}
                         {story && rolloutLabel(doc.facts, m.name) && (
                           <span className="p-chip">{rolloutLabel(doc.facts, m.name)}</span>
                         )}
@@ -233,18 +284,31 @@ export default function ProposalPrint({
                       ))}
                     </div>
                   ))}
+                  {/* The owner's v20: installation and service is the scope's last numbered part. */}
+                  {story && service.length > 0 && (
+                    <div className="p-mod">
+                      <p className="p-mod-name">
+                        <span className="p-n">{modules.length + 1}</span> การติดตั้งและบริการ
+                      </p>
+                      <ul className="p-service">
+                        {service.map((x, i) => (
+                          <li key={i}>{x}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </section>
               )}
 
-              {story && service.length > 0 && (
-                <section className="q-block">
-                  <h2>การติดตั้งและบริการ</h2>
-                  <ul className="p-service">
-                    {service.map((x, i) => (
-                      <li key={i}>{x}</li>
-                    ))}
-                  </ul>
-                </section>
+              {story && excluded.length > 0 && (
+                <p className="p-excl-inline">
+                  <strong>ไม่รวมในเฟสนี้:</strong> {excluded.join(" · ")}
+                </p>
+              )}
+              {prepare && (
+                <p className="p-excl-inline">
+                  <strong>สิ่งที่ลูกค้าต้องจัดเตรียม:</strong> {prepare}
+                </p>
               )}
 
               {!doc.short && doc.showSteps && steps.length > 0 && (
@@ -349,7 +413,7 @@ export default function ProposalPrint({
                 </section>
               )}
 
-              {excluded.length > 0 && (
+              {!story && excluded.length > 0 && (
                 <section className="q-block p-excl">
                   <h2>สิ่งที่ไม่รวมในเฟสนี้</h2>
                   <ul>
@@ -360,7 +424,7 @@ export default function ProposalPrint({
                 </section>
               )}
 
-              {doc.showQuoteRef && (
+              {doc.showQuoteRef && (!story || quoteNo) && (
                 <section className="q-block p-price">
                   <h2>ราคาและเงื่อนไขการชำระเงิน</h2>
                   <p>

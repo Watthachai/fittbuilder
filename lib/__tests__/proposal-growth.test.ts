@@ -93,7 +93,8 @@ describe("the hardware the customer buys", () => {
   it("is three steps in the customer's name, with the price written out", () => {
     const s = hardwareStrip(g, "ไม้งาม");
     expect(s.title).toBe("ลงทุนฮาร์ดแวร์ของไม้งามเอง ได้อะไรกลับมา");
-    expect(s.steps.map((x) => x.title)).toEqual(["เตรียม Server เพียงเครื่องเดียว", "ข้อมูลปลอดภัย อยู่บนเครื่องของไม้งาม", "ใช้ AI กี่คน กี่ครั้ง ก็ไม่มีค่าใช้จ่ายเพิ่ม"]);
+    // two lines each, broken where the owner's v20 breaks them
+    expect(s.steps.map((x) => x.title)).toEqual(["เตรียม Server\nเพียงเครื่องเดียว", "ข้อมูลปลอดภัย\nอยู่บนเครื่องของไม้งาม", "ใช้ AI กี่คน กี่ครั้ง\nก็ไม่มีค่าใช้จ่ายเพิ่ม"]);
     expect(s.steps[0].text).toBe("พร้อมการ์ดจอ เพื่อการใช้งาน 20 คน");
     expect(s.steps[0].strong).toBe("ประมาณ 80,000 บาท");
   });

@@ -5,6 +5,7 @@ import ProposalPrint from "@/components/studio/ProposalPrint";
 import { newProposal, type ProposalDoc } from "@/lib/proposal";
 import { emptyFacts } from "@/lib/proposal-facts";
 import { emptyOnePager, thaiDateAbbr } from "@/lib/proposal-onepager";
+import { newGrowth } from "@/lib/proposal-growth";
 import type { Shot } from "@/lib/shots";
 
 /**
@@ -76,10 +77,10 @@ describe("the first page", () => {
       "ทำไมต้องเป็น ทีมเรา",
       "เริ่มต้นได้โดยมีความเสี่ยงน้อย",
       "ไม่รวมในข้อเสนอนี้:",
-      "(รายการทั้งหมดอยู่ในหน้า 2)",
+      "(รายการทั้งหมดอยู่ท้ายขอบเขตงาน)",
       "ขั้นตอนถัดไป:",
       "รายละเอียดแต่ละงาน",
-      "ขอบเขตงาน",
+      "ขอบเขตงานมี 2 ส่วน",
       "การติดตั้งและบริการ",
     ]);
     expect(at.every((i) => i >= 0)).toBe(true);
@@ -98,8 +99,7 @@ describe("the first page", () => {
 
   it("puts our address in the footer, not beside the customer", () => {
     const html = paper(story());
-    expect(html).toContain("p-footline");
-    const foot = html.slice(html.indexOf("p-footline"));
+    const foot = html.slice(html.indexOf("@page fitt-proposal:first"));
     expect(foot).toContain("1 ถนนตัวอย่าง");
     expect(html.indexOf("1 ถนนตัวอย่าง")).toBe(html.lastIndexOf("1 ถนนตัวอย่าง"));
   });
@@ -114,8 +114,9 @@ describe("the first page", () => {
 describe("the scope after the first page", () => {
   it("lists modules in rollout order with their labels", () => {
     const html = paper(story());
-    const scope = html.slice(html.indexOf("ขอบเขตงาน"));
-    expect(scope.indexOf("Module: Sales (งานขาย)")).toBeLessThan(scope.indexOf("Module: Stock (สต็อก)"));
+    const scope = html.slice(html.indexOf("ขอบเขตงานมี"));
+    expect(scope.indexOf("งานขาย (Sales)")).toBeGreaterThan(-1);
+    expect(scope.indexOf("งานขาย (Sales)")).toBeLessThan(scope.indexOf("สต็อก (Stock)"));
     expect(scope).toContain("ลำดับแรก");
     expect(scope).toContain("ตามหลังงานขาย");
   });
@@ -137,7 +138,7 @@ describe("a proposal without a first page", () => {
     expect(html).toContain("สภาพการทำงานในปัจจุบัน");
     expect(html).toContain("ระบบนี้แก้ปัญหาอะไรให้บ้าง");
     expect(html).not.toContain("p-story");
-    expect(html).not.toContain("p-footline");
+    expect(html).not.toContain("@page fitt-proposal");
   });
 });
 
@@ -145,5 +146,97 @@ describe("the meeting date", () => {
   it("reads as day, short month, Buddhist year", () => {
     expect(thaiDateAbbr("2026-11-26")).toBe("26 พ.ย. 2569");
     expect(thaiDateAbbr("ไม่ใช่วันที่")).toBe("ไม่ใช่วันที่");
+  });
+});
+
+describe("the paper like the owner's v20", () => {
+  const text = (html: string) => html.replace(/<style[^>]*>[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, "");
+  const full = (over: Partial<ProposalDoc> = {}) =>
+    story({
+      proposalNo: "PRP-9001",
+      customerAttn: "คุณมานี ใจดี",
+      customerAddress: "9 ถนนตัวอย่าง",
+      customerPhone: "02 000 0000",
+      brand: { ...story().brand, tagline: "ทำระบบตามงานจริง" },
+      ...over,
+    });
+
+  it("puts the number and the date on one line", () => {
+    expect(text(paper(full()))).toContain("เลขที่ : PRP-9001 · วันที่ : 13/12/2569");
+  });
+
+  it("names the customer under the letterhead, on every page", () => {
+    const html = paper(full());
+    const head = html.slice(html.indexOf("<thead>"), html.indexOf("</thead>"));
+    expect(text(head)).toContain("เรียน : คุณมานี ใจดี · บริษัท ร้านไม้ดี จำกัด");
+  });
+
+  it("keeps the address and phone on page one without saying เรียน twice", () => {
+    const t = text(paper(full()));
+    expect(t).toMatch(/ที่อยู่ :\s*9 ถนนตัวอย่าง/);
+    expect(t).toMatch(/โทร\. :\s*02 000 0000/);
+    expect(t.split("เรียน :").length - 1).toBe(1);
+  });
+
+  it("names the presenter on the นำเสนอโดย line", () => {
+    expect(text(paper(full({ presentedBy: "นายสมมุติ ทดสอบ" })))).toContain("นำเสนอโดย นายสมมุติ ทดสอบ");
+  });
+
+  it("prints the footers and the page numbers in the page margin", () => {
+    const html = paper(full());
+    expect(html).toContain('"หน้า " counter(page) " / " counter(pages)');
+    expect(html.slice(html.indexOf("@page fitt-proposal:first"))).toContain("เลขผู้เสียภาษี 0000000000000");
+    expect(html).toContain("บริษัท ทีมเรา จำกัด · ทำระบบตามงานจริง");
+  });
+
+  it("ticks every outcome", () => {
+    expect(paper(full()).split('class="p-ok"').length - 1).toBe(2);
+  });
+
+  it("has no page 3 until one is added", () => {
+    expect(paper(full())).not.toContain("Business Data Platform");
+  });
+
+  it("adds page 3 between the detail and the scope", () => {
+    const d = full();
+    const t = text(paper({ ...d, growth: newGrowth(d) }));
+    const at = ["รายละเอียดแต่ละงาน", "ระบบเดียว ที่โตไปกับร้านไม้ดี", "ขอบเขตงานมี 2 ส่วน"].map((x) => t.indexOf(x));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    for (const x of ["เปิดใช้ 2 โมดูล", "เฟสแรก", "ต่อยอดด้วย AI", "รวมในค่ารายเดือนแล้ว", "ปรับให้ตรงหน้างาน", "เพิ่มโมดูลใหม่", "เมื่อพร้อม", "คลังข้อมูล", "Business Data Platform", "นอกจากการเพิ่มโมดูลใหม่ ทุกอย่างรวมในค่าบริการรายเดือน"]) {
+      expect(t).toContain(x);
+    }
+  });
+
+  it("prints the hardware and what the customer prepares only for the customer's own server", () => {
+    const d = full();
+    const none = text(paper({ ...d, growth: newGrowth(d) }));
+    expect(none).not.toContain("ลงทุนฮาร์ดแวร์");
+    expect(none).not.toContain("สิ่งที่ลูกค้าต้องจัดเตรียม");
+    const own = text(paper({ ...d, growth: { ...newGrowth(d), hardware: { users: 20, price: 80000 } } }));
+    expect(own).toContain("ลงทุนฮาร์ดแวร์ของร้านไม้ดีเอง ได้อะไรกลับมา");
+    expect(own).toContain("ประมาณ 80,000 บาท");
+    expect(own).toContain("สิ่งที่ลูกค้าต้องจัดเตรียม:");
+  });
+
+  it("opens the scope with its parts and names each module Thai first", () => {
+    const t = text(paper(full()));
+    expect(t).toContain("ขอบเขตงานมี 2 ส่วน ได้แก่ งานขาย และสต็อก เรียงตามลำดับการเปิดใช้งาน");
+    expect(t).toContain("งานขาย (Sales)");
+    expect(t).not.toContain("Module: Sales");
+  });
+
+  it("numbers installation and service after the modules, then says once what is not included", () => {
+    const html = paper(full());
+    expect(html).toContain('<span class="p-n">3</span> การติดตั้งและบริการ');
+    const t = text(html);
+    expect(t.split("ไม่รวมในเฟสนี้:").length - 1).toBe(1);
+    expect(t).not.toContain("สิ่งที่ไม่รวมในเฟสนี้");
+    expect(t.indexOf("ไม่รวมในเฟสนี้:")).toBeGreaterThan(t.indexOf("การติดตั้งและบริการ"));
+  });
+
+  it("prints the price section only with a quotation number", () => {
+    expect(text(paper(full()))).not.toContain("ราคาและเงื่อนไขการชำระเงิน");
+    expect(text(paper(full({ quoteNo: "QT-1" })))).toContain("ตามใบเสนอราคาเลขที่ QT-1");
   });
 });

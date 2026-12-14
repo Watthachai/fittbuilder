@@ -1587,6 +1587,252 @@ body {
   margin-top: 10px;
 }
 
+/* ---- the whole story paper like the owner's v20 (spec addendum 2026-12-14) ---- */
+.fitt-paper .p-meta-line {
+  margin-top: 2px;
+  font-size: 10pt;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+.fitt-paper .p-meta-line strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+/* The customer under the letterhead on every page, ruled off in the accent. */
+.fitt-paper .p-to-line {
+  margin-top: 8px;
+  padding-bottom: 5px;
+  border-bottom: 2px solid var(--accent);
+  font-size: 10.5pt;
+  color: var(--ink-dim);
+}
+.fitt-paper .p-to-line strong {
+  color: var(--ink);
+}
+.fitt-paper .p-ok {
+  display: inline-flex;
+  margin-right: 5px;
+  vertical-align: -2px;
+  color: #16a34a;
+}
+.fitt-paper .p-scope-intro {
+  margin: 0 0 6px;
+}
+.fitt-paper .p-grow,
+.fitt-paper .p-grow * {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.fitt-paper .p-grow {
+  margin-top: 10px;
+}
+.fitt-paper .p-grow-title {
+  font-size: 15pt;
+  font-weight: 700;
+  line-height: 1.3;
+  border-left: 4px solid var(--accent);
+  padding-left: 10px;
+}
+.fitt-paper .p-grow-sub {
+  padding-left: 14px;
+  margin-top: 2px;
+  color: var(--ink-dim);
+}
+.fitt-paper .p-grow-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 20mm;
+  row-gap: 16mm;
+  margin-top: 14px;
+}
+.fitt-paper .p-grow-box {
+  min-height: 46mm;
+  border: 1px solid #d9dde3;
+  border-radius: 10px;
+  padding: 10px 14px 12px;
+  background: #fff;
+}
+.fitt-paper .p-grow-box.is-later {
+  border-style: dashed;
+}
+.fitt-paper .p-grow-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12pt;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.fitt-paper .p-grow-n {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  font-size: 9.5pt;
+  color: color-mix(in srgb, var(--accent) 70%, #000);
+  background: color-mix(in srgb, var(--accent) 16%, #fff);
+}
+.fitt-paper .p-grow-tag {
+  margin-left: auto;
+  border-radius: 5px;
+  padding: 1px 8px;
+  font-size: 8pt;
+  font-weight: 600;
+  color: #3f7d45;
+  background: #e7f5e9;
+  white-space: nowrap;
+}
+/* The hexagon sits over the left boxes' inner side: their tag goes beside the title. */
+.fitt-paper .p-grow-box.is-left .p-grow-tag {
+  margin-left: 4px;
+}
+.fitt-paper .p-grow-tag.is-later {
+  color: var(--ink-dim);
+  background: #eef0f2;
+}
+.fitt-paper .p-grow-rows {
+  width: 100%;
+  border-collapse: collapse;
+}
+.fitt-paper .p-grow-rows th,
+.fitt-paper .p-grow-rows td {
+  padding: 4px 0;
+  border-bottom: 1px solid #eceef1;
+  text-align: left;
+  vertical-align: top;
+}
+.fitt-paper .p-grow-rows tr:last-child th,
+.fitt-paper .p-grow-rows tr:last-child td {
+  border-bottom: 0;
+}
+.fitt-paper .p-grow-rows th {
+  width: 40px;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--accent) 70%, #000);
+}
+.fitt-paper .p-grow-rows th.p-grow-start {
+  width: 52px;
+}
+.fitt-paper .p-grow-ai-tag {
+  width: 1%;
+  padding-left: 8px !important;
+  white-space: nowrap;
+  font-size: 8.5pt;
+  color: var(--ink-dim);
+  text-align: right !important;
+}
+.fitt-paper .p-grow-list {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc outside;
+}
+.fitt-paper .p-grow-list li {
+  margin: 3px 0;
+}
+/* The customer's data at the centre, over the four boxes' inner corners. */
+.fitt-paper .p-grow-hex {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34mm;
+  height: 39mm;
+  transform: translate(-50%, -50%);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: var(--accent);
+}
+.fitt-paper .p-grow-hex > div {
+  position: absolute;
+  inset: 2px;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: color-mix(in srgb, var(--accent) 12%, #fff);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 4px;
+}
+.fitt-paper .p-grow-hex strong {
+  font-size: 12.5pt;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--accent) 55%, #000);
+}
+.fitt-paper .p-grow-hex span {
+  font-size: 7.5pt;
+  color: color-mix(in srgb, var(--accent) 70%, #000);
+}
+.fitt-paper .p-grow-banner {
+  margin-top: 14px;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: #f3f4f6;
+  text-align: center;
+  font-weight: 600;
+}
+.fitt-paper .p-grow-hw {
+  margin-top: 14px;
+  border-top: 1px solid #e5e7eb;
+  padding-top: 12px;
+}
+.fitt-paper .p-grow-hw-title {
+  font-size: 12pt;
+  font-weight: 700;
+}
+.fitt-paper .p-grow-hw-title span {
+  margin-left: 6px;
+  font-size: 9pt;
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+.fitt-paper .p-grow-hw-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  column-gap: 12mm;
+  margin-top: 10px;
+  text-align: center;
+}
+.fitt-paper .p-grow-hw-step {
+  position: relative;
+}
+.fitt-paper .p-grow-hw-arrow {
+  position: absolute;
+  left: calc(-6mm - 8px);
+  top: 12px;
+  color: var(--accent);
+}
+.fitt-paper .p-grow-hw-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  margin-bottom: 6px;
+  color: color-mix(in srgb, var(--accent) 70%, #000);
+  background: color-mix(in srgb, var(--accent) 16%, #fff);
+}
+.fitt-paper .p-grow-hw-head {
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: pre-line;
+}
+.fitt-paper .p-grow-hw-text strong {
+  display: block;
+}
+.fitt-paper .p-grow-hw-text {
+  margin-top: 2px;
+  font-size: 10pt;
+  color: var(--ink-dim);
+}
+.fitt-paper.p-story .q-from-person .q-from-label {
+  color: var(--ink);
+}
+.fitt-paper .p-grow-hw-text strong {
+  color: color-mix(in srgb, var(--accent) 60%, #000);
+}
+
 /* ---- phase documents (BRD, PRD, …): markdown on paper ---- */
 .fitt-paper .d-head {
   display: flex;
@@ -1804,6 +2050,16 @@ body {
   /* Page one is one page: everything after it starts on the next. */
   .fitt-paper .p-one {
     break-after: page;
+  }
+  /* The story paper prints on its named page: footers and page numbers in the margin. */
+  .fitt-paper.p-story {
+    page: fitt-proposal;
+  }
+  /* Page 3 is a page of its own. */
+  .fitt-paper .p-grow {
+    break-before: page;
+    break-after: page;
+    break-inside: avoid;
   }
   .fitt-paper .p-one-hard,
   .fitt-paper .p-one-compare tbody tr,

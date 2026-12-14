@@ -95,9 +95,10 @@ export function hardwareStrip(g: GrowthPage, customerShort: string) {
     title: `ลงทุนฮาร์ดแวร์ของ${customerShort}เอง ได้อะไรกลับมา`,
     tag: "Local Server / Local AI",
     steps: [
-      { icon: "server", title: "เตรียม Server เพียงเครื่องเดียว", text: `พร้อมการ์ดจอ เพื่อการใช้งาน ${hw.users} คน`, strong: baht(hw.price) },
-      { icon: "lock", title: `ข้อมูลปลอดภัย อยู่บนเครื่องของ${customerShort}`, text: "ฐานข้อมูล ไฟล์ และ AI อยู่ในเครื่องเดียว", strong: "ไม่ออกนอกบริษัท" },
-      { icon: "coin", title: "ใช้ AI กี่คน กี่ครั้ง ก็ไม่มีค่าใช้จ่ายเพิ่ม", text: "รัน Local AI ในเครื่องนี้ ยิ่งใช้มาก ยิ่งคุ้มค่า", strong: "ยิ่งคืนทุนเร็ว" },
+      // Titles break where the owner's v20 breaks them ("\n"; the paper keeps it).
+      { icon: "server", title: "เตรียม Server\nเพียงเครื่องเดียว", text: `พร้อมการ์ดจอ เพื่อการใช้งาน ${hw.users} คน`, strong: baht(hw.price) },
+      { icon: "lock", title: `ข้อมูลปลอดภัย\nอยู่บนเครื่องของ${customerShort}`, text: "ฐานข้อมูล ไฟล์ และ AI อยู่ในเครื่องเดียว", strong: "ไม่ออกนอกบริษัท" },
+      { icon: "coin", title: "ใช้ AI กี่คน กี่ครั้ง\nก็ไม่มีค่าใช้จ่ายเพิ่ม", text: "รัน Local AI ในเครื่องนี้ ยิ่งใช้มาก ยิ่งคุ้มค่า", strong: "ยิ่งคืนทุนเร็ว" },
     ] as const,
   };
 }

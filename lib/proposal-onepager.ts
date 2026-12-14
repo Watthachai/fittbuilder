@@ -225,7 +225,7 @@ export function pageOneLabels(f: Pick<DealFacts, "meeting" | "customerShort" | "
     hardestCase: (title: string, ready: boolean) => `ตัวอย่าง: ${title}${ready ? " — ทดลองใช้ได้จริงในเดโม" : ""}`,
     whyUs: `ทำไมต้องเป็น ${f.ourShort}`,
     lowRisk: "เริ่มต้นได้โดยมีความเสี่ยงน้อย",
-    excluded: (items: string) => `ไม่รวมในข้อเสนอนี้: ${items} (รายการทั้งหมดอยู่ในหน้า 2)`,
+    excluded: (items: string) => `ไม่รวมในข้อเสนอนี้: ${items} (รายการทั้งหมดอยู่ท้ายขอบเขตงาน)`,
     nextStep: "ขั้นตอนถัดไป:",
   };
 }

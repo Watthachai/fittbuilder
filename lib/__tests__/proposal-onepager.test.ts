@@ -70,7 +70,8 @@ describe("the printed labels", () => {
     expect(l.hardestCase("สั่งตัดโต๊ะ 1 ตัว", false)).toBe("ตัวอย่าง: สั่งตัดโต๊ะ 1 ตัว");
     expect(l.whyUs).toBe("ทำไมต้องเป็น ทีมเรา");
     expect(l.lowRisk).toBe("เริ่มต้นได้โดยมีความเสี่ยงน้อย");
-    expect(l.excluded("งานบัญชี")).toBe("ไม่รวมในข้อเสนอนี้: งานบัญชี (รายการทั้งหมดอยู่ในหน้า 2)");
+    // the full list is now at the end of the scope, after page 3 (the owner's v20)
+    expect(l.excluded("งานบัญชี")).toBe("ไม่รวมในข้อเสนอนี้: งานบัญชี (รายการทั้งหมดอยู่ท้ายขอบเขตงาน)");
     expect(l.nextStep).toBe("ขั้นตอนถัดไป:");
   });
 

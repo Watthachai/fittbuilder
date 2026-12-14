@@ -39,6 +39,17 @@ export const CHANGE_BADGE: Record<ChangeType, { label: string; className: string
 // Newest first. SemVer: fix → PATCH, feature → MINOR, breaking → MAJOR.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.139.1",
+    date: "2026-12-14",
+    title: "เปิดใบเสร็จ PDF แล้วไปหน้าอื่นได้ไม่ขึ้นข้อผิดพลาด",
+    items: [
+      {
+        type: "fix",
+        text: "ระบบเบิกค่าใช้จ่าย: หลังเปิดใบเสร็จ PDF ในหน้าอ่านใบเสร็จด้วย AI หรือกล่องรับใบเสร็จ แล้วกด “สร้างใบเบิก” หรือไปหน้าอื่น หน้าจอขึ้น “เกิดข้อผิดพลาดที่ไม่คาดคิด” (a?.destroy is not a function) ตอนนี้ไปต่อได้ตามปกติ",
+      },
+    ],
+  },
+  {
     version: "0.139.0",
     date: "2026-12-11",
     title: "เบิกค่าใช้จ่ายเลือกหมวดให้ ลงบัญชีเมื่ออนุมัติ และแชต LINE",

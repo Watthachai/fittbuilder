@@ -58,10 +58,12 @@ type PdfPage = {
   getViewport(o: { scale: number; rotation?: number }): Viewport;
   render(o: { canvas: HTMLCanvasElement; viewport: Viewport }): { promise: Promise<void> };
 };
-type PdfDoc = { numPages: number; getPage(n: number): Promise<PdfPage>; destroy(): Promise<void> };
+type PdfDoc = { numPages: number; getPage(n: number): Promise<PdfPage> };
+/** pdf.js 6 closes a document through the task that opened it; the document itself has no destroy(). */
+type PdfTask = { promise: Promise<PdfDoc>; destroy(): Promise<void> };
 type PdfLib = {
   GlobalWorkerOptions: { workerSrc: string };
-  getDocument(src: { data: ArrayBuffer }): { promise: Promise<PdfDoc> };
+  getDocument(src: { data: ArrayBuffer }): PdfTask;
 };
 
 let loading: Promise<PdfLib> | null = null;
@@ -80,26 +82,38 @@ function loadPdfjs(): Promise<PdfLib> {
   return loading;
 }
 
+/**
+ * Opens the PDF at `url` and hands it to `onOpen`; returns what closes it when
+ * the page goes away. It closes through the loading task: the 0.137.1 viewer
+ * called the document's own destroy(), which pdf.js 6 no longer has, and the
+ * page crashed as it closed ("a?.destroy is not a function", on pressing
+ * สร้างใบเบิก from the AI reading page).
+ */
+export function openPdf(load: () => Promise<PdfLib>, url: string, onOpen: (doc: PdfDoc) => void, onFail: () => void): () => void {
+  let alive = true;
+  let task: PdfTask | null = null;
+  (async () => {
+    const lib = await load();
+    const data = await (await fetch(url)).arrayBuffer();
+    if (!alive) return;
+    task = lib.getDocument({ data });
+    const doc = await task.promise;
+    if (alive) onOpen(doc);
+  })().catch(() => alive && onFail());
+  return () => {
+    alive = false;
+    void task?.destroy();
+  };
+}
+
 export function PdfPages({ url, name, zoom, turn }: { url: string; name: string; zoom: number; turn: number }) {
   const box = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<PdfDoc | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
 
   useEffect(() => {
-    let alive = true;
-    let opened: PdfDoc | null = null;
     setState("loading");
-    (async () => {
-      const lib = await loadPdfjs();
-      const data = await (await fetch(url)).arrayBuffer();
-      opened = await lib.getDocument({ data }).promise;
-      if (!alive) return void opened.destroy();
-      setDoc(opened);
-    })().catch(() => alive && setState("failed"));
-    return () => {
-      alive = false;
-      void opened?.destroy();
-    };
+    return openPdf(loadPdfjs, url, setDoc, () => setState("failed"));
   }, [url]);
 
   useEffect(() => {

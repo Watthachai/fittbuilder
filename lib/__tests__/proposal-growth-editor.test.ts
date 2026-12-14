@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import ProposalGrowth from "@/components/studio/ProposalGrowth";
+import { newProposal, type ProposalDoc } from "@/lib/proposal";
+import { newGrowth } from "@/lib/proposal-growth";
+
+/** Page 3 in the proposal panel. Invented sample. */
+
+const base = { ...newProposal("ไม้งาม", "2026-12-14"), customerName: "บริษัท ไม้งาม จำกัด" };
+const editor = (doc: ProposalDoc, readOnly = false) => renderToStaticMarkup(createElement(ProposalGrowth, { doc, edit: () => {}, readOnly }));
+
+describe("page 3 in the panel", () => {
+  it("offers to add the page until it exists", () => {
+    const html = editor(base);
+    expect(html).toContain("เพิ่มหน้านี้");
+    expect(html).not.toContain("หัวข้อ");
+  });
+
+  it("edits every box once added, and can take the page out", () => {
+    const html = editor({ ...base, growth: newGrowth(base) });
+    for (const x of ["เอาหน้านี้ออก", "หัวข้อ", "1 เปิดใช้ (เฟสแรก)", "2 ต่อยอดด้วย AI", "3 ปรับให้ตรงหน้างาน", "4 เพิ่มโมดูลใหม่เมื่อพร้อม", "แถบสรุปใต้กล่อง", "ติดตั้งบนเครื่องของลูกค้า"]) {
+      expect(html).toContain(x);
+    }
+    expect(html).not.toContain("จำนวนผู้ใช้");
+  });
+
+  it("asks for users and price only for the customer's own server", () => {
+    const html = editor({ ...base, growth: { ...newGrowth(base), hardware: { users: 20, price: 80000 } } });
+    expect(html).toContain("จำนวนผู้ใช้");
+    expect(html).toContain('value="80000"');
+  });
+
+  it("offers no buttons to someone who may only read", () => {
+    const html = editor({ ...base, growth: newGrowth(base) }, true);
+    expect(html).not.toContain("เอาหน้านี้ออก");
+    expect(editor(base, true)).not.toContain("เพิ่มหน้านี้");
+  });
+});

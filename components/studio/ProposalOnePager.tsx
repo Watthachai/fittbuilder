@@ -147,7 +147,7 @@ export default function ProposalOnePager({
   );
 }
 
-function Rows({
+export function Rows({
   rows,
   heads,
   max,

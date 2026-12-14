@@ -36,6 +36,7 @@ import { DocEditions } from "./DocEditions";
 import ProposalModules from "./ProposalModules";
 import ProposalFacts from "./ProposalFacts";
 import ProposalOnePager from "./ProposalOnePager";
+import ProposalGrowth from "./ProposalGrowth";
 import ProposalReview from "./ProposalReview";
 import ProposalPrint from "./ProposalPrint";
 import DocPreview, { PreviewButton } from "./DocPreview";
@@ -491,6 +492,7 @@ export default function Proposal({
 
         <ProposalFacts doc={doc} edit={edit} readOnly={readOnly} projectId={projectId} projectName={projectName} steps={steps} />
         {(story || isConfirmed(doc.facts)) && <ProposalOnePager doc={doc} quote={quote} edit={edit} readOnly={readOnly} />}
+        {story && <ProposalGrowth doc={doc} edit={edit} readOnly={readOnly} />}
         {story && <ProposalReview doc={doc} quote={quote} edit={edit} readOnly={readOnly} projectId={projectId} />}
 
         {/* The argument */}

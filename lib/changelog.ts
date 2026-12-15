@@ -39,6 +39,17 @@ export const CHANGE_BADGE: Record<ChangeType, { label: string; className: string
 // Newest first. SemVer: fix → PATCH, feature → MINOR, breaking → MAJOR.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.139.3",
+    date: "2026-12-15",
+    title: "ปุ่มดาวน์โหลดไฟล์ในเดโมใช้ได้แล้ว",
+    items: [
+      {
+        type: "fix",
+        text: "เดโมที่มีปุ่มส่งออกไฟล์ เช่น ส่งออก Excel ดาวน์โหลดไฟล์ได้ทั้งในหน้าตัวอย่างของสตูดิโอและในลิงก์แชร์ (ก่อนหน้านี้กดแล้วไม่มีไฟล์ออกมา)",
+      },
+    ],
+  },
+  {
     version: "0.139.2",
     date: "2026-12-14",
     title: "ฝ่ายบัญชีเห็นเดบิตและเครดิตของใบเบิกที่อนุมัติแล้ว",

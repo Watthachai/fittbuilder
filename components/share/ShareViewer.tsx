@@ -5,6 +5,7 @@ import { bootFiles } from "@/lib/files";
 import { decodeShareFragment, getSharedDemo, type SharePayload } from "@/lib/share";
 import type { GenerationPhase } from "@/lib/types";
 import { isPreviewSupported, runProject } from "@/lib/webcontainer";
+import { PREVIEW_SANDBOX } from "@/lib/preview-sandbox";
 
 /**
  * Public demo viewer — rebuilds a shared demo in a WebContainer, no account
@@ -105,7 +106,7 @@ export default function ShareViewer({ token }: { token?: string }) {
             {url && (
               <iframe
                 src={url}
-                sandbox="allow-scripts allow-same-origin allow-forms"
+                sandbox={PREVIEW_SANDBOX}
                 className="h-full w-full bg-chalk"
                 title={payload?.name ?? "Shared demo"}
                 ref={frameRef}

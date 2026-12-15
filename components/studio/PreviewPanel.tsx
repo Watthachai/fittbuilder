@@ -10,6 +10,7 @@ import type { PhaseId } from "@/lib/phases";
 import type { WandTarget } from "@/lib/wand";
 import type { MissingImport } from "@/lib/import-check";
 import BuildFlow from "./BuildFlow";
+import { PREVIEW_SANDBOX } from "@/lib/preview-sandbox";
 
 type Viewport = "mobile" | "tablet" | "desktop";
 
@@ -474,7 +475,7 @@ export default function PreviewPanel({
               key={previewKey}
               src={url}
               onLoad={() => tell({ __fittWand: wandOn })}
-              sandbox="allow-scripts allow-same-origin allow-forms"
+              sandbox={PREVIEW_SANDBOX}
               className={`h-full w-full bg-chalk ${!isFs && active.width ? "border-x border-night-edge" : ""}`}
               title="Demo preview"
             />

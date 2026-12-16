@@ -39,6 +39,22 @@ export const CHANGE_BADGE: Record<ChangeType, { label: string; className: string
 // Newest first. SemVer: fix → PATCH, feature → MINOR, breaking → MAJOR.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.141.0",
+    date: "2026-12-16",
+    title: "ระบบใหม่ในมาร์เก็ตเพลส: รวมแชทลูกค้า และเชื่อม LINE OA จริงได้",
+    guide: "line-oa",
+    items: [
+      {
+        type: "feature",
+        text: "มาร์เก็ตเพลสมีระบบ “รวมแชทลูกค้า” รวมแชท LINE, Facebook, Instagram, TikTok, TikTok Shop, Shopee และ Lazada ไว้ในกล่องเดียว บอกเวลาที่แต่ละแพลตฟอร์มยังให้ตอบ นับถอยหลัง SLA แจกงานอัตโนมัติ ข้อความต้อนรับและนอกเวลาทำการ รวมลูกค้าคนเดียวกันจากหลายช่องทาง ออเดอร์ Marketplace ดีล ข้อความตอบด่วน และบันทึกประวัติทุกการกระทำ",
+      },
+      {
+        type: "feature",
+        text: "โปรเจกต์ที่สร้างจากระบบรวมแชท เชื่อม LINE OA จริงได้จากเมนู “เชื่อม LINE OA” ในสตูดิโอ คนที่ทัก OA เข้ากล่องข้อความของเดโมภายในไม่กี่วินาที และคำตอบจากเดโมส่งถึงเขาใน LINE",
+      },
+    ],
+  },
+  {
     version: "0.140.0",
     date: "2026-12-16",
     title: "ข้อเสนอโครงการมีหน้าแรกสรุป 1 หน้าด้วยคำของลูกค้า และตรวจก่อนส่ง",

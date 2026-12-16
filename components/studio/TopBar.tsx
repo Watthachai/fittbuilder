@@ -11,6 +11,7 @@ import {
   FileText,
   FileUp,
   History,
+  MessageCircle,
   MoreHorizontal,
   Package,
   RefreshCw,
@@ -63,6 +64,8 @@ interface TopBarProps {
   onOpenScreens: () => void;
   /** Owner-only: open the team sharing modal. Omit to hide the button. */
   onTeamShare?: () => void;
+  /** A project with the chat module: connect a real LINE OA. Omit to hide the item. */
+  onConnectLine?: () => void;
   /** Persist the durable "sent to Code Runner" chip after a successful hand-off. */
   onRunnerSent?: (result: GatewayIngestResult) => void;
   /** The customer system this project is a module of (null = none, undefined = not loaded). */
@@ -91,6 +94,7 @@ export default function TopBar({
   onOpenPackages,
   onOpenScreens,
   onTeamShare,
+  onConnectLine,
   onRunnerSent,
   system,
   onMakeSystem,
@@ -309,6 +313,17 @@ export default function TopBar({
               >
                 <Package size={14} /> ค้นหา/ติดตั้ง npm package
               </button>
+              {onConnectLine && (
+                <button
+                  onClick={() => {
+                    setActionsOpen(false);
+                    onConnectLine();
+                  }}
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-chalk/80 transition hover:bg-chalk/5 hover:text-chalk"
+                >
+                  <MessageCircle size={14} /> เชื่อม LINE OA
+                </button>
+              )}
               <button
                 onClick={() => {
                   setActionsOpen(false);

@@ -641,6 +641,12 @@ export function duplicatesOf(contactId: string): Contact[] {
   return CONTACTS.filter((o) => o.id !== me.id && ((phone.length >= 9 && digits(o.phone) === phone) || (email !== "" && o.email.trim().toLowerCase() === email)));
 }
 
+/** Of two records of one customer, whether `a` says more (company, e-mail, phone, tags, channels) and should be the one kept. */
+export function fuller(a: Contact, b: Contact): boolean {
+  const score = (c: Contact) => (c.company ? 2 : 0) + (c.email ? 2 : 0) + (c.phone ? 1 : 0) + c.tags.length + c.ids.length;
+  return score(a) >= score(b);
+}
+
 /** One customer across channels: `drop`'s ids and chats move to `keep`; the merge can be undone. */
 export function mergeContacts(keepId: string, dropId: string, agentId: string) {
   const who = actor(agentId, "ดูแลแชท");

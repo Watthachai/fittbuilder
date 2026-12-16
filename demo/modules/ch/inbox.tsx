@@ -4,7 +4,7 @@ import { Avatar, Badge, Button, Card, FIELD, Search, Segmented, Select } from ".
 import { Drawer, Field, FormModal, notify, useData } from "../kit";
 import {
   AGENTS, CHANNELS, CONVERSATIONS, DEALS, DEAL_STAGES, PLATFORMS, PLATFORM_ORDER, PRIORITIES, QUICK_REPLIES,
-  addNote, agentOf, assign, contactOf, createDeal, duplicatesOf, duration, expandShortcut, markRead, may, mergeContacts,
+  addNote, agentOf, assign, contactOf, createDeal, duplicatesOf, duration, fuller, expandShortcut, markRead, may, mergeContacts,
   orderTotal, ordersOf, reply, setHumanAgent, setPriority, setStatus, simulateInbound, slaOf, toggleTag, waitingSince, windowOf,
 } from "./data";
 import type { Conversation, DealStage, Message, Platform, Priority } from "./data";
@@ -87,8 +87,14 @@ export function InboxSection({ actingId, now }: { actingId: string; now: number 
             </Button>
           </div>
           <Select value={platform} onChange={setPlatform} options={[ALL, ...PLATFORM_ORDER.map((p) => PLATFORMS[p].name)]} className="w-full" />
-          <div className="-mx-1 overflow-x-auto px-1">
-            <Segmented options={VIEWS} value={view} onChange={(v) => setView(v as View)} counts={counts} />
+          <div>
+            <select className={FIELD + " w-full py-2"} value={view} onChange={(e) => setView(e.target.value as View)} aria-label="มุมมอง">
+              {VIEWS.map((v) => (
+                <option key={v} value={v}>
+                  {v} ({counts[v]})
+                </option>
+              ))}
+            </select>
           </div>
         </div>
         <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
@@ -367,7 +373,10 @@ function ContactPane({ c, actingId }: { c: Conversation; actingId: string }) {
   const [dealOpen, setDealOpen] = useState(false);
   if (!who) return null;
   const canManage = may(actingId, "ดูแลแชท");
-  const dups = duplicatesOf(who.id);
+  const dups = duplicatesOf(who.id).map((d) => {
+    const [keep, drop] = fuller(who, d) ? [who, d] : [d, who];
+    return { d, keep, drop };
+  });
   const orders = ordersOf(who.id);
   const deals = DEALS.filter((d) => d.contactId === who.id);
 
@@ -425,7 +434,7 @@ function ContactPane({ c, actingId }: { c: Conversation; actingId: string }) {
       {dups.length > 0 && (
         <Card title="อาจเป็นลูกค้าคนเดียวกัน">
           <ul className="space-y-2 px-4 py-3">
-            {dups.map((d) => (
+            {dups.map(({ d, keep, drop }) => (
               <li key={d.id} className="flex items-center gap-2 text-[12.5px]">
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium text-slate-800 dark:text-slate-100">{d.name}</div>
@@ -435,11 +444,11 @@ function ContactPane({ c, actingId }: { c: Conversation; actingId: string }) {
                   variant="secondary"
                   disabled={!canManage}
                   onClick={() => {
-                    mergeContacts(who.id, d.id, actingId);
-                    notify(`รวม ${d.name} เข้ากับ ${who.name} แล้ว ย้อนได้ที่หน้าลูกค้า`);
+                    mergeContacts(keep.id, drop.id, actingId);
+                    notify(`รวม ${drop.name} เข้ากับ ${keep.name} แล้ว แยกกลับได้ที่หน้าลูกค้า`);
                   }}
                 >
-                  รวม
+                  รวมเป็น {keep.name}
                 </Button>
               </li>
             ))}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AGENTS, AUDIT, AUTOMATIONS, CHANNELS, CONTACTS, CONVERSATIONS, RULES, SETTINGS,
-  absorbLine, assign, conversationOf, duplicatesOf, expandShortcut, inBusinessHours, mergeContacts, receive, reply,
+  absorbLine, assign, conversationOf, duplicatesOf, expandShortcut, fuller, inBusinessHours, mergeContacts, receive, reply,
   setAutomationActive, setChannelEnabled, setHumanAgent, setRuleActive, setStatus, slaOf, unmergeContact, windowOf,
 } from "../../demo/modules/ch/data";
 import type { Conversation, Platform } from "../../demo/modules/ch/data";
@@ -166,6 +166,15 @@ describe("one customer across channels", () => {
     expect(keep.ids.map((i) => i.userId)).toEqual(["L-napa"]);
     expect(conversationOf(fbChat.id)!.contactId).toBe(drop.id);
     expect(AUDIT.at(-1)!.action).toBe("แยกรายชื่อลูกค้า");
+  });
+});
+
+describe("which record of a customer is kept", () => {
+  it("is the one that says more: company, e-mail, phone, tags and channels", () => {
+    const rich = { id: "x1", name: "คุณวิชัย", company: "บจก. ทดสอบ", phone: "081", email: "a@b.example", segment: "ลูกค้าองค์กร" as const, tags: ["VIP"], ids: [{ platform: "line" as const, userId: "L" }], mergedFrom: [] };
+    const thin = { id: "x2", name: "Wichai S.", company: "", phone: "081", email: "", segment: "ลูกค้าออนไลน์" as const, tags: [], ids: [{ platform: "facebook" as const, userId: "F" }], mergedFrom: [] };
+    expect(fuller(rich, thin)).toBe(true);
+    expect(fuller(thin, rich)).toBe(false);
   });
 });
 

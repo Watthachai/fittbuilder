@@ -3,7 +3,7 @@ import { MessageCircle, Undo2 } from "lucide-react";
 import { Badge, Button, Card, Search, Segmented, Select } from "../ui";
 import { DataTable, DetailModal, notify, useData } from "../kit";
 import type { Column } from "../kit";
-import { CONTACTS, CONVERSATIONS, ORDERS, PLATFORMS, SEGMENTS, contactOf, duplicatesOf, may, mergeContacts, orderTotal, ordersOf, unmergeContact } from "./data";
+import { CONTACTS, CONVERSATIONS, ORDERS, PLATFORMS, SEGMENTS, contactOf, duplicatesOf, fuller, may, mergeContacts, orderTotal, ordersOf, unmergeContact } from "./data";
 import type { Contact, Order, OrderStatus } from "./data";
 import { PlatformBadge, dayTime, focusChat } from "./bits";
 
@@ -131,11 +131,13 @@ export function ContactsSection({ actingId, onOpenInbox }: { actingId: string; o
                         variant="secondary"
                         disabled={!canManage}
                         onClick={() => {
-                          mergeContacts(open.id, d.id, actingId);
-                          notify(`รวม ${d.name} เข้ากับ ${open.name} แล้ว`);
+                          const [keep, drop] = fuller(open, d) ? [open, d] : [d, open];
+                          mergeContacts(keep.id, drop.id, actingId);
+                          setOpenId(keep.id);
+                          notify(`รวม ${drop.name} เข้ากับ ${keep.name} แล้ว`);
                         }}
                       >
-                        รวมเข้ารายชื่อนี้
+                        รวมเป็น {fuller(open, d) ? open.name : d.name}
                       </Button>
                     </li>
                   ))}

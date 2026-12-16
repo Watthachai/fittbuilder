@@ -2,7 +2,8 @@ import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { eventsOf, keyHash, lineLinkSource, newDemoKey, sendWay, verifySignature } from "@/lib/line/rules";
+import { eventsOf, keyHash, newDemoKey, sendWay, verifySignature } from "@/lib/line/rules";
+import { lineLinkSource } from "@/lib/line/link";
 
 /**
  * The rules FITT Builder follows when it stands between a LINE Official Account

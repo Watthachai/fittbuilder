@@ -709,6 +709,12 @@ export function duplicatesOf(contactId: string): Contact[] {
   return CONTACTS.filter((o) => o.id !== me.id && ((phone.length >= 9 && digits(o.phone) === phone) || (email !== "" && o.email.trim().toLowerCase() === email)));
 }
 
+/** Of two records of one customer, whether \`a\` says more (company, e-mail, phone, tags, channels) and should be the one kept. */
+export function fuller(a: Contact, b: Contact): boolean {
+  const score = (c: Contact) => (c.company ? 2 : 0) + (c.email ? 2 : 0) + (c.phone ? 1 : 0) + c.tags.length + c.ids.length;
+  return score(a) >= score(b);
+}
+
 /** One customer across channels: \`drop\`'s ids and chats move to \`keep\`; the merge can be undone. */
 export function mergeContacts(keepId: string, dropId: string, agentId: string) {
   const who = actor(agentId, "ดูแลแชท");
@@ -950,7 +956,7 @@ import { Avatar, Badge, Button, Card, FIELD, Search, Segmented, Select } from ".
 import { Drawer, Field, FormModal, notify, useData } from "../kit";
 import {
   AGENTS, CHANNELS, CONVERSATIONS, DEALS, DEAL_STAGES, PLATFORMS, PLATFORM_ORDER, PRIORITIES, QUICK_REPLIES,
-  addNote, agentOf, assign, contactOf, createDeal, duplicatesOf, duration, expandShortcut, markRead, may, mergeContacts,
+  addNote, agentOf, assign, contactOf, createDeal, duplicatesOf, duration, fuller, expandShortcut, markRead, may, mergeContacts,
   orderTotal, ordersOf, reply, setHumanAgent, setPriority, setStatus, simulateInbound, slaOf, toggleTag, waitingSince, windowOf,
 } from "./data";
 import type { Conversation, DealStage, Message, Platform, Priority } from "./data";
@@ -1033,8 +1039,14 @@ export function InboxSection({ actingId, now }: { actingId: string; now: number 
             </Button>
           </div>
           <Select value={platform} onChange={setPlatform} options={[ALL, ...PLATFORM_ORDER.map((p) => PLATFORMS[p].name)]} className="w-full" />
-          <div className="-mx-1 overflow-x-auto px-1">
-            <Segmented options={VIEWS} value={view} onChange={(v) => setView(v as View)} counts={counts} />
+          <div>
+            <select className={FIELD + " w-full py-2"} value={view} onChange={(e) => setView(e.target.value as View)} aria-label="มุมมอง">
+              {VIEWS.map((v) => (
+                <option key={v} value={v}>
+                  {v} ({counts[v]})
+                </option>
+              ))}
+            </select>
           </div>
         </div>
         <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
@@ -1313,7 +1325,10 @@ function ContactPane({ c, actingId }: { c: Conversation; actingId: string }) {
   const [dealOpen, setDealOpen] = useState(false);
   if (!who) return null;
   const canManage = may(actingId, "ดูแลแชท");
-  const dups = duplicatesOf(who.id);
+  const dups = duplicatesOf(who.id).map((d) => {
+    const [keep, drop] = fuller(who, d) ? [who, d] : [d, who];
+    return { d, keep, drop };
+  });
   const orders = ordersOf(who.id);
   const deals = DEALS.filter((d) => d.contactId === who.id);
 
@@ -1371,7 +1386,7 @@ function ContactPane({ c, actingId }: { c: Conversation; actingId: string }) {
       {dups.length > 0 && (
         <Card title="อาจเป็นลูกค้าคนเดียวกัน">
           <ul className="space-y-2 px-4 py-3">
-            {dups.map((d) => (
+            {dups.map(({ d, keep, drop }) => (
               <li key={d.id} className="flex items-center gap-2 text-[12.5px]">
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium text-slate-800 dark:text-slate-100">{d.name}</div>
@@ -1381,11 +1396,11 @@ function ContactPane({ c, actingId }: { c: Conversation; actingId: string }) {
                   variant="secondary"
                   disabled={!canManage}
                   onClick={() => {
-                    mergeContacts(who.id, d.id, actingId);
-                    notify(\`รวม \${d.name} เข้ากับ \${who.name} แล้ว ย้อนได้ที่หน้าลูกค้า\`);
+                    mergeContacts(keep.id, drop.id, actingId);
+                    notify(\`รวม \${drop.name} เข้ากับ \${keep.name} แล้ว แยกกลับได้ที่หน้าลูกค้า\`);
                   }}
                 >
-                  รวม
+                  รวมเป็น {keep.name}
                 </Button>
               </li>
             ))}
@@ -1618,7 +1633,7 @@ import { MessageCircle, Undo2 } from "lucide-react";
 import { Badge, Button, Card, Search, Segmented, Select } from "../ui";
 import { DataTable, DetailModal, notify, useData } from "../kit";
 import type { Column } from "../kit";
-import { CONTACTS, CONVERSATIONS, ORDERS, PLATFORMS, SEGMENTS, contactOf, duplicatesOf, may, mergeContacts, orderTotal, ordersOf, unmergeContact } from "./data";
+import { CONTACTS, CONVERSATIONS, ORDERS, PLATFORMS, SEGMENTS, contactOf, duplicatesOf, fuller, may, mergeContacts, orderTotal, ordersOf, unmergeContact } from "./data";
 import type { Contact, Order, OrderStatus } from "./data";
 import { PlatformBadge, dayTime, focusChat } from "./bits";
 
@@ -1746,11 +1761,13 @@ export function ContactsSection({ actingId, onOpenInbox }: { actingId: string; o
                         variant="secondary"
                         disabled={!canManage}
                         onClick={() => {
-                          mergeContacts(open.id, d.id, actingId);
-                          notify(\`รวม \${d.name} เข้ากับ \${open.name} แล้ว\`);
+                          const [keep, drop] = fuller(open, d) ? [open, d] : [d, open];
+                          mergeContacts(keep.id, drop.id, actingId);
+                          setOpenId(keep.id);
+                          notify(\`รวม \${drop.name} เข้ากับ \${keep.name} แล้ว\`);
                         }}
                       >
-                        รวมเข้ารายชื่อนี้
+                        รวมเป็น {fuller(open, d) ? open.name : d.name}
                       </Button>
                     </li>
                   ))}
@@ -1897,6 +1914,9 @@ import { LINE, useLineSync } from "./line";
  * do follows their role, the way the prototype's menu did.
  */
 
+/** Who is working, kept while moving between sections (each section is its own page). */
+let acting = "a2";
+
 const TABS = ["กล่องข้อความรวม", "ลูกค้า", "ออเดอร์ Marketplace", "ข้อความตอบด่วน", "กฎแจกงานและ SLA", "ระบบอัตโนมัติ", "ตั้งค่าช่องทาง", "บันทึกประวัติ"];
 
 export default function ChScreen({ section, onOpenSection }: { section?: string; onOpenSection?: (index: number) => void }) {
@@ -1904,7 +1924,11 @@ export default function ChScreen({ section, onOpenSection }: { section?: string;
   useData();
   const now = useNow();
   const line = useLineSync();
-  const [actingId, setActingId] = useState("a2");
+  const [actingId, setActing] = useState(acting);
+  const setActingId = (id: string) => {
+    acting = id;
+    setActing(id);
+  };
   const me = agentOf(actingId)!;
   const openInbox = () => onOpenSection?.(0);
 

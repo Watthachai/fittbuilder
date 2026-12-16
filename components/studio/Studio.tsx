@@ -118,6 +118,9 @@ import OrgDnaPanel from "./OrgDnaPanel";
 import PhaseStepper from "./PhaseStepper";
 import PreviewPanel from "./PreviewPanel";
 import ShareModal from "./ShareModal";
+import LineConnect from "./LineConnect";
+import { LINE_LINK_PATH, lineLinkSource } from "@/lib/line/link";
+import type { LineLink } from "@/lib/line/link";
 import SkillPicker from "./SkillPicker";
 import WandComposer from "./WandComposer";
 import HistoryPanel from "./HistoryPanel";
@@ -415,6 +418,7 @@ export default function Studio({ projectId }: { projectId: string }) {
   const [system, setSystem] = useState<SystemView | null | undefined>(undefined);
   const [joiningSystem, setJoiningSystem] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [lineOpen, setLineOpen] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
   const [skillPickerOpen, setSkillPickerOpen] = useState(false);
   const [detectedSkillId, setDetectedSkillId] = useState<string | null>(null);
@@ -2262,6 +2266,18 @@ export default function Studio({ projectId }: { projectId: string }) {
     [boot, busy, persist, pushTerminal]
   );
 
+  /** Write the project's LINE link (or none) into the chat module's line-link.ts as a new, undoable version. */
+  const applyLineLink = useCallback(
+    (link: LineLink | null) => {
+      const current = projectRef.current;
+      if (!current?.files?.[LINE_LINK_PATH]) return;
+      const saved = persist(withHistory(current, { ...current.files, [LINE_LINK_PATH]: lineLinkSource(link) }));
+      pushTerminal(link ? `เชื่อม LINE OA ${link.name} ${link.basicId}` : "ยกเลิกการเชื่อม LINE OA");
+      void boot(saved.files!);
+    },
+    [boot, persist, pushTerminal]
+  );
+
   /** Put the system's look (B-01's frame files) into this module as a new, undoable version. */
   const applySystemLook = useCallback(
     (frame: ProjectFiles) => {
@@ -3077,6 +3093,7 @@ export default function Studio({ projectId }: { projectId: string }) {
           setScreensOpen(true);
         }}
         onTeamShare={isOwner ? () => setShareOpen(true) : undefined}
+        onConnectLine={!readOnly && project.files?.[LINE_LINK_PATH] !== undefined ? () => setLineOpen(true) : undefined}
         onRunnerSent={readOnly ? undefined : handleRunnerSent}
         system={system}
         onMakeSystem={readOnly ? undefined : () => void handleMakeSystem()}
@@ -3350,6 +3367,15 @@ export default function Studio({ projectId }: { projectId: string }) {
           onAdd={addPackage}
           onRemove={removePackage}
           onClose={() => setPackagesOpen(false)}
+        />
+      )}
+
+      {lineOpen && project.files?.[LINE_LINK_PATH] !== undefined && (
+        <LineConnect
+          projectId={project.id}
+          linkedInProject={!project.files[LINE_LINK_PATH].includes("LINE_LINK: LineLink | null = null;")}
+          onLink={applyLineLink}
+          onClose={() => setLineOpen(false)}
         />
       )}
 

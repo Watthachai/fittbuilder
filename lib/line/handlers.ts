@@ -2,7 +2,8 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { LineError } from "./platform";
 import type { LinePlatform } from "./platform";
 import { eventsOf, keyHash, newDemoKey, sendWay, verifySignature } from "./rules";
-import type { InboundEvent, LineLink } from "./rules";
+import type { InboundEvent } from "./rules";
+import type { LineLink } from "./link";
 
 /**
  * The work behind /api/line/**: connect an OA, take its webhooks, let the demo

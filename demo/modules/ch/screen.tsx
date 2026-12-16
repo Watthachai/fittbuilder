@@ -16,6 +16,9 @@ import { LINE, useLineSync } from "./line";
  * do follows their role, the way the prototype's menu did.
  */
 
+/** Who is working, kept while moving between sections (each section is its own page). */
+let acting = "a2";
+
 const TABS = ["กล่องข้อความรวม", "ลูกค้า", "ออเดอร์ Marketplace", "ข้อความตอบด่วน", "กฎแจกงานและ SLA", "ระบบอัตโนมัติ", "ตั้งค่าช่องทาง", "บันทึกประวัติ"];
 
 export default function ChScreen({ section, onOpenSection }: { section?: string; onOpenSection?: (index: number) => void }) {
@@ -23,7 +26,11 @@ export default function ChScreen({ section, onOpenSection }: { section?: string;
   useData();
   const now = useNow();
   const line = useLineSync();
-  const [actingId, setActingId] = useState("a2");
+  const [actingId, setActing] = useState(acting);
+  const setActingId = (id: string) => {
+    acting = id;
+    setActing(id);
+  };
   const me = agentOf(actingId)!;
   const openInbox = () => onOpenSection?.(0);
 

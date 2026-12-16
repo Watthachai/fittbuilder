@@ -228,3 +228,16 @@ describe("the Word file like the owner's v20", () => {
     expect(body).not.toContain("ราคาและเงื่อนไขการชำระเงิน");
   });
 });
+
+describe("the classic layout in the Word file", () => {
+  it("prints the proposal as before: no page 1, no page 3, the opening and the closing", async () => {
+    const d = story();
+    const both = { ...d, growth: newGrowth(d), context: "ทุกวันนี้จดในสมุด" };
+    const fresh = (await readWord(proposalDocx(both, quote, shots, art))).body;
+    expect(fresh).toContain("สิ่งที่เราได้รับฟังจากคุณมานี");
+    const classic = (await readWord(proposalDocx({ ...both, layout: "classic" }, quote, shots, art))).body;
+    expect(classic).not.toContain("สิ่งที่เราได้รับฟังจากคุณมานี");
+    expect(classic).not.toContain("ระบบเดียว ที่โตไปกับ");
+    expect(classic).toContain("ทุกวันนี้จดในสมุด");
+  });
+});

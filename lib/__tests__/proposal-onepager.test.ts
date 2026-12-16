@@ -132,3 +132,31 @@ describe("checks after writing", () => {
     expect(checks[0].text).toContain("สต็อก");
   });
 });
+
+/**
+ * "แบบเดิม": a team not used to the first page yet can keep the proposal as it
+ * was. Switching only hides page 1 (and page 3); what was written stays, so
+ * switching back brings it back.
+ */
+describe("the classic layout", () => {
+  it("is not the default for a new proposal", () => {
+    expect(newProposal("ร้านไม้ดี", "2026-12-01").layout).toBe("new");
+  });
+
+  it("is not what a proposal saved before the switch opens in", () => {
+    const old = { ...newProposal("ร้านไม้ดี", "2026-12-01") } as Record<string, unknown>;
+    delete old.layout;
+    expect(parseProposal(old, "2026-12-01")!.layout).toBe("new");
+  });
+
+  it("stays chosen once saved", () => {
+    expect(parseProposal({ ...doc(), layout: "classic" }, "2026-12-01")!.layout).toBe("classic");
+  });
+
+  it("prints no page 1, yet keeps what page 1 says", () => {
+    const classic = doc({ layout: "classic" });
+    expect(hasOnePager(classic)).toBe(false);
+    expect(classic.onePager.summary).not.toBe("");
+    expect(hasOnePager({ ...classic, layout: "new" })).toBe(true);
+  });
+});

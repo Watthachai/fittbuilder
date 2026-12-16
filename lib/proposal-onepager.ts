@@ -76,6 +76,8 @@ export function parseOnePager(v: unknown): OnePager {
 
 /** Page 1 prints once any of its body is written. */
 export function hasOnePager(doc: ProposalDoc): boolean {
+  // The classic layout prints the proposal as it was, whatever page 1 holds.
+  if (doc.layout === "classic") return false;
   const p = doc.onePager;
   return (
     p.summary.trim() !== "" ||

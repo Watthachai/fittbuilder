@@ -209,7 +209,15 @@ export interface ProposalDoc {
   review: StoredReview | null;
   /** Page 3, "ระบบเดียว ที่โตไปกับ{ลูกค้า}" (lib/proposal-growth); null prints none. */
   growth: GrowthPage | null;
+  /**
+   * "new" prints the first page (and page 3) once written; "classic" prints the
+   * proposal as it was before them, for a team not used to them yet. Switching
+   * hides, never deletes: page 1, page 3 and the facts stay on the document.
+   */
+  layout: ProposalLayout;
 }
+
+export type ProposalLayout = "new" | "classic";
 
 export const DEFAULT_CLOSING =
   "ทีมงานพร้อมนำเสนอระบบจริงและตอบข้อสงสัยเพิ่มเติม ก่อนเริ่มงานตามขอบเขตในเอกสารฉบับนี้";
@@ -270,6 +278,7 @@ export function newProposal(projectName: string, today: string): ProposalDoc {
     onePager: emptyOnePager(),
     review: null,
     growth: null,
+    layout: "new",
   };
 }
 
@@ -424,5 +433,7 @@ export function parseProposal(payload: unknown, fallbackDate: string): ProposalD
     onePager: parseOnePager(o.onePager),
     review: parseStoredReview(o.review),
     growth: parseGrowth(o.growth),
+    // Every proposal saved before the switch existed opens in the new layout.
+    layout: o.layout === "classic" ? "classic" : "new",
   };
 }

@@ -38,6 +38,7 @@ import ProposalFacts from "./ProposalFacts";
 import ProposalOnePager from "./ProposalOnePager";
 import ProposalGrowth from "./ProposalGrowth";
 import ProposalReview from "./ProposalReview";
+import ProposalLayoutTabs from "./ProposalLayoutTabs";
 import ProposalPrint from "./ProposalPrint";
 import DocPreview, { PreviewButton } from "./DocPreview";
 import QuoteBrandBar from "./QuoteBrandBar";
@@ -179,14 +180,16 @@ export default function Proposal({
     if (!doc || readOnly) return;
     // Confirmed facts turn the argument into the first page (spec 2026-12-13);
     // without them the argument is written as it always was.
-    const confirmed = isConfirmed(doc.facts);
+    // The classic layout writes the argument as it always was, whatever the facts say.
+    const classic = doc.layout === "classic";
+    const confirmed = !classic && isConfirmed(doc.facts);
     const story = hasOnePager(doc);
     const wantOnePager = confirmed && !story;
     const wantContext = !confirmed && !story && !doc.context.trim();
     const wantPoints = doc.points.every((p) => !p.problem.trim() && !p.feature.trim());
     const wantExcluded = !confirmed && doc.excluded.every((x) => !x.trim());
     const startedFacts = doc.facts.questions.length > 0 || doc.facts.drafts.length > 0 || doc.facts.version > 0;
-    if (!confirmed && !story && startedFacts) {
+    if (!classic && !confirmed && !story && startedFacts) {
       toast.info("ยืนยันข้อมูลจากการคุยกับลูกค้าก่อน หน้าแรกจึงเขียนได้", {
         description: "ส่วนอื่นของข้อเสนอจะเขียนตามเดิม",
       });
@@ -212,7 +215,8 @@ export default function Proposal({
           journey: steps.map(stepJourney).filter((j): j is string => j !== null),
           argument: wantOnePager || wantContext || wantPoints || wantExcluded,
           document: wantScreens,
-          facts: doc.facts,
+          // The route writes page 1 from confirmed facts; the classic layout sends none.
+          facts: classic ? undefined : doc.facts,
           modules: doc.modules.map((m) => m.name),
           customerName: doc.customerName,
           brandName: doc.brand.name,
@@ -402,6 +406,8 @@ export default function Proposal({
           </p>
         </div>
 
+        <ProposalLayoutTabs layout={doc.layout} onChange={(layout) => edit((d) => ({ ...d, layout }))} readOnly={readOnly} />
+
         <QuoteBrandBar
           brand={doc.brand}
           projectId={projectId}
@@ -490,8 +496,10 @@ export default function Proposal({
           </div>
         </div>
 
-        <ProposalFacts doc={doc} edit={edit} readOnly={readOnly} projectId={projectId} projectName={projectName} steps={steps} />
-        {(story || isConfirmed(doc.facts)) && <ProposalOnePager doc={doc} quote={quote} edit={edit} readOnly={readOnly} />}
+        {doc.layout === "new" && (
+          <ProposalFacts doc={doc} edit={edit} readOnly={readOnly} projectId={projectId} projectName={projectName} steps={steps} />
+        )}
+        {doc.layout === "new" && (story || isConfirmed(doc.facts)) && <ProposalOnePager doc={doc} quote={quote} edit={edit} readOnly={readOnly} />}
         {story && <ProposalGrowth doc={doc} edit={edit} readOnly={readOnly} />}
         {story && <ProposalReview doc={doc} quote={quote} edit={edit} readOnly={readOnly} projectId={projectId} />}
 

@@ -39,6 +39,18 @@ export const CHANGE_BADGE: Record<ChangeType, { label: string; className: string
 // Newest first. SemVer: fix → PATCH, feature → MINOR, breaking → MAJOR.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.141.1",
+    date: "2026-12-16",
+    title: "เชื่อม LINE OA ใช้งานได้จริง",
+    guide: "line-oa",
+    items: [
+      {
+        type: "fix",
+        text: "LINE ส่งข้อความเข้า และเดโมอ่านหรือตอบแชท LINE ได้แล้ว ใน 0.141.0 ระบบพาคำขอเหล่านี้ไปหน้าเข้าสู่ระบบ ทั้งที่ LINE และเดโมไม่ได้เข้าสู่ระบบ FITT Builder",
+      },
+    ],
+  },
+  {
     version: "0.141.0",
     date: "2026-12-16",
     title: "ระบบใหม่ในมาร์เก็ตเพลส: รวมแชทลูกค้า และเชื่อม LINE OA จริงได้",

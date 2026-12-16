@@ -44,6 +44,10 @@ const PUBLIC_PREFIXES = [
   // Receipt reading for the expense module: called from /erp and from a studio
   // project's preview, which carries no cookies. Quota-guarded in the route.
   "/api/erp/receipt-reading",
+  // Real LINE for the chat module: LINE posts webhooks, and a project's preview
+  // reads and replies — no cookies either way. Each route checks its own proof:
+  // LINE's signature, the demo key, or (for /api/line/connect) the signed-in editor.
+  "/api/line",
   // Backend-to-backend integrations (FITT Voice). They carry a service
   // credential, not a session; each route checks it before anything else.
   "/v1/integrations",

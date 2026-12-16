@@ -38,3 +38,13 @@ it("still sends a signed-out visitor elsewhere to /login", async () => {
   expect(r.status).toBe(307);
   expect(new URL(r.headers.get("location")!).pathname).toBe("/login");
 });
+
+// LINE calls the webhook and a project's preview reads and replies through the
+// demo routes; neither carries our cookies. Each route checks its own proof
+// (LINE's signature, the demo key, or the signed-in editor for /connect).
+it("lets LINE's webhook and a demo's LINE calls through signed out", async () => {
+  for (const path of ["/api/line/webhook/c-1", "/api/line/c-1/events?after=0", "/api/line/c-1/send", "/api/line/connect?project=p-1"]) {
+    const r = await visit(path);
+    expect(r.headers.get("location"), path).toBeNull();
+  }
+});

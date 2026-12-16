@@ -451,6 +451,92 @@ export interface Database {
         };
         Relationships: [];
       };
+      fittbuilder_line_channels: {
+        Row: {
+          id: string;
+          project_id: string;
+          bot_user_id: string;
+          bot_basic_id: string;
+          bot_name: string;
+          bot_picture: string | null;
+          channel_secret: string;
+          access_token: string;
+          key_hash: string;
+          connected_by: string | null;
+          connected_at: string;
+        };
+        Insert: {
+          id?: string;
+          project_id: string;
+          bot_user_id: string;
+          bot_basic_id: string;
+          bot_name: string;
+          bot_picture?: string | null;
+          channel_secret: string;
+          access_token: string;
+          key_hash: string;
+          connected_by?: string | null;
+          connected_at?: string;
+        };
+        Update: {
+          bot_name?: string;
+          bot_picture?: string | null;
+        };
+        Relationships: [];
+      };
+      fittbuilder_line_events: {
+        Row: {
+          id: number;
+          channel_id: string;
+          event_id: string | null;
+          direction: "in" | "out";
+          kind: "message" | "follow" | "unfollow";
+          line_user_id: string;
+          text: string;
+          reply_token: string | null;
+          reply_used_at: string | null;
+          happened_at: string;
+          created_at: string;
+        };
+        Insert: {
+          channel_id: string;
+          event_id?: string | null;
+          direction: "in" | "out";
+          kind: "message" | "follow" | "unfollow";
+          line_user_id: string;
+          text?: string;
+          reply_token?: string | null;
+          reply_used_at?: string | null;
+          happened_at: string;
+          created_at?: string;
+        };
+        Update: {
+          reply_used_at?: string | null;
+        };
+        Relationships: [];
+      };
+      fittbuilder_line_people: {
+        Row: {
+          channel_id: string;
+          line_user_id: string;
+          display_name: string;
+          picture_url: string | null;
+          fetched_at: string;
+        };
+        Insert: {
+          channel_id: string;
+          line_user_id: string;
+          display_name: string;
+          picture_url?: string | null;
+          fetched_at?: string;
+        };
+        Update: {
+          display_name?: string;
+          picture_url?: string | null;
+          fetched_at?: string;
+        };
+        Relationships: [];
+      };
       fittbuilder_integration_clients: {
         Row: {
           id: string;

@@ -2,6 +2,2505 @@
 // Source of truth: demo/modules/**. Run `npm run modules:sync` after changing it.
 
 export const MODULE_SOURCES: Record<string, string> = {
+  "ch/bits.tsx": `import { useEffect, useState } from "react";
+import { Badge } from "../ui";
+import { PLATFORMS, slaOf } from "./data";
+import type { Conversation, Platform } from "./data";
+
+/** The time, moved on every \`every\` ms, so countdowns and "เมื่อ … ที่แล้ว" stay true while a screen is open. */
+export function useNow(every = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), every);
+    return () => clearInterval(t);
+  }, [every]);
+  return now;
+}
+
+export function PlatformDot({ platform }: { platform: Platform }) {
+  return <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: PLATFORMS[platform].color }} aria-hidden />;
+}
+
+export function PlatformBadge({ platform, real }: { platform: Platform; real?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+      <PlatformDot platform={platform} />
+      {PLATFORMS[platform].name}
+      {real && <span className="text-emerald-600 dark:text-emerald-400">· จริง</span>}
+    </span>
+  );
+}
+
+export const clock = (at: number) => new Date(at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
+
+export const dayTime = (at: number) =>
+  new Date(at).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/** "เมื่อสักครู่", "12 นาที", "3 ชม.", "2 วัน" */
+export function since(at: number, now: number): string {
+  const m = Math.max(0, Math.round((now - at) / 60_000));
+  if (m < 1) return "เมื่อสักครู่";
+  if (m < 60) return \`\${m} นาที\`;
+  if (m < 24 * 60) return \`\${Math.floor(m / 60)} ชม.\`;
+  return \`\${Math.floor(m / (24 * 60))} วัน\`;
+}
+
+export function SlaBadge({ c, now }: { c: Conversation; now: number }) {
+  const s = slaOf(c, now);
+  return (
+    <Badge tone={s.tone} dot>
+      {s.text}
+    </Badge>
+  );
+}
+
+/* Which chat the inbox opens on when another screen sends someone there. */
+let focus: string | null = null;
+export const focusChat = (id: string) => {
+  focus = id;
+};
+export const takeFocus = (): string | null => {
+  const f = focus;
+  focus = null;
+  return f;
+};
+`,
+
+  "ch/data.ts": `import { commit } from "../kit";
+import { COMPANY } from "../company";
+
+/**
+ * รวมแชทลูกค้า — every customer chat from seven platforms in one place.
+ *
+ * Ported from a workspace member's omnichannel inbox prototype onto the kit.
+ * What it promised and this keeps: each platform's own reply window, a
+ * first-response clock, rules for who gets a new chat, automatic welcome and
+ * after-hours messages, one customer across channels (merge and undo), and a
+ * record of everything staff did — which the prototype only showed as five
+ * fixed samples.
+ *
+ * Unlike the rest of the demo this module runs on the real clock: an SLA in
+ * minutes and a 24-hour window mean nothing against a fixed date, and real LINE
+ * messages (line.ts) arrive now.
+ */
+
+/* ------------------------------------------------------------ platforms */
+
+export type Platform = "facebook" | "instagram" | "line" | "tiktok" | "tiktok_shop" | "shopee" | "lazada";
+
+export const PLATFORMS: Record<Platform, { name: string; color: string }> = {
+  line: { name: "LINE", color: "#06C755" },
+  facebook: { name: "Facebook", color: "#1877F2" },
+  instagram: { name: "Instagram", color: "#E4405F" },
+  tiktok: { name: "TikTok", color: "#111827" },
+  tiktok_shop: { name: "TikTok Shop", color: "#FE2C55" },
+  shopee: { name: "Shopee", color: "#EE4D2D" },
+  lazada: { name: "Lazada", color: "#0F146D" },
+};
+
+export const PLATFORM_ORDER: Platform[] = ["line", "facebook", "instagram", "tiktok", "tiktok_shop", "shopee", "lazada"];
+
+const H = 3_600_000;
+const MIN = 60_000;
+
+/**
+ * How long after the customer's last message each platform lets a business
+ * answer, and how long an answer may be. Meta's 24 hours (7 days with the
+ * HUMAN_AGENT tag on Facebook) is the rule people trip on most.
+ */
+const WINDOW: Record<Platform, { hours: number | null; maxChars: number; rule: string }> = {
+  line: { hours: null, maxChars: 5000, rule: "LINE ตอบได้ตลอดเวลา" },
+  tiktok_shop: { hours: null, maxChars: 1000, rule: "TikTok Shop ตอบได้ตลอดเวลา" },
+  facebook: { hours: 24, maxChars: 2000, rule: "Facebook ตอบได้ภายใน 24 ชม. หลังข้อความล่าสุดของลูกค้า (แท็ก HUMAN_AGENT ขยายได้ถึง 7 วัน)" },
+  instagram: { hours: 24, maxChars: 1000, rule: "Instagram ตอบได้ภายใน 24 ชม. หลังข้อความล่าสุดของลูกค้า" },
+  tiktok: { hours: 48, maxChars: 1000, rule: "TikTok ตอบได้ภายใน 48 ชม. หลังข้อความล่าสุดของลูกค้า" },
+  shopee: { hours: 7 * 24, maxChars: 600, rule: "Shopee ตอบได้ภายใน 7 วัน และไม่เกิน 600 ตัวอักษร" },
+  lazada: { hours: 30 * 24, maxChars: 1000, rule: "Lazada ตอบได้ภายใน 30 วัน" },
+};
+
+/* ------------------------------------------------------------------ people */
+
+export type Role = "ผู้ดูแลระบบ" | "หัวหน้าทีม" | "เจ้าหน้าที่" | "ผู้ดูอย่างเดียว";
+export const ROLES: Role[] = ["ผู้ดูแลระบบ", "หัวหน้าทีม", "เจ้าหน้าที่", "ผู้ดูอย่างเดียว"];
+
+export type Agent = { id: string; name: string; role: Role; team: string; status: "ออนไลน์" | "ไม่ว่าง" | "ออฟไลน์" };
+
+export const AGENTS: Agent[] = [
+  { id: "a1", name: "สมศักดิ์ ใจดี", role: "ผู้ดูแลระบบ", team: "ฝ่ายไอที", status: "ออนไลน์" },
+  { id: "a2", name: "วรรณา มีสุข", role: "หัวหน้าทีม", team: "ฝ่ายบริการลูกค้า", status: "ออนไลน์" },
+  { id: "a3", name: "ธนวัฒน์ แสงทอง", role: "เจ้าหน้าที่", team: "ทีมขายองค์กร", status: "ออนไลน์" },
+  { id: "a4", name: "พิมพ์ชนก ศรีงาม", role: "เจ้าหน้าที่", team: "ทีมขายออนไลน์", status: "ไม่ว่าง" },
+  { id: "a5", name: "อนุชา ทองดี", role: "เจ้าหน้าที่", team: "ทีมขายออนไลน์", status: "ออนไลน์" },
+  { id: "a6", name: "กาญจนา ใจเย็น", role: "ผู้ดูอย่างเดียว", team: "ฝ่ายบริหาร", status: "ออฟไลน์" },
+];
+
+export const agentOf = (id: string | null | undefined): Agent | undefined => AGENTS.find((a) => a.id === id);
+
+type Power = "ตอบ" | "ดูแลแชท" | "ตั้งค่า" | "ช่องทาง";
+const POWERS: Record<Role, Power[]> = {
+  ผู้ดูแลระบบ: ["ตอบ", "ดูแลแชท", "ตั้งค่า", "ช่องทาง"],
+  หัวหน้าทีม: ["ตอบ", "ดูแลแชท", "ตั้งค่า"],
+  เจ้าหน้าที่: ["ตอบ", "ดูแลแชท"],
+  ผู้ดูอย่างเดียว: [],
+};
+const REFUSAL: Record<Power, string> = {
+  ตอบ: "ผู้ดูอย่างเดียวตอบแชทไม่ได้",
+  ดูแลแชท: "ผู้ดูอย่างเดียวเปลี่ยนแชทไม่ได้",
+  ตั้งค่า: "เฉพาะหัวหน้าทีมหรือผู้ดูแลระบบที่แก้การตั้งค่านี้ได้",
+  ช่องทาง: "เฉพาะผู้ดูแลระบบที่เปิดปิดช่องทางได้",
+};
+
+/** What the person working may do — the screens disable what this says no to. */
+export const may = (agentId: string, power: Power): boolean => {
+  const a = agentOf(agentId);
+  return a !== undefined && POWERS[a.role].includes(power);
+};
+
+function actor(agentId: string, power: Power): Agent {
+  const a = agentOf(agentId);
+  if (!a) throw new Error("ไม่พบผู้ใช้งาน");
+  if (!POWERS[a.role].includes(power)) throw new Error(REFUSAL[power]);
+  return a;
+}
+
+/* ---------------------------------------------------------------- records */
+
+export type Segment = "ลูกค้าองค์กร" | "ลูกค้า SME" | "ลูกค้าออนไลน์" | "ตัวแทนจำหน่าย";
+export const SEGMENTS: Segment[] = ["ลูกค้าองค์กร", "ลูกค้า SME", "ลูกค้าออนไลน์", "ตัวแทนจำหน่าย"];
+
+export type Contact = {
+  id: string;
+  name: string;
+  company: string;
+  phone: string;
+  email: string;
+  segment: Segment;
+  tags: string[];
+  /** The person's id on each platform they wrote from. */
+  ids: { platform: Platform; userId: string }[];
+  /** Contacts merged into this one, kept whole so the merge can be undone. */
+  mergedFrom: Contact[];
+  /** A person who wrote to the connected LINE OA for real. */
+  real?: boolean;
+  picture?: string | null;
+};
+
+export type Channel = {
+  id: string;
+  platform: Platform;
+  account: string;
+  enabled: boolean;
+  state: "เชื่อมต่อแล้ว" | "รออนุมัติจากแพลตฟอร์ม" | "โทเคนใกล้หมดอายุ";
+  /** The LINE OA connected for real through FITT Builder. */
+  real?: boolean;
+};
+
+export type MessageState = "ส่งแล้ว" | "กำลังส่ง" | "ส่งไม่สำเร็จ";
+
+export type Message = {
+  id: string;
+  dir: "in" | "out" | "system";
+  text: string;
+  at: number;
+  /** Who sent an outgoing message: a person's name, or "ระบบอัตโนมัติ". */
+  by?: string;
+  /** Sent by an automation — it does not count as answering the customer. */
+  auto?: boolean;
+  /** Seen only by staff. */
+  note?: boolean;
+  state?: MessageState;
+  /** Why a real LINE send failed. */
+  failure?: string;
+  /** The event id on FITT Builder, for a real LINE message. */
+  lineEventId?: number;
+};
+
+export type ConversationStatus = "เปิด" | "รอลูกค้า" | "ปิดแล้ว";
+export const STATUSES: ConversationStatus[] = ["เปิด", "รอลูกค้า", "ปิดแล้ว"];
+export type Priority = "ต่ำ" | "ปกติ" | "สูง" | "ด่วน";
+export const PRIORITIES: Priority[] = ["ต่ำ", "ปกติ", "สูง", "ด่วน"];
+
+export type Conversation = {
+  id: string;
+  channelId: string;
+  platform: Platform;
+  contactId: string;
+  agentId: string | null;
+  status: ConversationStatus;
+  priority: Priority;
+  tags: string[];
+  messages: Message[];
+  openedAt: number;
+  /** When a person (not an automation) first answered. */
+  firstResponseAt: number | null;
+  unread: number;
+  humanAgentTag: boolean;
+  real?: boolean;
+  lineUserId?: string;
+};
+
+export type OrderStatus = "รอชำระ" | "รอจัดส่ง" | "จัดส่งแล้ว" | "สำเร็จ" | "ยกเลิก";
+export type Order = {
+  id: string;
+  platform: "shopee" | "lazada" | "tiktok_shop";
+  contactId: string;
+  status: OrderStatus;
+  items: { sku: string; name: string; qty: number; price: number }[];
+  tracking?: string;
+  createdAt: number;
+};
+
+export type QuickReply = { id: string; shortcut: string; title: string; category: string; text: string };
+
+export type Strategy = "วนตามคิว" | "คนที่งานน้อยที่สุด" | "ระบุคน";
+export const STRATEGIES: Strategy[] = ["วนตามคิว", "คนที่งานน้อยที่สุด", "ระบุคน"];
+export type Rule = { id: string; name: string; platforms: Platform[]; strategy: Strategy; agentIds: string[]; active: boolean; cursor: number };
+
+export type Automation = { id: string; name: string; kind: "ต้อนรับ" | "นอกเวลาทำการ" | "คำสำคัญ"; keyword?: string; text: string; active: boolean };
+
+export type DealStage = "เสนอราคา" | "ต่อรอง" | "ปิดการขาย" | "ไม่สำเร็จ";
+export const DEAL_STAGES: DealStage[] = ["เสนอราคา", "ต่อรอง", "ปิดการขาย", "ไม่สำเร็จ"];
+export type Deal = { id: string; contactId: string; conversationId: string; title: string; value: number; stage: DealStage; by: string; at: number };
+
+export type AuditAction =
+  | "ตอบแชท"
+  | "บันทึกภายใน"
+  | "มอบหมายแชท"
+  | "ปิดแชท"
+  | "เปลี่ยนสถานะแชท"
+  | "เปลี่ยนความสำคัญ"
+  | "ติดแท็ก"
+  | "ขยายเวลาตอบ"
+  | "รวมรายชื่อลูกค้า"
+  | "แยกรายชื่อลูกค้า"
+  | "สร้างดีล"
+  | "เปลี่ยนการตั้งค่า"
+  | "จำลองข้อความเข้า";
+export const AUDIT_ACTIONS: AuditAction[] = [
+  "ตอบแชท", "บันทึกภายใน", "มอบหมายแชท", "ปิดแชท", "เปลี่ยนสถานะแชท", "เปลี่ยนความสำคัญ", "ติดแท็ก", "ขยายเวลาตอบ",
+  "รวมรายชื่อลูกค้า", "แยกรายชื่อลูกค้า", "สร้างดีล", "เปลี่ยนการตั้งค่า", "จำลองข้อความเข้า",
+];
+export type AuditEntry = { id: string; at: number; actor: string; role: Role | "ระบบ"; action: AuditAction; target: string; detail: string };
+
+/* ------------------------------------------------------------- settings */
+
+export const SETTINGS = {
+  /** Minutes a customer may wait for the first human answer. */
+  firstResponseMinutes: 60,
+  /** Bangkok time, Monday to Friday. */
+  businessStart: "08:30",
+  businessEnd: "17:30",
+  businessDays: [1, 2, 3, 4, 5] as number[],
+};
+
+const minutesOf = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+};
+
+/** Whether a moment falls in business hours, in Bangkok time whatever the browser's zone. */
+export function inBusinessHours(at: number): boolean {
+  const bkk = new Date(at + 7 * H);
+  if (!SETTINGS.businessDays.includes(bkk.getUTCDay())) return false;
+  const m = bkk.getUTCHours() * 60 + bkk.getUTCMinutes();
+  return m >= minutesOf(SETTINGS.businessStart) && m < minutesOf(SETTINGS.businessEnd);
+}
+
+/* ---------------------------------------------------------------- sample */
+
+const T0 = Date.now();
+const ago = (minutes: number) => T0 - minutes * MIN;
+let idSeq = 0;
+const nextId = (p: string) => \`\${p}-\${(++idSeq).toString(36)}\`;
+
+export const CHANNELS: Channel[] = [
+  { id: "ch-line", platform: "line", account: "LINE OA @tuaiyang", enabled: true, state: "เชื่อมต่อแล้ว" },
+  { id: "ch-fb", platform: "facebook", account: "เพจ ตัวอย่างอุตสาหกรรม", enabled: true, state: "เชื่อมต่อแล้ว" },
+  { id: "ch-ig", platform: "instagram", account: "@tuaiyang.industrial", enabled: true, state: "โทเคนใกล้หมดอายุ" },
+  { id: "ch-tiktok", platform: "tiktok", account: "@tuaiyang.tools", enabled: true, state: "เชื่อมต่อแล้ว" },
+  { id: "ch-ttshop", platform: "tiktok_shop", account: "TikTok Shop ตัวอย่างเครื่องมือช่าง", enabled: true, state: "รออนุมัติจากแพลตฟอร์ม" },
+  { id: "ch-shopee", platform: "shopee", account: "Shopee ร้านตัวอย่างอุตสาหกรรม", enabled: true, state: "เชื่อมต่อแล้ว" },
+  { id: "ch-lazada", platform: "lazada", account: "Lazada ตัวอย่างอุตสาหกรรม", enabled: true, state: "เชื่อมต่อแล้ว" },
+];
+
+export const CONTACTS: Contact[] = [
+  { id: "c1", name: "คุณวิชัย ศรีสวัสดิ์", company: "บจก. ไทยเมทัลเวิร์ค", phone: "081-234-5671", email: "wichai@thaimetalwork.example", segment: "ลูกค้าองค์กร", tags: ["ลูกค้าประจำ"], ids: [{ platform: "line", userId: "line-c1" }], mergedFrom: [] },
+  { id: "c2", name: "คุณปวีณา นาคสุข", company: "หจก. พีเอ็น ซัพพลาย", phone: "089-765-4320", email: "paweena@pnsupply.example", segment: "ตัวแทนจำหน่าย", tags: ["ตัวแทน"], ids: [{ platform: "line", userId: "line-c2" }], mergedFrom: [] },
+  { id: "c3", name: "คุณธีรพงษ์ วงศ์ใหญ่", company: "บมจ. สยามออโต้พาร์ท", phone: "086-111-2233", email: "theerapong@siamautopart.example", segment: "ลูกค้าองค์กร", tags: ["โครงการ"], ids: [{ platform: "facebook", userId: "fb-c3" }], mergedFrom: [] },
+  { id: "c4", name: "คุณอรอุมา แก้วมณี", company: "", phone: "092-345-6789", email: "", segment: "ลูกค้าออนไลน์", tags: [], ids: [{ platform: "shopee", userId: "shp-c4" }], mergedFrom: [] },
+  { id: "c5", name: "คุณจิรายุ ปัญญาดี", company: "", phone: "095-678-1234", email: "", segment: "ลูกค้าออนไลน์", tags: [], ids: [{ platform: "lazada", userId: "lzd-c5" }], mergedFrom: [] },
+  { id: "c6", name: "คุณสุนิสา พรหมมา", company: "ร้านสุนิสาการช่าง", phone: "083-222-3344", email: "sunisa.shop@mail.example", segment: "ลูกค้า SME", tags: [], ids: [{ platform: "instagram", userId: "ig-c6" }], mergedFrom: [] },
+  { id: "c7", name: "คุณเกียรติศักดิ์ บุญมา", company: "", phone: "084-555-6677", email: "", segment: "ลูกค้าออนไลน์", tags: [], ids: [{ platform: "tiktok", userId: "tt-c7" }], mergedFrom: [] },
+  { id: "c8", name: "คุณมยุรี สายทอง", company: "", phone: "087-444-1212", email: "", segment: "ลูกค้าออนไลน์", tags: [], ids: [{ platform: "tiktok_shop", userId: "tts-c8" }], mergedFrom: [] },
+  { id: "c9", name: "Wichai S.", company: "", phone: "0812345671", email: "", segment: "ลูกค้าออนไลน์", tags: [], ids: [{ platform: "facebook", userId: "fb-c9" }], mergedFrom: [] },
+  { id: "c10", name: "คุณภานุวัฒน์ คงดี", company: "บจก. เอ็นจิเนียริ่ง โปร", phone: "082-909-1010", email: "panuwat@engpro.example", segment: "ลูกค้า SME", tags: [], ids: [{ platform: "line", userId: "line-c10" }], mergedFrom: [] },
+  { id: "c11", name: "คุณศิริพร ทองคำ", company: "", phone: "091-121-3434", email: "", segment: "ลูกค้าออนไลน์", tags: ["ซื้อซ้ำ"], ids: [{ platform: "shopee", userId: "shp-c11" }], mergedFrom: [] },
+  { id: "c12", name: "คุณกมล รัตนวงศ์", company: "บจก. กรีนแพ็ค", phone: "088-787-8989", email: "kamol@greenpack.example", segment: "ลูกค้าองค์กร", tags: [], ids: [{ platform: "instagram", userId: "ig-c12" }], mergedFrom: [] },
+];
+
+export const contactOf = (id: string): Contact | undefined => CONTACTS.find((c) => c.id === id);
+
+type Seed = [dir: "in" | "out" | "system", minutesAgo: number, text: string, by?: string];
+
+function seedChat(id: string, channelId: string, contactId: string, agentId: string | null, status: ConversationStatus, priority: Priority, tags: string[], lines: Seed[], unread = 0): Conversation {
+  const platform = CHANNELS.find((c) => c.id === channelId)!.platform;
+  const messages: Message[] = lines.map(([dir, m, text, by]) => ({
+    id: nextId("m"),
+    dir,
+    text,
+    at: ago(m),
+    by: dir === "out" ? (by ?? agentOf(agentId)?.name) : undefined,
+    state: dir === "out" ? "ส่งแล้ว" : undefined,
+  }));
+  const firstOut = messages.find((m) => m.dir === "out");
+  return { id, channelId, platform, contactId, agentId, status, priority, tags, messages, openedAt: messages[0].at, firstResponseAt: firstOut?.at ?? null, unread, humanAgentTag: false };
+}
+
+export const CONVERSATIONS: Conversation[] = [
+  seedChat("v1", "ch-line", "c1", "a3", "เปิด", "สูง", ["ขอใบเสนอราคา"], [["in", 12, "สวัสดีครับ ต้องการสั่งถุงมือนิรภัยแบบเคลือบไนไตรล์ 500 คู่ ขอใบเสนอราคาได้ไหมครับ"]], 1),
+  seedChat("v2", "ch-fb", "c3", "a3", "เปิด", "ปกติ", ["จัดส่ง"], [
+    ["in", 60 * 31, "สอบถามครับ หมวกนิรภัยสีขาว 120 ใบ ส่งถึงระยองได้ภายในสัปดาห์หน้าไหมครับ"],
+    ["out", 60 * 31 - 25, "ส่งได้ครับ รถของบริษัทเข้าระยองทุกวันพฤหัส ขอที่อยู่จัดส่งด้วยนะครับ"],
+    ["in", 60 * 30, "นิคมอุตสาหกรรมอีสเทิร์นซีบอร์ด อาคาร C ครับ ขอใบกำกับภาษีเต็มรูปด้วย"],
+  ]),
+  seedChat("v3", "ch-shopee", "c4", null, "เปิด", "ด่วน", ["ติดตามพัสดุ"], [["in", 95, "สั่งรองเท้าเซฟตี้ไปเมื่อวาน ยังไม่ได้เลขพัสดุเลยค่ะ ต้องใช้วันจันทร์"]], 1),
+  seedChat("v4", "ch-lazada", "c5", "a4", "รอลูกค้า", "ปกติ", [], [
+    ["in", 180, "สว่านไร้สายรุ่นนี้มีแบตสำรองแถมไหมครับ"],
+    ["out", 172, "มีแบตแถม 1 ก้อนครับ และรับประกัน 1 ปีเต็มครับ"],
+  ]),
+  seedChat("v5", "ch-ig", "c6", "a4", "เปิด", "ปกติ", ["ขอแคตตาล็อก"], [["in", 40, "รบกวนขอแคตตาล็อกอุปกรณ์เซฟตี้ทั้งหมดหน่อยค่ะ จะเอาไปเปิดหน้าร้าน"]], 2),
+  seedChat("v6", "ch-tiktok", "c7", "a5", "เปิด", "ปกติ", [], [
+    ["in", 60 * 47, "เห็นคลิปสายรัดพลาสติก มีขนาด 12 นิ้วไหมครับ"],
+    ["out", 60 * 47 - 30, "มีครับ แพ็กละ 100 เส้น ราคา 89 บาทครับ"],
+    ["in", 60 * 46, "เอา 10 แพ็กครับ ส่งเก็บเงินปลายทางได้ไหม"],
+  ], 1),
+  seedChat("v7", "ch-ttshop", "c8", "a5", "ปิดแล้ว", "ต่ำ", [], [
+    ["in", 60 * 26, "ได้รับของแล้วนะคะ แพ็กมาดีมาก"],
+    ["out", 60 * 26 - 8, "ขอบคุณมากครับ ฝากรีวิวให้ร้านด้วยนะครับ"],
+  ]),
+  seedChat("v8", "ch-fb", "c9", null, "เปิด", "ปกติ", [], [["in", 25, "ขอราคาส่งถุงมือไนไตรล์หน่อยครับ ซื้อประจำทาง LINE อยู่แล้ว"]], 1),
+  seedChat("v9", "ch-line", "c10", "a3", "รอลูกค้า", "สูง", ["ขอใบเสนอราคา"], [
+    ["in", 60 * 5, "ขอราคาน้ำมันหล่อลื่นอุตสาหกรรม ถัง 18 ลิตร 20 ถังครับ"],
+    ["out", 60 * 5 - 95, "ส่งใบเสนอราคาเลขที่ QT-2612-0042 ให้ทางอีเมลแล้วครับ ยืนราคา 15 วัน"],
+  ]),
+  seedChat("v10", "ch-shopee", "c11", "a4", "เปิด", "ปกติ", [], [
+    ["in", 75, "เทปพันเกลียวที่สั่งมาได้ 8 ม้วน แต่สั่ง 10 ม้วนค่ะ"],
+  ], 1),
+  seedChat("v11", "ch-line", "c2", "a3", "รอลูกค้า", "ปกติ", ["ตัวแทน"], [
+    ["in", 60 * 20, "เดือนนี้มีโปรสำหรับตัวแทนไหมคะ"],
+    ["out", 60 * 20 - 15, "มีค่ะ ซื้อครบ 30,000 บาทลดเพิ่ม 5% ถึงสิ้นเดือนค่ะ"],
+  ]),
+  seedChat("v12", "ch-ig", "c12", "a5", "เปิด", "สูง", [], [["in", 70, "บริษัทต้องการถุงมือกันบาดระดับ 5 จำนวน 2,000 คู่ ขอนัดคุยรายละเอียดได้ไหมคะ"]], 1),
+];
+
+export const conversationOf = (id: string): Conversation | undefined => CONVERSATIONS.find((c) => c.id === id);
+
+export const ORDERS: Order[] = [
+  { id: "SHP-26120418", platform: "shopee", contactId: "c4", status: "รอจัดส่ง", items: [{ sku: "SF-SH-42", name: "รองเท้าเซฟตี้หัวเหล็ก เบอร์ 42", qty: 1, price: 890 }], createdAt: ago(60 * 22) },
+  { id: "SHP-26120301", platform: "shopee", contactId: "c11", status: "จัดส่งแล้ว", items: [{ sku: "TP-PTFE-12", name: "เทปพันเกลียว 12 มม.", qty: 10, price: 25 }], tracking: "TH0412335871", createdAt: ago(60 * 50) },
+  { id: "LZD-88214503", platform: "lazada", contactId: "c5", status: "รอชำระ", items: [{ sku: "DR-18V", name: "สว่านไร้สาย 18V พร้อมแบต 2 ก้อน", qty: 1, price: 2590 }], createdAt: ago(200) },
+  { id: "TTS-55120077", platform: "tiktok_shop", contactId: "c8", status: "สำเร็จ", items: [{ sku: "CT-12-100", name: "สายรัดพลาสติก 12 นิ้ว (100 เส้น)", qty: 3, price: 89 }], tracking: "KEX9921045", createdAt: ago(60 * 72) },
+  { id: "SHP-26112876", platform: "shopee", contactId: "c11", status: "สำเร็จ", items: [{ sku: "GL-NIT-M", name: "ถุงมือไนไตรล์ ไซซ์ M (50 คู่)", qty: 2, price: 320 }], tracking: "TH0398112245", createdAt: ago(60 * 24 * 12) },
+  { id: "LZD-88190012", platform: "lazada", contactId: "c5", status: "ยกเลิก", items: [{ sku: "HM-WH", name: "หมวกนิรภัย สีขาว", qty: 2, price: 159 }], createdAt: ago(60 * 24 * 9) },
+];
+
+export const ordersOf = (contactId: string) => ORDERS.filter((o) => o.contactId === contactId).sort((a, b) => b.createdAt - a.createdAt);
+export const orderTotal = (o: Order) => o.items.reduce((n, i) => n + i.qty * i.price, 0);
+
+export const QUICK_REPLIES: QuickReply[] = [
+  { id: "q1", shortcut: "/greeting", title: "ทักทาย", category: "ทั่วไป", text: \`สวัสดีค่ะ \${COMPANY.name} ยินดีให้บริการค่ะ สอบถามสินค้าตัวไหนได้เลยนะคะ\` },
+  { id: "q2", shortcut: "/quote", title: "ขอข้อมูลออกใบเสนอราคา", category: "งานขาย", text: "รบกวนแจ้งชื่อบริษัท เลขผู้เสียภาษี ที่อยู่ สินค้าและจำนวนที่ต้องการ เจ้าหน้าที่จะส่งใบเสนอราคาให้ภายในวันนี้ค่ะ" },
+  { id: "q3", shortcut: "/tracking", title: "แจ้งเลขพัสดุ", category: "จัดส่ง", text: "จัดส่งแล้วค่ะ เลขพัสดุคือ [เลขพัสดุ] ติดตามได้ที่หน้าคำสั่งซื้อในแอปค่ะ" },
+  { id: "q4", shortcut: "/invoice", title: "ขอใบกำกับภาษีเต็มรูป", category: "บัญชี", text: "ขอชื่อบริษัท เลขผู้เสียภาษี 13 หลัก สาขา และที่อยู่ตามภ.พ.20 เพื่อออกใบกำกับภาษีเต็มรูปค่ะ" },
+  { id: "q5", shortcut: "/thanks", title: "ขอบคุณหลังปิดการขาย", category: "ทั่วไป", text: "ขอบคุณที่สั่งซื้อนะคะ หากมีปัญหาการใช้งาน ทักแชทนี้ได้ตลอดค่ะ" },
+];
+
+/** A message that is exactly a shortcut becomes the reply it stands for. */
+export function expandShortcut(text: string): string | null {
+  const t = text.trim();
+  if (!t.startsWith("/")) return null;
+  return QUICK_REPLIES.find((q) => q.shortcut === t)?.text ?? null;
+}
+
+export const RULES: Rule[] = [
+  { id: "r1", name: "LINE ไปทีมขายองค์กร", platforms: ["line"], strategy: "ระบุคน", agentIds: ["a3"], active: true, cursor: 0 },
+  { id: "r2", name: "Marketplace ไปคนที่งานน้อยที่สุดในทีมขายออนไลน์", platforms: ["shopee", "lazada", "tiktok_shop"], strategy: "คนที่งานน้อยที่สุด", agentIds: ["a4", "a5"], active: true, cursor: 0 },
+  { id: "r3", name: "Facebook และ Instagram วนตามคิว", platforms: ["facebook", "instagram"], strategy: "วนตามคิว", agentIds: ["a3", "a4", "a5"], active: true, cursor: 0 },
+  { id: "r4", name: "TikTok วนตามคิวทีมขายออนไลน์", platforms: ["tiktok"], strategy: "วนตามคิว", agentIds: ["a4", "a5"], active: true, cursor: 0 },
+];
+
+export const AUTOMATIONS: Automation[] = [
+  { id: "w1", name: "ข้อความต้อนรับ", kind: "ต้อนรับ", text: "สวัสดีค่ะ ขอบคุณที่ติดต่อเรา เจ้าหน้าที่จะตอบกลับภายใน 1 ชั่วโมงในเวลาทำการค่ะ", active: true },
+  { id: "w2", name: "ข้อความนอกเวลาทำการ", kind: "นอกเวลาทำการ", text: "ขณะนี้อยู่นอกเวลาทำการ (จันทร์–ศุกร์ 08:30–17:30) เจ้าหน้าที่จะติดต่อกลับในวันทำการถัดไปค่ะ", active: true },
+  { id: "w3", name: "ตอบคำว่า ราคา", kind: "คำสำคัญ", keyword: "ราคา", text: "แจ้งชื่อสินค้าและจำนวนที่ต้องการได้เลยค่ะ เจ้าหน้าที่จะส่งราคาให้โดยเร็วค่ะ", active: false },
+];
+
+export const DEALS: Deal[] = [
+  { id: "D-001", contactId: "c10", conversationId: "v9", title: "น้ำมันหล่อลื่นอุตสาหกรรม 20 ถัง", value: 64_000, stage: "เสนอราคา", by: "ธนวัฒน์ แสงทอง", at: ago(60 * 3) },
+];
+
+export const AUDIT: AuditEntry[] = [
+  { id: "au-1", at: ago(60 * 26), actor: "อนุชา ทองดี", role: "เจ้าหน้าที่", action: "ปิดแชท", target: "แชท v7 · คุณมยุรี สายทอง", detail: "ลูกค้าได้รับของแล้ว" },
+  { id: "au-2", at: ago(60 * 24), actor: "วรรณา มีสุข", role: "หัวหน้าทีม", action: "เปลี่ยนการตั้งค่า", target: "กฎ Facebook และ Instagram วนตามคิว", detail: "เพิ่มธนวัฒน์ แสงทอง เข้าคิว" },
+  { id: "au-3", at: ago(60 * 5 - 95), actor: "ธนวัฒน์ แสงทอง", role: "เจ้าหน้าที่", action: "ตอบแชท", target: "แชท v9 · คุณภานุวัฒน์ คงดี", detail: "ส่งใบเสนอราคา QT-2612-0042" },
+  { id: "au-4", at: ago(60 * 3), actor: "ธนวัฒน์ แสงทอง", role: "เจ้าหน้าที่", action: "สร้างดีล", target: "คุณภานุวัฒน์ คงดี", detail: "น้ำมันหล่อลื่นอุตสาหกรรม 20 ถัง · 64,000 บาท" },
+];
+
+/* ------------------------------------------------------------- the rules */
+
+const lastInboundAt = (c: Conversation): number => {
+  for (let i = c.messages.length - 1; i >= 0; i--) if (c.messages[i].dir === "in") return c.messages[i].at;
+  return c.openedAt;
+};
+
+export type Window = { open: boolean; closesAt: number | null; maxChars: number; rule: string; reason?: string };
+
+/** Whether the business may still answer on this platform, until when, and how long an answer may be. */
+export function windowOf(c: Conversation, now = Date.now()): Window {
+  const w = WINDOW[c.platform];
+  const hours = c.platform === "facebook" && c.humanAgentTag ? 7 * 24 : w.hours;
+  if (hours === null) return { open: true, closesAt: null, maxChars: w.maxChars, rule: w.rule };
+  const closesAt = lastInboundAt(c) + hours * H;
+  const open = now < closesAt;
+  const label = hours >= 48 && hours % 24 === 0 ? \`\${hours / 24} วัน\` : \`\${hours} ชม.\`;
+  return {
+    open,
+    closesAt,
+    maxChars: w.maxChars,
+    rule: w.rule,
+    reason: open ? undefined : \`เกินเวลาตอบ \${label} ของ \${PLATFORMS[c.platform].name} แล้ว ตอบได้อีกเมื่อลูกค้าทักเข้ามาใหม่\`,
+  };
+}
+
+/** "45 นาที", "1 ชม. 15 นาที", "3 ชม." */
+export function duration(ms: number): string {
+  const m = Math.max(0, Math.round(ms / MIN));
+  if (m < 60) return \`\${m} นาที\`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? \`\${h} ชม. \${m % 60} นาที\` : \`\${h} ชม.\`;
+}
+
+/** The customer's oldest message no person has answered yet, or null. */
+export function waitingSince(c: Conversation): number | null {
+  let since: number | null = null;
+  for (const m of c.messages) {
+    if (m.dir === "in") since ??= m.at;
+    else if (m.dir === "out" && !m.auto && !m.note) since = null;
+  }
+  return since;
+}
+
+export type Sla = { state: "รอตอบ" | "เกินเวลา" | "ตอบแล้ว" | "ตอบช้า"; text: string; tone: "ok" | "warn" | "bad" | "idle" };
+
+/** The first-response clock: counting down, over, or how fast the first answer came. */
+export function slaOf(c: Conversation, now = Date.now()): Sla {
+  const limit = SETTINGS.firstResponseMinutes * MIN;
+  const since = waitingSince(c);
+  if (since !== null && c.status !== "ปิดแล้ว") {
+    const waited = now - since;
+    if (waited <= limit) return { state: "รอตอบ", text: \`เหลือ \${duration(limit - waited)}\`, tone: limit - waited <= 15 * MIN ? "warn" : "idle" };
+    return { state: "เกินเวลา", text: \`เกิน \${duration(waited - limit)}\`, tone: "bad" };
+  }
+  if (c.firstResponseAt === null) return { state: "ตอบแล้ว", text: "ไม่มีข้อความรอตอบ", tone: "idle" };
+  const took = c.firstResponseAt - c.openedAt;
+  return took <= limit ? { state: "ตอบแล้ว", text: \`ตอบใน \${duration(took)}\`, tone: "ok" } : { state: "ตอบช้า", text: \`ตอบช้า \${duration(took)}\`, tone: "warn" };
+}
+
+/* ------------------------------------------------------------ the trail */
+
+function log(who: Agent | "ระบบ", action: AuditAction, target: string, detail: string, at = Date.now()) {
+  AUDIT.push({
+    id: nextId("au"),
+    at,
+    actor: who === "ระบบ" ? "ระบบอัตโนมัติ" : who.name,
+    role: who === "ระบบ" ? "ระบบ" : who.role,
+    action,
+    target,
+    detail,
+  });
+}
+
+const chatLabel = (c: Conversation) => \`แชท \${c.id} · \${contactOf(c.contactId)?.name ?? "ลูกค้า"}\`;
+
+function chat(id: string): Conversation {
+  const c = conversationOf(id);
+  if (!c) throw new Error("ไม่พบแชทนี้");
+  return c;
+}
+
+/* --------------------------------------------------------------- actions */
+
+/**
+ * A person answers. Refused outside the platform's window, over its length,
+ * or for someone who may only look. On the real LINE OA the message starts as
+ * "กำลังส่ง" and line.ts settles it.
+ */
+export function reply(conversationId: string, text: string, agentId: string, now = Date.now()): Message {
+  const who = actor(agentId, "ตอบ");
+  const c = chat(conversationId);
+  const body = text.trim();
+  if (!body) throw new Error("พิมพ์ข้อความก่อนส่ง");
+  const w = windowOf(c, now);
+  if (!w.open) throw new Error(w.reason);
+  if (body.length > w.maxChars) throw new Error(\`\${PLATFORMS[c.platform].name} รับข้อความได้ไม่เกิน \${w.maxChars.toLocaleString("th-TH")} ตัวอักษร\`);
+  return commit(() => {
+    const m: Message = { id: nextId("m"), dir: "out", text: body, at: now, by: who.name, state: c.real ? "กำลังส่ง" : "ส่งแล้ว" };
+    c.messages.push(m);
+    c.firstResponseAt ??= now;
+    c.unread = 0;
+    if (c.status === "เปิด") c.status = "รอลูกค้า";
+    log(who, "ตอบแชท", chatLabel(c), body.length > 60 ? \`\${body.slice(0, 60)}…\` : body, now);
+    return m;
+  });
+}
+
+/** Opening a chat reads it: the unread count goes. Not an action anyone needs a record of. */
+export function markRead(conversationId: string) {
+  const c = conversationOf(conversationId);
+  if (!c || c.unread === 0) return;
+  commit(() => {
+    c.unread = 0;
+  });
+}
+
+/** A note only staff see. It does not answer the customer. */
+export function addNote(conversationId: string, text: string, agentId: string, now = Date.now()) {
+  const who = actor(agentId, "ดูแลแชท");
+  const c = chat(conversationId);
+  const body = text.trim();
+  if (!body) throw new Error("พิมพ์บันทึกก่อน");
+  commit(() => {
+    c.messages.push({ id: nextId("m"), dir: "out", text: body, at: now, by: who.name, note: true });
+    log(who, "บันทึกภายใน", chatLabel(c), body.slice(0, 60), now);
+  });
+}
+
+export function assign(conversationId: string, toAgentId: string | null, agentId: string) {
+  const who = actor(agentId, "ดูแลแชท");
+  const c = chat(conversationId);
+  commit(() => {
+    c.agentId = toAgentId;
+    log(who, "มอบหมายแชท", chatLabel(c), toAgentId ? \`ให้ \${agentOf(toAgentId)?.name}\` : "ยกเลิกผู้รับผิดชอบ");
+  });
+}
+
+export function setStatus(conversationId: string, status: ConversationStatus, agentId: string) {
+  const who = actor(agentId, "ดูแลแชท");
+  const c = chat(conversationId);
+  commit(() => {
+    const from = c.status;
+    c.status = status;
+    if (status === "ปิดแล้ว") c.unread = 0;
+    log(who, status === "ปิดแล้ว" ? "ปิดแชท" : "เปลี่ยนสถานะแชท", chatLabel(c), \`\${from} → \${status}\`);
+  });
+}
+
+export function setPriority(conversationId: string, priority: Priority, agentId: string) {
+  const who = actor(agentId, "ดูแลแชท");
+  const c = chat(conversationId);
+  commit(() => {
+    const from = c.priority;
+    c.priority = priority;
+    log(who, "เปลี่ยนความสำคัญ", chatLabel(c), \`\${from} → \${priority}\`);
+  });
+}
+
+export function toggleTag(conversationId: string, tag: string, agentId: string) {
+  const who = actor(agentId, "ดูแลแชท");
+  const c = chat(conversationId);
+  const t = tag.trim();
+  if (!t) return;
+  commit(() => {
+    const on = !c.tags.includes(t);
+    c.tags = on ? [...c.tags, t] : c.tags.filter((x) => x !== t);
+    log(who, "ติดแท็ก", chatLabel(c), on ? \`เพิ่ม "\${t}"\` : \`เอา "\${t}" ออก\`);
+  });
+}
+
+/** Facebook's HUMAN_AGENT tag: a person may answer up to 7 days after the customer's last message. */
+export function setHumanAgent(conversationId: string, on: boolean, agentId: string) {
+  const who = actor(agentId, "ดูแลแชท");
+  const c = chat(conversationId);
+  if (c.platform !== "facebook") throw new Error("แท็ก HUMAN_AGENT ใช้ได้กับ Facebook เท่านั้น");
+  commit(() => {
+    c.humanAgentTag = on;
+    log(who, "ขยายเวลาตอบ", chatLabel(c), on ? "เปิดแท็ก HUMAN_AGENT (ตอบได้ 7 วัน)" : "ปิดแท็ก HUMAN_AGENT");
+  });
+}
+
+function routeOf(platform: Platform): Rule | undefined {
+  return RULES.find((r) => r.active && r.platforms.includes(platform) && r.agentIds.length > 0);
+}
+
+const openLoad = (agentId: string) => CONVERSATIONS.filter((c) => c.agentId === agentId && c.status !== "ปิดแล้ว").length;
+
+/** Who a new chat goes to under the platform's rule, or nobody when no rule is on. */
+function pickAgent(platform: Platform): string | null {
+  const rule = routeOf(platform);
+  if (!rule) return null;
+  if (rule.strategy === "ระบุคน") return rule.agentIds[0];
+  if (rule.strategy === "คนที่งานน้อยที่สุด") return [...rule.agentIds].sort((a, b) => openLoad(a) - openLoad(b))[0];
+  const id = rule.agentIds[rule.cursor % rule.agentIds.length];
+  rule.cursor += 1;
+  return id;
+}
+
+function automaticReplies(c: Conversation, text: string, isNew: boolean, at: number) {
+  if (c.real) return; // the OA answers its own greeting on LINE; a demo repeating it would only show here
+  const say = (a: Automation) => c.messages.push({ id: nextId("m"), dir: "out", text: a.text, at: at + 1000, by: "ระบบอัตโนมัติ", auto: true, state: "ส่งแล้ว" });
+  const on = (kind: Automation["kind"]) => AUTOMATIONS.filter((a) => a.active && a.kind === kind);
+  if (!inBusinessHours(at)) on("นอกเวลาทำการ").slice(0, 1).forEach(say);
+  else if (isNew) on("ต้อนรับ").slice(0, 1).forEach(say);
+  for (const a of on("คำสำคัญ")) if (a.keyword && text.includes(a.keyword)) say(a);
+}
+
+/**
+ * A customer writes. Into their open chat on that channel, or a new one routed
+ * by the rules and greeted by the automations.
+ */
+export function receive(contactId: string, channelId: string, text: string, at = Date.now()): Conversation {
+  const channel = CHANNELS.find((c) => c.id === channelId);
+  if (!channel) throw new Error("ไม่พบช่องทางนี้");
+  return commit(() => {
+    let c = CONVERSATIONS.find((x) => x.contactId === contactId && x.channelId === channelId && x.status !== "ปิดแล้ว");
+    const isNew = !c;
+    if (!c) {
+      c = { id: nextId("v"), channelId, platform: channel.platform, contactId, agentId: pickAgent(channel.platform), status: "เปิด", priority: "ปกติ", tags: [], messages: [], openedAt: at, firstResponseAt: null, unread: 0, humanAgentTag: false };
+      CONVERSATIONS.push(c);
+    }
+    c.messages.push({ id: nextId("m"), dir: "in", text, at });
+    c.unread += 1;
+    if (c.status === "รอลูกค้า") c.status = "เปิด";
+    automaticReplies(c, text, isNew, at);
+    return c;
+  });
+}
+
+const SIMULATED = [
+  "สนใจถุงมือกันบาด ขอราคาส่งหน่อยค่ะ",
+  "สั่งไปสองวันแล้ว ของยังไม่ถึงเลยครับ",
+  "มีรองเท้าเซฟตี้เบอร์ 45 ไหมครับ",
+  "ขอใบกำกับภาษีเต็มรูปของออเดอร์เมื่อวานค่ะ",
+  "หมวกนิรภัยมีสีเหลืองไหมครับ ต้องการ 50 ใบ",
+];
+
+/** "จำลองข้อความเข้า": a customer on a simulated channel writes now. */
+export function simulateInbound(agentId: string, now = Date.now()): Conversation {
+  const who = actor(agentId, "ดูแลแชท");
+  const pool = CONTACTS.filter((p) => !p.real && p.ids.some((i) => CHANNELS.some((ch) => ch.platform === i.platform && ch.enabled && !ch.real)));
+  const person = pool[Math.floor(Math.random() * pool.length)];
+  const id = person.ids.find((i) => CHANNELS.some((ch) => ch.platform === i.platform && ch.enabled && !ch.real))!;
+  const channel = CHANNELS.find((ch) => ch.platform === id.platform && ch.enabled && !ch.real)!;
+  const c = receive(person.id, channel.id, SIMULATED[Math.floor(Math.random() * SIMULATED.length)], now);
+  commit(() => log(who, "จำลองข้อความเข้า", chatLabel(c), \`\${PLATFORMS[channel.platform].name} · \${person.name}\`, now));
+  return c;
+}
+
+/* ------------------------------------------------------------- contacts */
+
+const digits = (s: string) => s.replace(/\\D/g, "");
+
+/** Other contacts that look like the same customer: the same phone or the same e-mail. */
+export function duplicatesOf(contactId: string): Contact[] {
+  const me = contactOf(contactId);
+  if (!me) return [];
+  const phone = digits(me.phone);
+  const email = me.email.trim().toLowerCase();
+  return CONTACTS.filter((o) => o.id !== me.id && ((phone.length >= 9 && digits(o.phone) === phone) || (email !== "" && o.email.trim().toLowerCase() === email)));
+}
+
+/** One customer across channels: \`drop\`'s ids and chats move to \`keep\`; the merge can be undone. */
+export function mergeContacts(keepId: string, dropId: string, agentId: string) {
+  const who = actor(agentId, "ดูแลแชท");
+  const keep = contactOf(keepId);
+  const drop = contactOf(dropId);
+  if (!keep || !drop || keep === drop) throw new Error("เลือกรายชื่อสองรายการที่ต่างกัน");
+  commit(() => {
+    keep.mergedFrom.push({ ...drop, ids: [...drop.ids], tags: [...drop.tags], mergedFrom: [...drop.mergedFrom] });
+    keep.ids = [...keep.ids, ...drop.ids];
+    keep.tags = [...new Set([...keep.tags, ...drop.tags])];
+    keep.phone ||= drop.phone;
+    keep.email ||= drop.email;
+    for (const c of CONVERSATIONS) if (c.contactId === drop.id) c.contactId = keep.id;
+    for (const o of ORDERS) if (o.contactId === drop.id) o.contactId = keep.id;
+    CONTACTS.splice(CONTACTS.indexOf(drop), 1);
+    log(who, "รวมรายชื่อลูกค้า", keep.name, \`รวม \${drop.name} (\${drop.ids.map((i) => PLATFORMS[i.platform].name).join(", ")})\`);
+  });
+}
+
+/** Undo the most recent merge into this contact: the other contact, its ids and its chats come back. */
+export function unmergeContact(contactId: string, agentId: string) {
+  const who = actor(agentId, "ดูแลแชท");
+  const keep = contactOf(contactId);
+  const back = keep?.mergedFrom.at(-1);
+  if (!keep || !back) throw new Error("รายชื่อนี้ไม่ได้รวมจากรายชื่ออื่น");
+  commit(() => {
+    keep.mergedFrom.pop();
+    const theirs = new Set(back.ids.map((i) => \`\${i.platform}:\${i.userId}\`));
+    keep.ids = keep.ids.filter((i) => !theirs.has(\`\${i.platform}:\${i.userId}\`));
+    CONTACTS.push(back);
+    for (const c of CONVERSATIONS) {
+      if (c.contactId === keep.id && back.ids.some((i) => i.platform === c.platform && (c.lineUserId === undefined || c.lineUserId === i.userId))) {
+        if (!keep.ids.some((i) => i.platform === c.platform)) c.contactId = back.id;
+      }
+    }
+    log(who, "แยกรายชื่อลูกค้า", keep.name, \`แยก \${back.name} กลับเป็นรายชื่อเดิม\`);
+  });
+}
+
+export function createDeal(input: { conversationId: string; title: string; value: number; stage: DealStage }, agentId: string): Deal {
+  const who = actor(agentId, "ดูแลแชท");
+  const c = chat(input.conversationId);
+  const title = input.title.trim();
+  if (!title) throw new Error("ตั้งชื่อดีลก่อน");
+  if (!(input.value > 0)) throw new Error("มูลค่าดีลต้องมากกว่า 0");
+  return commit(() => {
+    const d: Deal = { id: \`D-\${String(DEALS.length + 1).padStart(3, "0")}\`, contactId: c.contactId, conversationId: c.id, title, value: input.value, stage: input.stage, by: who.name, at: Date.now() };
+    DEALS.push(d);
+    log(who, "สร้างดีล", contactOf(c.contactId)?.name ?? c.id, \`\${title} · \${input.value.toLocaleString("th-TH")} บาท\`);
+    return d;
+  });
+}
+
+/* ------------------------------------------------------------- settings */
+
+export function setRuleActive(ruleId: string, on: boolean, agentId: string) {
+  const who = actor(agentId, "ตั้งค่า");
+  const r = RULES.find((x) => x.id === ruleId);
+  if (!r) throw new Error("ไม่พบกฎนี้");
+  commit(() => {
+    r.active = on;
+    log(who, "เปลี่ยนการตั้งค่า", \`กฎ \${r.name}\`, on ? "เปิดใช้" : "ปิดใช้");
+  });
+}
+
+export function saveRule(rule: Omit<Rule, "cursor">, agentId: string) {
+  const who = actor(agentId, "ตั้งค่า");
+  if (!rule.name.trim()) throw new Error("ตั้งชื่อกฎก่อน");
+  if (rule.platforms.length === 0) throw new Error("เลือกอย่างน้อยหนึ่งช่องทาง");
+  if (rule.agentIds.length === 0) throw new Error("เลือกเจ้าหน้าที่อย่างน้อยหนึ่งคน");
+  commit(() => {
+    const at = RULES.findIndex((r) => r.id === rule.id);
+    if (at >= 0) RULES[at] = { ...rule, cursor: RULES[at].cursor };
+    else RULES.push({ ...rule, id: nextId("r"), cursor: 0 });
+    log(who, "เปลี่ยนการตั้งค่า", \`กฎ \${rule.name}\`, \`\${rule.strategy} · \${rule.platforms.map((p) => PLATFORMS[p].name).join(", ")}\`);
+  });
+}
+
+export function setAutomationActive(id: string, on: boolean, agentId: string) {
+  const who = actor(agentId, "ตั้งค่า");
+  const a = AUTOMATIONS.find((x) => x.id === id);
+  if (!a) throw new Error("ไม่พบข้อความอัตโนมัตินี้");
+  commit(() => {
+    a.active = on;
+    log(who, "เปลี่ยนการตั้งค่า", a.name, on ? "เปิดใช้" : "ปิดใช้");
+  });
+}
+
+export function saveAutomationText(id: string, text: string, agentId: string) {
+  const who = actor(agentId, "ตั้งค่า");
+  const a = AUTOMATIONS.find((x) => x.id === id);
+  if (!a) throw new Error("ไม่พบข้อความอัตโนมัตินี้");
+  if (!text.trim()) throw new Error("ข้อความว่างไม่ได้");
+  commit(() => {
+    a.text = text.trim();
+    log(who, "เปลี่ยนการตั้งค่า", a.name, "แก้ข้อความ");
+  });
+}
+
+export function setChannelEnabled(channelId: string, on: boolean, agentId: string) {
+  const who = actor(agentId, "ช่องทาง");
+  const ch = CHANNELS.find((c) => c.id === channelId);
+  if (!ch) throw new Error("ไม่พบช่องทางนี้");
+  commit(() => {
+    ch.enabled = on;
+    log(who, "เปลี่ยนการตั้งค่า", ch.account, on ? "เปิดช่องทาง" : "ปิดช่องทาง");
+  });
+}
+
+export function setServiceHours(input: { start: string; end: string; firstResponseMinutes: number }, agentId: string) {
+  const who = actor(agentId, "ตั้งค่า");
+  if (!/^\\d{2}:\\d{2}$/.test(input.start) || !/^\\d{2}:\\d{2}$/.test(input.end) || minutesOf(input.start) >= minutesOf(input.end)) {
+    throw new Error("เวลาเริ่มต้องก่อนเวลาเลิก");
+  }
+  if (!(input.firstResponseMinutes >= 5 && input.firstResponseMinutes <= 24 * 60)) throw new Error("เวลาตอบครั้งแรกต้องอยู่ระหว่าง 5 นาทีถึง 24 ชั่วโมง");
+  commit(() => {
+    SETTINGS.businessStart = input.start;
+    SETTINGS.businessEnd = input.end;
+    SETTINGS.firstResponseMinutes = Math.round(input.firstResponseMinutes);
+    log(who, "เปลี่ยนการตั้งค่า", "เวลาทำการและ SLA", \`\${input.start}–\${input.end} · ตอบครั้งแรกภายใน \${Math.round(input.firstResponseMinutes)} นาที\`);
+  });
+}
+
+export function saveQuickReply(q: QuickReply, agentId: string) {
+  const who = actor(agentId, "ตั้งค่า");
+  const shortcut = q.shortcut.trim();
+  if (!/^\\/[a-z0-9-]{2,30}$/.test(shortcut)) throw new Error("คีย์ลัดขึ้นต้นด้วย / ตามด้วยอักษรอังกฤษตัวเล็ก ตัวเลข หรือ - (เช่น /greeting)");
+  if (QUICK_REPLIES.some((x) => x.shortcut === shortcut && x.id !== q.id)) throw new Error(\`มีคีย์ลัด \${shortcut} อยู่แล้ว\`);
+  if (!q.title.trim() || !q.text.trim()) throw new Error("ใส่ชื่อและข้อความให้ครบ");
+  commit(() => {
+    const at = QUICK_REPLIES.findIndex((x) => x.id === q.id);
+    const next = { ...q, shortcut, title: q.title.trim(), text: q.text.trim() };
+    if (at >= 0) QUICK_REPLIES[at] = next;
+    else QUICK_REPLIES.push({ ...next, id: nextId("q") });
+    log(who, "เปลี่ยนการตั้งค่า", \`ข้อความตอบด่วน \${shortcut}\`, at >= 0 ? "แก้ไข" : "เพิ่มใหม่");
+  });
+}
+
+export function removeQuickReply(id: string, agentId: string) {
+  const who = actor(agentId, "ตั้งค่า");
+  const at = QUICK_REPLIES.findIndex((x) => x.id === id);
+  if (at < 0) return;
+  commit(() => {
+    const [q] = QUICK_REPLIES.splice(at, 1);
+    log(who, "เปลี่ยนการตั้งค่า", \`ข้อความตอบด่วน \${q.shortcut}\`, "ลบ");
+  });
+}
+
+/* ------------------------------------------------------------ real LINE */
+
+/** The connected OA as a channel of its own, next to the simulated LINE one. */
+export function connectRealLine(oa: { name: string; basicId: string }): Channel {
+  const existing = CHANNELS.find((c) => c.real);
+  if (existing) return existing;
+  const ch: Channel = { id: "ch-line-real", platform: "line", account: \`\${oa.name}\${oa.basicId ? \` (\${oa.basicId})\` : ""}\`, enabled: true, state: "เชื่อมต่อแล้ว", real: true };
+  commit(() => CHANNELS.unshift(ch));
+  return ch;
+}
+
+export type LineEvent = { id: number; direction: "in" | "out"; kind: "message" | "follow" | "unfollow"; userId: string; text: string; at: string };
+export type LinePerson = { userId: string; name: string; picture: string | null };
+
+const absorbed = new Set<number>();
+
+/**
+ * Real LINE events from FITT Builder into the inbox: each person becomes a
+ * contact and one chat, each event lands once. A reply this demo sent is
+ * matched to the message already shown instead of shown twice. Returns how
+ * many new customer messages came in.
+ */
+export function absorbLine(events: LineEvent[], people: LinePerson[], now = Date.now(), oa = { name: "LINE OA", basicId: "" }): number {
+  const fresh = events.filter((e) => !absorbed.has(e.id));
+  if (fresh.length === 0) return 0;
+  const channel = connectRealLine(oa);
+  return commit(() => {
+    let incoming = 0;
+    for (const e of fresh) {
+      absorbed.add(e.id);
+      const person = people.find((p) => p.userId === e.userId);
+      let contact = CONTACTS.find((p) => p.ids.some((i) => i.platform === "line" && i.userId === e.userId));
+      if (!contact) {
+        contact = { id: nextId("c"), name: person?.name ?? "ผู้ใช้ LINE", company: "", phone: "", email: "", segment: "ลูกค้าออนไลน์", tags: ["LINE จริง"], ids: [{ platform: "line", userId: e.userId }], mergedFrom: [], real: true, picture: person?.picture ?? null };
+        CONTACTS.push(contact);
+      } else if (person && contact.name === "ผู้ใช้ LINE") {
+        contact.name = person.name;
+        contact.picture = person.picture;
+      }
+      let c = CONVERSATIONS.find((x) => x.real && x.lineUserId === e.userId);
+      const at = Date.parse(e.at) || now;
+      if (!c) {
+        c = { id: nextId("v"), channelId: channel.id, platform: "line", contactId: contact.id, agentId: pickAgent("line"), status: "เปิด", priority: "ปกติ", tags: [], messages: [], openedAt: at, firstResponseAt: null, unread: 0, humanAgentTag: false, real: true, lineUserId: e.userId };
+        CONVERSATIONS.push(c);
+      }
+      if (e.kind === "follow") {
+        c.messages.push({ id: nextId("m"), dir: "system", text: "เพิ่ม OA เป็นเพื่อน", at, lineEventId: e.id });
+      } else if (e.kind === "unfollow") {
+        c.messages.push({ id: nextId("m"), dir: "system", text: "บล็อกหรือเลิกเป็นเพื่อนกับ OA", at, lineEventId: e.id });
+      } else if (e.direction === "in") {
+        c.messages.push({ id: nextId("m"), dir: "in", text: e.text, at, lineEventId: e.id });
+        c.unread += 1;
+        if (c.status !== "เปิด") c.status = "เปิด";
+        incoming += 1;
+      } else {
+        const pending = c.messages.find((m) => m.dir === "out" && m.state === "กำลังส่ง" && m.text === e.text);
+        if (pending) {
+          pending.state = "ส่งแล้ว";
+          pending.lineEventId = e.id;
+        } else {
+          c.messages.push({ id: nextId("m"), dir: "out", text: e.text, at, by: "LINE OA", state: "ส่งแล้ว", lineEventId: e.id });
+          c.firstResponseAt ??= at;
+        }
+      }
+    }
+    return incoming;
+  });
+}
+
+/** Settle a reply sent to the real LINE OA: sent (with FITT Builder's event id) or failed with LINE's reason. */
+export function settleLineReply(conversationId: string, messageId: string, result: { eventId: number } | { failure: string }) {
+  const c = chat(conversationId);
+  const m = c.messages.find((x) => x.id === messageId);
+  if (!m) return;
+  commit(() => {
+    if ("eventId" in result) {
+      m.state = "ส่งแล้ว";
+      m.lineEventId = result.eventId;
+      absorbed.add(result.eventId);
+    } else {
+      m.state = "ส่งไม่สำเร็จ";
+      m.failure = result.failure;
+    }
+  });
+}
+`,
+
+  "ch/inbox.tsx": `import { useEffect, useMemo, useRef, useState } from "react";
+import { CircleAlert, Clock, Handshake, Lock, MessageSquareText, Plus, Send, ShoppingBag, StickyNote, Tag as TagIcon, UserRound, Users, X, Zap } from "lucide-react";
+import { Avatar, Badge, Button, Card, FIELD, Search, Segmented, Select } from "../ui";
+import { Drawer, Field, FormModal, notify, useData } from "../kit";
+import {
+  AGENTS, CHANNELS, CONVERSATIONS, DEALS, DEAL_STAGES, PLATFORMS, PLATFORM_ORDER, PRIORITIES, QUICK_REPLIES,
+  addNote, agentOf, assign, contactOf, createDeal, duplicatesOf, duration, expandShortcut, markRead, may, mergeContacts,
+  orderTotal, ordersOf, reply, setHumanAgent, setPriority, setStatus, simulateInbound, slaOf, toggleTag, waitingSince, windowOf,
+} from "./data";
+import type { Conversation, DealStage, Message, Platform, Priority } from "./data";
+import { PlatformBadge, PlatformDot, SlaBadge, clock, dayTime, since, takeFocus } from "./bits";
+import { sendLineReply } from "./line";
+
+/**
+ * กล่องข้อความรวม — the three panes the prototype was built around: every
+ * chat in one list, the conversation with the platform's reply window over
+ * it, and who the customer is beside it.
+ */
+
+const VIEWS = ["ทั้งหมด", "ของฉัน", "ยังไม่มีคนรับ", "เกินเวลา SLA", "ปิดแล้ว"] as const;
+type View = (typeof VIEWS)[number];
+const ALL = "ทุกช่องทาง";
+
+const lastOf = (c: Conversation): Message | undefined => [...c.messages].reverse().find((m) => !m.note);
+const lastAt = (c: Conversation) => c.messages.at(-1)?.at ?? c.openedAt;
+
+export function InboxSection({ actingId, now }: { actingId: string; now: number }) {
+  const version = useData();
+  const [selected, setSelected] = useState<string | null>(() => takeFocus() ?? CONVERSATIONS.find((c) => c.status !== "ปิดแล้ว")?.id ?? null);
+  const [view, setView] = useState<View>("ทั้งหมด");
+  const [platform, setPlatform] = useState<string>(ALL);
+  const [query, setQuery] = useState("");
+  const [aboutOpen, setAboutOpen] = useState(false);
+
+  const list = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return CONVERSATIONS.filter((c) => {
+      if (view === "ปิดแล้ว" ? c.status !== "ปิดแล้ว" : c.status === "ปิดแล้ว") return false;
+      if (view === "ของฉัน" && c.agentId !== actingId) return false;
+      if (view === "ยังไม่มีคนรับ" && c.agentId !== null) return false;
+      if (view === "เกินเวลา SLA" && slaOf(c, now).state !== "เกินเวลา") return false;
+      if (platform !== ALL && PLATFORMS[c.platform].name !== platform) return false;
+      if (!q) return true;
+      const who = contactOf(c.contactId);
+      return \`\${who?.name} \${who?.company} \${c.messages.map((m) => m.text).join(" ")}\`.toLowerCase().includes(q);
+    }).sort((a, b) => lastAt(b) - lastAt(a));
+    // \`version\` moves on every change to the records, which are mutated in place.
+  }, [version, view, platform, query, actingId, now]);
+
+  const counts = useMemo(
+    () => ({
+      ทั้งหมด: CONVERSATIONS.filter((c) => c.status !== "ปิดแล้ว").length,
+      ของฉัน: CONVERSATIONS.filter((c) => c.status !== "ปิดแล้ว" && c.agentId === actingId).length,
+      ยังไม่มีคนรับ: CONVERSATIONS.filter((c) => c.status !== "ปิดแล้ว" && c.agentId === null).length,
+      "เกินเวลา SLA": CONVERSATIONS.filter((c) => c.status !== "ปิดแล้ว" && slaOf(c, now).state === "เกินเวลา").length,
+      ปิดแล้ว: CONVERSATIONS.filter((c) => c.status === "ปิดแล้ว").length,
+    }),
+    [version, actingId, now]
+  );
+
+  const current = CONVERSATIONS.find((c) => c.id === selected) ?? null;
+
+  const open = (id: string) => {
+    setSelected(id);
+    markRead(id);
+  };
+
+  const simulate = () => {
+    try {
+      const c = simulateInbound(actingId);
+      notify(\`ข้อความใหม่จาก \${contactOf(c.contactId)?.name} ทาง \${PLATFORMS[c.platform].name}\`, "info");
+      setView("ทั้งหมด");
+      open(c.id);
+    } catch (e) {
+      notify((e as Error).message, "bad");
+    }
+  };
+
+  return (
+    <div className="grid gap-3 lg:grid-cols-[minmax(260px,320px)_1fr] 2xl:grid-cols-[minmax(260px,320px)_1fr_300px]">
+      <Card className="flex min-h-[520px] flex-col lg:h-[calc(100vh-12rem)]">
+        <div className="space-y-2 border-b border-slate-100 p-3 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <Search value={query} onChange={setQuery} placeholder="ค้นชื่อ บริษัท หรือข้อความ" className="min-w-0 flex-1" />
+            <Button variant="secondary" icon={<Zap size={14} />} onClick={simulate} disabled={!may(actingId, "ดูแลแชท")}>
+              จำลอง
+            </Button>
+          </div>
+          <Select value={platform} onChange={setPlatform} options={[ALL, ...PLATFORM_ORDER.map((p) => PLATFORMS[p].name)]} className="w-full" />
+          <div className="-mx-1 overflow-x-auto px-1">
+            <Segmented options={VIEWS} value={view} onChange={(v) => setView(v as View)} counts={counts} />
+          </div>
+        </div>
+        <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+          {list.length === 0 && <li className="p-6 text-center text-[13px] text-slate-400">ไม่มีแชทในมุมมองนี้</li>}
+          {list.map((c) => {
+            const who = contactOf(c.contactId);
+            const last = lastOf(c);
+            return (
+              <li key={c.id}>
+                <button
+                  onClick={() => open(c.id)}
+                  className={
+                    "flex w-full gap-2.5 px-3 py-2.5 text-left transition " +
+                    (c.id === selected ? "bg-violet-50 dark:bg-violet-500/10" : "hover:bg-slate-50 dark:hover:bg-slate-800/40")
+                  }
+                >
+                  <Avatar name={who?.name ?? "?"} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className={"truncate text-[13px] text-slate-800 dark:text-slate-100 " + (c.unread > 0 ? "font-semibold" : "font-medium")}>{who?.name}</span>
+                      {c.real && <Badge tone="ok">LINE จริง</Badge>}
+                      <span className="ml-auto shrink-0 text-[11px] text-slate-400">{since(lastAt(c), now)}</span>
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1.5">
+                      <PlatformDot platform={c.platform} />
+                      <span className="truncate text-[12px] text-slate-500 dark:text-slate-400">
+                        {last ? \`\${last.dir === "out" ? "คุณ: " : ""}\${last.text}\` : "—"}
+                      </span>
+                      {c.unread > 0 && <span className="ml-auto shrink-0 rounded-full bg-violet-600 px-1.5 text-[10.5px] font-semibold text-white">{c.unread}</span>}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                      {c.status !== "ปิดแล้ว" && <SlaBadge c={c} now={now} />}
+                      <span className="truncate">{agentOf(c.agentId)?.name ?? "ยังไม่มีผู้รับผิดชอบ"}</span>
+                    </div>
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
+
+      {current ? (
+        <ChatPane key={current.id} c={current} actingId={actingId} now={now} onAbout={() => setAboutOpen(true)} />
+      ) : (
+        <Card className="flex min-h-[520px] items-center justify-center lg:h-[calc(100vh-12rem)]">
+          <p className="text-[13px] text-slate-400">เลือกแชทจากรายการทางซ้าย</p>
+        </Card>
+      )}
+
+      {current && (
+        <div className="hidden 2xl:block">
+          <ContactPane c={current} actingId={actingId} />
+        </div>
+      )}
+      <Drawer open={aboutOpen && current !== null} title="ข้อมูลลูกค้า" onClose={() => setAboutOpen(false)} width="max-w-md">
+        {current && <ContactPane c={current} actingId={actingId} />}
+      </Drawer>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ chat */
+
+function ChatPane({ c, actingId, now, onAbout }: { c: Conversation; actingId: string; now: number; onAbout: () => void }) {
+  useData();
+  const who = contactOf(c.contactId);
+  const channel = CHANNELS.find((ch) => ch.id === c.channelId);
+  const w = windowOf(c, now);
+  const canReply = may(actingId, "ตอบ");
+  const canManage = may(actingId, "ดูแลแชท");
+  const [mode, setMode] = useState<"ตอบลูกค้า" | "บันทึกภายใน">("ตอบลูกค้า");
+  const [text, setText] = useState("");
+  const end = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [c.messages.length]);
+
+  const suggestions = mode === "ตอบลูกค้า" && text.startsWith("/") ? QUICK_REPLIES.filter((q) => q.shortcut.startsWith(text.trim())) : [];
+  const note = mode === "บันทึกภายใน";
+  const blocked = note ? (!canManage ? "ผู้ดูอย่างเดียวเขียนบันทึกไม่ได้" : null) : !canReply ? "ผู้ดูอย่างเดียวตอบแชทไม่ได้" : !w.open ? w.reason ?? null : null;
+
+  const send = () => {
+    try {
+      if (note) {
+        addNote(c.id, text, actingId);
+      } else {
+        const body = expandShortcut(text) ?? text;
+        const m = reply(c.id, body, actingId);
+        if (c.real) void sendLineReply(c, m);
+      }
+      setText("");
+    } catch (e) {
+      notify((e as Error).message, "bad");
+    }
+  };
+
+  const waiting = waitingSince(c);
+
+  return (
+    <Card className="flex min-h-[520px] flex-col lg:h-[calc(100vh-12rem)]">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+        <Avatar name={who?.name ?? "?"} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-[14px] font-semibold text-slate-900 dark:text-slate-50">{who?.name}</span>
+            <PlatformBadge platform={c.platform} real={c.real} />
+          </div>
+          <div className="truncate text-[12px] text-slate-500">{channel?.account}{who?.company ? \` · \${who.company}\` : ""}</div>
+        </div>
+        <Button variant="ghost" icon={<UserRound size={14} />} onClick={onAbout} className="2xl:hidden">
+          ข้อมูลลูกค้า
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2 text-[12px] dark:border-slate-800">
+        <label className="flex items-center gap-1.5 text-slate-500">
+          <Users size={13} />
+          ผู้รับผิดชอบ
+          <select
+            className={FIELD + " py-1 text-[12.5px]"}
+            value={c.agentId ?? ""}
+            disabled={!canManage}
+            onChange={(e) => assign(c.id, e.target.value || null, actingId)}
+          >
+            <option value="">ยังไม่มี</option>
+            {AGENTS.filter((a) => a.role !== "ผู้ดูอย่างเดียว").map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-1.5 text-slate-500">
+          ความสำคัญ
+          <select className={FIELD + " py-1 text-[12.5px]"} value={c.priority} disabled={!canManage} onChange={(e) => setPriority(c.id, e.target.value as Priority, actingId)}>
+            {PRIORITIES.map((p) => (
+              <option key={p}>{p}</option>
+            ))}
+          </select>
+        </label>
+        <SlaBadge c={c} now={now} />
+        <div className="ml-auto flex gap-2">
+          {c.status === "ปิดแล้ว" ? (
+            <Button variant="secondary" disabled={!canManage} onClick={() => setStatus(c.id, "เปิด", actingId)}>
+              เปิดแชทอีกครั้ง
+            </Button>
+          ) : (
+            <Button variant="secondary" disabled={!canManage} onClick={() => { setStatus(c.id, "ปิดแล้ว", actingId); notify("ปิดแชทแล้ว"); }}>
+              ปิดแชท
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="border-b border-slate-100 px-4 py-2 dark:border-slate-800">
+        {w.open ? (
+          <p className="flex items-center gap-1.5 text-[12px] text-slate-500">
+            <Clock size={13} />
+            {w.closesAt === null ? w.rule : \`ตอบได้อีก \${duration(w.closesAt - now)} (ถึง \${dayTime(w.closesAt)}) · \${w.rule}\`}
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="flex items-center gap-1.5 text-[12px] font-medium text-rose-600 dark:text-rose-400">
+              <Lock size={13} />
+              {w.reason}
+            </p>
+            {c.platform === "facebook" && !c.humanAgentTag && (
+              <Button variant="secondary" disabled={!canManage} onClick={() => setHumanAgent(c.id, true, actingId)}>
+                ใช้แท็ก HUMAN_AGENT (ตอบได้ 7 วัน)
+              </Button>
+            )}
+          </div>
+        )}
+        {c.humanAgentTag && <p className="mt-1 text-[11.5px] text-violet-600">เปิดแท็ก HUMAN_AGENT แล้ว ตอบได้ถึง 7 วันหลังข้อความล่าสุดของลูกค้า</p>}
+      </div>
+
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-slate-50/60 px-4 py-3 dark:bg-slate-950/40">
+        {c.messages.map((m) => (
+          <Bubble key={m.id} m={m} />
+        ))}
+        {waiting !== null && c.status !== "ปิดแล้ว" && (
+          <p className="text-center text-[11.5px] text-slate-400">ลูกค้ารอคำตอบมา {since(waiting, now)}</p>
+        )}
+        <div ref={end} />
+      </div>
+
+      <div className="border-t border-slate-100 p-3 dark:border-slate-800">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <Segmented options={["ตอบลูกค้า", "บันทึกภายใน"]} value={mode} onChange={(v) => setMode(v as typeof mode)} />
+          {!note && <span className={"text-[11.5px] tabular-nums " + (text.length > w.maxChars ? "text-rose-600" : "text-slate-400")}>{text.length.toLocaleString("th-TH")} / {w.maxChars.toLocaleString("th-TH")}</span>}
+        </div>
+        {suggestions.length > 0 && (
+          <ul className="mb-2 max-h-36 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700">
+            {suggestions.map((q) => (
+              <li key={q.id}>
+                <button className="flex w-full items-baseline gap-2 px-3 py-1.5 text-left text-[12.5px] hover:bg-slate-50 dark:hover:bg-slate-800" onClick={() => setText(q.text)}>
+                  <span className="font-mono text-violet-600">{q.shortcut}</span>
+                  <span className="truncate text-slate-600 dark:text-slate-300">{q.title}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {blocked && <p className="mb-2 flex items-center gap-1.5 text-[12px] text-rose-600"><CircleAlert size={13} />{blocked}</p>}
+        <div className="flex items-end gap-2">
+          <textarea
+            className={FIELD + " min-h-[44px] flex-1 resize-y " + (note ? "bg-amber-50 dark:bg-amber-500/10" : "")}
+            rows={2}
+            value={text}
+            disabled={blocked !== null}
+            placeholder={note ? "บันทึกที่เห็นเฉพาะทีม" : "พิมพ์ข้อความ หรือพิมพ์ / เพื่อเลือกข้อความตอบด่วน (Ctrl+Enter เพื่อส่ง)"}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                send();
+              }
+            }}
+          />
+          <Button icon={note ? <StickyNote size={15} /> : <Send size={15} />} disabled={blocked !== null || !text.trim()} onClick={send}>
+            {note ? "บันทึก" : "ส่ง"}
+          </Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function Bubble({ m }: { m: Message }) {
+  if (m.dir === "system") {
+    return <p className="text-center text-[11.5px] text-slate-400">{m.text} · {clock(m.at)}</p>;
+  }
+  if (m.note) {
+    return (
+      <div className="mx-auto max-w-[85%] rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+        <div className="mb-0.5 flex items-center gap-1 text-[11px] font-medium"><StickyNote size={12} />บันทึกภายใน · {m.by} · {clock(m.at)}</div>
+        <div className="whitespace-pre-wrap">{m.text}</div>
+      </div>
+    );
+  }
+  const mine = m.dir === "out";
+  return (
+    <div className={"flex " + (mine ? "justify-end" : "justify-start")}>
+      <div className="max-w-[78%]">
+        <div
+          className={
+            "whitespace-pre-wrap rounded-2xl px-3 py-2 text-[13px] " +
+            (mine
+              ? m.auto
+                ? "rounded-br-sm bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-100"
+                : "rounded-br-sm bg-violet-600 text-white"
+              : "rounded-bl-sm border border-slate-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100")
+          }
+        >
+          {m.text}
+        </div>
+        <div className={"mt-0.5 flex items-center gap-1.5 text-[10.5px] text-slate-400 " + (mine ? "justify-end" : "")}>
+          {mine && <span>{m.auto ? "ระบบอัตโนมัติ" : m.by}</span>}
+          <span>{clock(m.at)}</span>
+          {m.state === "กำลังส่ง" && <span className="text-amber-600">กำลังส่งทาง LINE…</span>}
+          {m.state === "ส่งไม่สำเร็จ" && <span className="text-rose-600">ส่งไม่สำเร็จ: {m.failure}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------- contact */
+
+function ContactPane({ c, actingId }: { c: Conversation; actingId: string }) {
+  useData();
+  const who = contactOf(c.contactId);
+  const [tag, setTag] = useState("");
+  const [dealOpen, setDealOpen] = useState(false);
+  if (!who) return null;
+  const canManage = may(actingId, "ดูแลแชท");
+  const dups = duplicatesOf(who.id);
+  const orders = ordersOf(who.id);
+  const deals = DEALS.filter((d) => d.contactId === who.id);
+
+  return (
+    <div className="space-y-3">
+      <Card title="ลูกค้า">
+        <div className="space-y-1.5 px-4 py-3 text-[12.5px]">
+          <div className="text-[14px] font-semibold text-slate-900 dark:text-slate-50">{who.name}</div>
+          {who.company && <div className="text-slate-600 dark:text-slate-300">{who.company}</div>}
+          <div className="text-slate-500">{who.segment}</div>
+          {who.phone && <div className="text-slate-500">โทร {who.phone}</div>}
+          {who.email && <div className="truncate text-slate-500">{who.email}</div>}
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {who.ids.map((i) => (
+              <PlatformBadge key={\`\${i.platform}:\${i.userId}\`} platform={i.platform as Platform} real={who.real && i.platform === "line"} />
+            ))}
+          </div>
+        </div>
+      </Card>
+
+      <Card title="แท็กของแชทนี้">
+        <div className="space-y-2 px-4 py-3">
+          <div className="flex flex-wrap gap-1.5">
+            {c.tags.length === 0 && <span className="text-[12px] text-slate-400">ยังไม่มีแท็ก</span>}
+            {c.tags.map((t) => (
+              <span key={t} className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11.5px] text-violet-700 dark:bg-violet-500/10 dark:text-violet-300">
+                <TagIcon size={11} />
+                {t}
+                {canManage && (
+                  <button aria-label={\`เอาแท็ก \${t} ออก\`} onClick={() => toggleTag(c.id, t, actingId)}>
+                    <X size={11} />
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+          {canManage && (
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                toggleTag(c.id, tag, actingId);
+                setTag("");
+              }}
+            >
+              <input className={FIELD + " min-w-0 flex-1 py-1.5 text-[12.5px]"} value={tag} onChange={(e) => setTag(e.target.value)} placeholder="เพิ่มแท็ก" />
+              <Button type="submit" variant="secondary" disabled={!tag.trim()}>
+                เพิ่ม
+              </Button>
+            </form>
+          )}
+        </div>
+      </Card>
+
+      {dups.length > 0 && (
+        <Card title="อาจเป็นลูกค้าคนเดียวกัน">
+          <ul className="space-y-2 px-4 py-3">
+            {dups.map((d) => (
+              <li key={d.id} className="flex items-center gap-2 text-[12.5px]">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium text-slate-800 dark:text-slate-100">{d.name}</div>
+                  <div className="text-[11.5px] text-slate-500">{d.ids.map((i) => PLATFORMS[i.platform].name).join(", ")} · {d.phone || d.email}</div>
+                </div>
+                <Button
+                  variant="secondary"
+                  disabled={!canManage}
+                  onClick={() => {
+                    mergeContacts(who.id, d.id, actingId);
+                    notify(\`รวม \${d.name} เข้ากับ \${who.name} แล้ว ย้อนได้ที่หน้าลูกค้า\`);
+                  }}
+                >
+                  รวม
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      <Card title="ออเดอร์ล่าสุด">
+        <div className="px-4 py-3">
+          {orders.length === 0 ? (
+            <p className="text-[12px] text-slate-400">ไม่มีออเดอร์จาก Marketplace</p>
+          ) : (
+            <ul className="space-y-2">
+              {orders.slice(0, 3).map((o) => (
+                <li key={o.id} className="flex items-start gap-2 text-[12.5px]">
+                  <ShoppingBag size={14} className="mt-0.5 shrink-0 text-slate-400" />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-slate-800 dark:text-slate-100">{o.id}</div>
+                    <div className="truncate text-[11.5px] text-slate-500">{o.items.map((i) => \`\${i.name} ×\${i.qty}\`).join(", ")}</div>
+                    {o.tracking && <div className="text-[11.5px] text-slate-500">พัสดุ {o.tracking}</div>}
+                  </div>
+                  <div className="text-right">
+                    <div className="tabular-nums text-slate-800 dark:text-slate-100">{orderTotal(o).toLocaleString("th-TH")} ฿</div>
+                    <Badge tone={o.status === "ยกเลิก" ? "bad" : o.status === "สำเร็จ" ? "ok" : "info"}>{o.status}</Badge>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Card>
+
+      <Card
+        title="ดีล"
+        action={
+          <Button variant="ghost" icon={<Plus size={14} />} disabled={!canManage} onClick={() => setDealOpen(true)}>
+            สร้างดีล
+          </Button>
+        }
+      >
+        <div className="px-4 py-3">
+          {deals.length === 0 ? (
+            <p className="text-[12px] text-slate-400">ยังไม่มีดีลกับลูกค้ารายนี้</p>
+          ) : (
+            <ul className="space-y-2">
+              {deals.map((d) => (
+                <li key={d.id} className="flex items-center gap-2 text-[12.5px]">
+                  <Handshake size={14} className="shrink-0 text-slate-400" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium text-slate-800 dark:text-slate-100">{d.title}</div>
+                    <div className="text-[11.5px] text-slate-500">{d.id} · {d.by}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="tabular-nums">{d.value.toLocaleString("th-TH")} ฿</div>
+                    <Badge tone={d.stage === "ปิดการขาย" ? "ok" : d.stage === "ไม่สำเร็จ" ? "bad" : "info"}>{d.stage}</Badge>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Card>
+
+      <DealForm open={dealOpen} conversationId={c.id} actingId={actingId} onClose={() => setDealOpen(false)} />
+    </div>
+  );
+}
+
+function DealForm({ open, conversationId, actingId, onClose }: { open: boolean; conversationId: string; actingId: string; onClose: () => void }) {
+  const [title, setTitle] = useState("");
+  const [value, setValue] = useState("");
+  const [stage, setStage] = useState<DealStage>("เสนอราคา");
+  const save = () => {
+    try {
+      const d = createDeal({ conversationId, title, value: Number(value.replace(/,/g, "")), stage }, actingId);
+      notify(\`สร้างดีล \${d.id} แล้ว\`);
+      setTitle("");
+      setValue("");
+      onClose();
+    } catch (e) {
+      notify((e as Error).message, "bad");
+    }
+  };
+  return (
+    <FormModal open={open} title="สร้างดีลจากแชทนี้" subtitle="ดีลจะผูกกับลูกค้าและแชทนี้" onClose={onClose} size="sm">
+      <div className="space-y-3 p-5">
+        <Field label="ชื่อดีล">
+          <input className={FIELD + " w-full"} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="เช่น ถุงมือนิรภัย 500 คู่" />
+        </Field>
+        <Field label="มูลค่า (บาท)">
+          <input className={FIELD + " w-full"} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0" />
+        </Field>
+        <Field label="ขั้นตอน">
+          <Select value={stage} onChange={(v) => setStage(v as DealStage)} options={DEAL_STAGES} className="w-full" />
+        </Field>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button variant="secondary" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <Button icon={<MessageSquareText size={14} />} onClick={save}>
+            สร้างดีล
+          </Button>
+        </div>
+      </div>
+    </FormModal>
+  );
+}
+
+`,
+
+  "ch/line-link.ts": `// การเชื่อม LINE OA ของโปรเจกต์นี้ — FITT Builder เขียนไฟล์นี้เมื่อกด "เชื่อม LINE" ในสตูดิโอ อย่าแก้เอง
+// null = ยังไม่ได้เชื่อม: ช่อง LINE ในกล่องข้อความใช้ข้อมูลตัวอย่างเหมือนช่องทางอื่น
+// กุญแจในไฟล์นี้ให้เดโมอ่านและตอบแชทของ OA นี้ผ่าน FITT Builder ได้ ใครเปิดเดโมนี้ได้ก็ใช้ได้ จึงควรเชื่อม OA ที่ใช้สำหรับเดโม
+
+export type LineLink = {
+  /** ที่อยู่ของ OA นี้บน FITT Builder */
+  api: string;
+  /** กุญแจของเดโม (FITT Builder เก็บไว้แค่ค่าแฮช) */
+  key: string;
+  /** ชื่อ LINE OA */
+  name: string;
+  /** LINE ID ของ OA เช่น @abc1234 */
+  basicId: string;
+};
+
+export const LINE_LINK: LineLink | null = null;
+`,
+
+  "ch/line.ts": `import { useEffect, useSyncExternalStore } from "react";
+import { notify } from "../kit";
+import { LINE_LINK } from "./line-link";
+import { absorbLine, connectRealLine, settleLineReply } from "./data";
+import type { Conversation, LineEvent, LinePerson, Message } from "./data";
+
+/**
+ * The demo's side of a real LINE OA. FITT Builder holds the OA's secrets and
+ * takes its webhooks; this file only reads what arrived and sends replies,
+ * with the key the studio wrote into line-link.ts. With no link (the /erp
+ * trial, or a project not connected yet) nothing here runs.
+ */
+
+export const LINE = LINE_LINK;
+
+export type LineSync = { connected: boolean; ok: boolean; error: string | null; lastAt: number | null };
+
+const POLL_MS = 3000;
+let state: LineSync = { connected: LINE !== null, ok: false, error: null, lastAt: null };
+let cursor = 0;
+let running = false;
+const listeners = new Set<() => void>();
+
+function set(next: Partial<LineSync>) {
+  state = { ...state, ...next };
+  for (const l of listeners) l();
+}
+
+async function pollOnce() {
+  if (!LINE) return;
+  try {
+    const r = await fetch(\`\${LINE.api}/events?after=\${cursor}\`, { headers: { authorization: \`Bearer \${LINE.key}\` } });
+    const body = (await r.json().catch(() => ({}))) as { events?: LineEvent[]; people?: LinePerson[]; oa?: { name: string; basicId: string }; error?: string };
+    if (!r.ok) {
+      set({ ok: false, error: body.error ?? \`อ่านแชท LINE ไม่ได้ (สถานะ \${r.status})\` });
+      return;
+    }
+    const events = body.events ?? [];
+    if (events.length > 0) {
+      cursor = events[events.length - 1].id;
+      const fresh = absorbLine(events, body.people ?? [], Date.now(), body.oa ?? { name: LINE.name, basicId: LINE.basicId });
+      if (fresh > 0) notify(\`ข้อความใหม่จาก LINE \${fresh} ข้อความ\`, "info");
+    }
+    set({ ok: true, error: null, lastAt: Date.now() });
+  } catch {
+    set({ ok: false, error: "ติดต่อ FITT Builder ไม่ได้ จะลองใหม่อัตโนมัติ" });
+  }
+}
+
+function loop() {
+  setTimeout(async () => {
+    if (typeof document === "undefined" || document.visibilityState === "visible") await pollOnce();
+    loop();
+  }, POLL_MS);
+}
+
+/** Starts reading the OA once per page (every screen shares it) and reports how it is going. */
+export function useLineSync(): LineSync {
+  useEffect(() => {
+    if (!LINE || running) return;
+    running = true;
+    connectRealLine({ name: LINE.name, basicId: LINE.basicId });
+    // Started once for the page and never stopped: every screen of the module reads the same chats.
+    void pollOnce().then(loop);
+  }, []);
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => state,
+    () => state
+  );
+}
+
+/** Send a reply already shown as "กำลังส่ง" to the person on LINE, then mark it sent or failed. */
+export async function sendLineReply(c: Conversation, m: Message) {
+  if (!LINE || !c.lineUserId) return;
+  try {
+    const r = await fetch(\`\${LINE.api}/send\`, {
+      method: "POST",
+      headers: { authorization: \`Bearer \${LINE.key}\`, "content-type": "application/json" },
+      body: JSON.stringify({ to: c.lineUserId, text: m.text }),
+    });
+    const body = (await r.json().catch(() => ({}))) as { event?: { id: number }; error?: string };
+    if (!r.ok || !body.event) {
+      const failure = body.error ?? \`ส่งไม่สำเร็จ (สถานะ \${r.status})\`;
+      settleLineReply(c.id, m.id, { failure });
+      notify(failure, "bad");
+      return;
+    }
+    settleLineReply(c.id, m.id, { eventId: body.event.id });
+  } catch {
+    settleLineReply(c.id, m.id, { failure: "ติดต่อ FITT Builder ไม่ได้" });
+    notify("ส่งข้อความ LINE ไม่สำเร็จ ติดต่อ FITT Builder ไม่ได้", "bad");
+  }
+}
+`,
+
+  "ch/people.tsx": `import { useMemo, useState } from "react";
+import { MessageCircle, Undo2 } from "lucide-react";
+import { Badge, Button, Card, Search, Segmented, Select } from "../ui";
+import { DataTable, DetailModal, notify, useData } from "../kit";
+import type { Column } from "../kit";
+import { CONTACTS, CONVERSATIONS, ORDERS, PLATFORMS, SEGMENTS, contactOf, duplicatesOf, may, mergeContacts, orderTotal, ordersOf, unmergeContact } from "./data";
+import type { Contact, Order, OrderStatus } from "./data";
+import { PlatformBadge, dayTime, focusChat } from "./bits";
+
+/**
+ * ลูกค้า and ออเดอร์ Marketplace: who the customers are across channels, and
+ * what they bought on the marketplaces — each a door back into the chat.
+ */
+
+const ALL_SEGMENTS = "ทุกกลุ่ม";
+
+export function ContactsSection({ actingId, onOpenInbox }: { actingId: string; onOpenInbox: () => void }) {
+  const version = useData();
+  const [query, setQuery] = useState("");
+  const [segment, setSegment] = useState(ALL_SEGMENTS);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return CONTACTS.filter((c) => (segment === ALL_SEGMENTS || c.segment === segment) && (!q || \`\${c.name} \${c.company} \${c.phone} \${c.email}\`.toLowerCase().includes(q)));
+  }, [version, query, segment]);
+
+  const chatsOf = (id: string) => CONVERSATIONS.filter((c) => c.contactId === id);
+
+  const columns: Column<Contact>[] = [
+    {
+      key: "name",
+      header: "ลูกค้า",
+      cell: (c) => (
+        <div>
+          <div className="font-medium text-slate-800 dark:text-slate-100">{c.name}</div>
+          <div className="text-[12px] text-slate-500">{c.company || "ลูกค้ารายบุคคล"}</div>
+        </div>
+      ),
+      sort: (a, b) => a.name.localeCompare(b.name, "th"),
+    },
+    { key: "segment", header: "กลุ่ม", cell: (c) => c.segment, sort: (a, b) => a.segment.localeCompare(b.segment, "th") },
+    {
+      key: "ids",
+      header: "ช่องทาง",
+      cell: (c) => (
+        <div className="flex flex-wrap gap-1">
+          {c.ids.map((i) => (
+            <PlatformBadge key={\`\${i.platform}:\${i.userId}\`} platform={i.platform} real={c.real} />
+          ))}
+        </div>
+      ),
+    },
+    { key: "phone", header: "โทรศัพท์", cell: (c) => c.phone || "—" },
+    { key: "chats", header: "แชท", align: "right", cell: (c) => chatsOf(c.id).length, sort: (a, b) => chatsOf(a.id).length - chatsOf(b.id).length },
+    {
+      key: "dups",
+      header: "",
+      cell: (c) => (duplicatesOf(c.id).length > 0 ? <Badge tone="warn">อาจซ้ำ</Badge> : c.mergedFrom.length > 0 ? <Badge tone="info">รวมแล้ว</Badge> : null),
+    },
+  ];
+
+  const open = openId ? contactOf(openId) : undefined;
+  const canManage = may(actingId, "ดูแลแชท");
+
+  return (
+    <>
+      <DataTable
+        rows={rows}
+        columns={columns}
+        getId={(c) => c.id}
+        onOpen={(c) => setOpenId(c.id)}
+        toolbar={
+          <div className="flex flex-wrap items-center gap-2">
+            <Search value={query} onChange={setQuery} placeholder="ค้นชื่อ บริษัท โทร อีเมล" />
+            <Select value={segment} onChange={setSegment} options={[ALL_SEGMENTS, ...SEGMENTS]} />
+          </div>
+        }
+      />
+      <DetailModal open={open !== undefined} title={open?.name ?? ""} onClose={() => setOpenId(null)}>
+        {open && (
+          <div className="space-y-4 p-5 text-[13px]">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Info label="บริษัท" value={open.company || "—"} />
+              <Info label="กลุ่มลูกค้า" value={open.segment} />
+              <Info label="โทรศัพท์" value={open.phone || "—"} />
+              <Info label="อีเมล" value={open.email || "—"} />
+            </div>
+            <div>
+              <div className="mb-1 text-[12px] font-medium text-slate-500">บัญชีบนแต่ละช่องทาง</div>
+              <ul className="space-y-1">
+                {open.ids.map((i) => (
+                  <li key={\`\${i.platform}:\${i.userId}\`} className="flex items-center gap-2">
+                    <PlatformBadge platform={i.platform} real={open.real} />
+                    <span className="font-mono text-[11.5px] text-slate-500">{i.userId}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            {open.mergedFrom.length > 0 && (
+              <Card title="รวมมาจาก">
+                <ul className="space-y-2 px-4 py-3">
+                  {open.mergedFrom.map((m, i) => (
+                    <li key={m.id} className="flex items-center gap-2">
+                      <span className="flex-1">{m.name} · {m.ids.map((x) => PLATFORMS[x.platform].name).join(", ")}</span>
+                      {i === open.mergedFrom.length - 1 && (
+                        <Button
+                          variant="secondary"
+                          icon={<Undo2 size={14} />}
+                          disabled={!canManage}
+                          onClick={() => {
+                            unmergeContact(open.id, actingId);
+                            notify(\`แยก \${m.name} กลับเป็นรายชื่อเดิมแล้ว\`);
+                          }}
+                        >
+                          แยกออก
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+            {duplicatesOf(open.id).length > 0 && (
+              <Card title="อาจเป็นลูกค้าคนเดียวกัน">
+                <ul className="space-y-2 px-4 py-3">
+                  {duplicatesOf(open.id).map((d) => (
+                    <li key={d.id} className="flex items-center gap-2">
+                      <span className="flex-1">{d.name} · {d.ids.map((x) => PLATFORMS[x.platform].name).join(", ")} · {d.phone || d.email}</span>
+                      <Button
+                        variant="secondary"
+                        disabled={!canManage}
+                        onClick={() => {
+                          mergeContacts(open.id, d.id, actingId);
+                          notify(\`รวม \${d.name} เข้ากับ \${open.name} แล้ว\`);
+                        }}
+                      >
+                        รวมเข้ารายชื่อนี้
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+            <div>
+              <div className="mb-1 text-[12px] font-medium text-slate-500">แชท</div>
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {chatsOf(open.id).map((c) => (
+                  <li key={c.id}>
+                    <button
+                      className="flex w-full items-center gap-2 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                      onClick={() => {
+                        focusChat(c.id);
+                        setOpenId(null);
+                        onOpenInbox();
+                      }}
+                    >
+                      <MessageCircle size={14} className="text-slate-400" />
+                      <PlatformBadge platform={c.platform} real={c.real} />
+                      <span className="min-w-0 flex-1 truncate">{c.messages.at(-1)?.text}</span>
+                      <Badge tone={c.status === "ปิดแล้ว" ? "idle" : "info"}>{c.status}</Badge>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            {ordersOf(open.id).length > 0 && (
+              <div className="text-[12px] text-slate-500">ออเดอร์ Marketplace {ordersOf(open.id).length} รายการ ดูได้ที่หน้าออเดอร์ Marketplace</div>
+            )}
+          </div>
+        )}
+      </DetailModal>
+    </>
+  );
+}
+
+function Info({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div className="text-[11.5px] text-slate-500">{label}</div>
+      <div className="text-slate-800 dark:text-slate-100">{value}</div>
+    </div>
+  );
+}
+
+const ORDER_VIEWS = ["ทั้งหมด", "รอชำระ", "รอจัดส่ง", "จัดส่งแล้ว", "สำเร็จ", "ยกเลิก"] as const;
+const ORDER_TONE: Record<OrderStatus, "warn" | "info" | "ok" | "bad" | "idle"> = { รอชำระ: "warn", รอจัดส่ง: "info", จัดส่งแล้ว: "info", สำเร็จ: "ok", ยกเลิก: "bad" };
+
+export function OrdersSection({ onOpenInbox }: { onOpenInbox: () => void }) {
+  const version = useData();
+  const [view, setView] = useState<(typeof ORDER_VIEWS)[number]>("ทั้งหมด");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const rows = useMemo(() => ORDERS.filter((o) => view === "ทั้งหมด" || o.status === view).sort((a, b) => b.createdAt - a.createdAt), [version, view]);
+  const counts = Object.fromEntries(ORDER_VIEWS.map((v) => [v, v === "ทั้งหมด" ? ORDERS.length : ORDERS.filter((o) => o.status === v).length]));
+
+  const columns: Column<Order>[] = [
+    { key: "id", header: "เลขคำสั่งซื้อ", cell: (o) => <span className="font-medium">{o.id}</span>, sort: (a, b) => a.id.localeCompare(b.id) },
+    { key: "platform", header: "ร้าน", cell: (o) => <PlatformBadge platform={o.platform} /> },
+    { key: "customer", header: "ลูกค้า", cell: (o) => contactOf(o.contactId)?.name ?? "—" },
+    { key: "items", header: "สินค้า", cell: (o) => <span className="line-clamp-1">{o.items.map((i) => \`\${i.name} ×\${i.qty}\`).join(", ")}</span> },
+    { key: "total", header: "ยอดรวม", align: "right", cell: (o) => \`\${orderTotal(o).toLocaleString("th-TH")} ฿\`, sort: (a, b) => orderTotal(a) - orderTotal(b) },
+    { key: "status", header: "สถานะ", cell: (o) => <Badge tone={ORDER_TONE[o.status]} dot>{o.status}</Badge> },
+    { key: "at", header: "สั่งเมื่อ", cell: (o) => dayTime(o.createdAt), sort: (a, b) => a.createdAt - b.createdAt },
+  ];
+
+  const open = ORDERS.find((o) => o.id === openId);
+  const chatWith = (o: Order) => CONVERSATIONS.find((c) => c.contactId === o.contactId && c.platform === o.platform) ?? CONVERSATIONS.find((c) => c.contactId === o.contactId);
+
+  return (
+    <>
+      <DataTable
+        rows={rows}
+        columns={columns}
+        getId={(o) => o.id}
+        onOpen={(o) => setOpenId(o.id)}
+        toolbar={<Segmented options={ORDER_VIEWS} value={view} onChange={(v) => setView(v as typeof view)} counts={counts} />}
+      />
+      <DetailModal open={open !== undefined} title={open ? \`คำสั่งซื้อ \${open.id}\` : ""} onClose={() => setOpenId(null)}>
+        {open && (
+          <div className="space-y-3 p-5 text-[13px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <PlatformBadge platform={open.platform} />
+              <Badge tone={ORDER_TONE[open.status]} dot>{open.status}</Badge>
+              <span className="text-slate-500">สั่งเมื่อ {dayTime(open.createdAt)}</span>
+            </div>
+            <div>ลูกค้า: {contactOf(open.contactId)?.name}</div>
+            <table className="w-full text-[12.5px]">
+              <thead className="text-left text-slate-500">
+                <tr>
+                  <th className="py-1">สินค้า</th>
+                  <th className="py-1 text-right">จำนวน</th>
+                  <th className="py-1 text-right">ราคา</th>
+                </tr>
+              </thead>
+              <tbody>
+                {open.items.map((i) => (
+                  <tr key={i.sku} className="border-t border-slate-100 dark:border-slate-800">
+                    <td className="py-1.5">{i.name} <span className="text-slate-400">({i.sku})</span></td>
+                    <td className="py-1.5 text-right tabular-nums">{i.qty}</td>
+                    <td className="py-1.5 text-right tabular-nums">{(i.qty * i.price).toLocaleString("th-TH")} ฿</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="text-right font-semibold">รวม {orderTotal(open).toLocaleString("th-TH")} ฿</div>
+            {open.tracking && <div>เลขพัสดุ {open.tracking}</div>}
+            {chatWith(open) && (
+              <Button
+                icon={<MessageCircle size={14} />}
+                onClick={() => {
+                  focusChat(chatWith(open)!.id);
+                  setOpenId(null);
+                  onOpenInbox();
+                }}
+              >
+                เปิดแชทกับลูกค้า
+              </Button>
+            )}
+          </div>
+        )}
+      </DetailModal>
+    </>
+  );
+}
+`,
+
+  "ch/screen.tsx": `import { useState } from "react";
+import type { ReactNode } from "react";
+import { ArrowRight, Clock, Inbox, MessageCircle, Timer, TriangleAlert, UserX } from "lucide-react";
+import { Badge, Button, Card, ColumnChart, FIELD, Note, PageHead, Reveal, StatStrip } from "../ui";
+import { useData } from "../kit";
+import { AGENTS, CONVERSATIONS, PLATFORMS, PLATFORM_ORDER, SETTINGS, agentOf, contactOf, duration, slaOf, waitingSince } from "./data";
+import { PlatformDot, SlaBadge, clock, focusChat, since, useNow } from "./bits";
+import { InboxSection } from "./inbox";
+import { ContactsSection, OrdersSection } from "./people";
+import { AuditSection, AutomationsSection, ChannelsSection, QuickRepliesSection, RoutingSection } from "./setup";
+import { LINE, useLineSync } from "./line";
+
+/**
+ * รวมแชทลูกค้า — LINE, Facebook, Instagram, TikTok, TikTok Shop, Shopee and
+ * Lazada in one inbox. Who is working is picked at the top: what a person may
+ * do follows their role, the way the prototype's menu did.
+ */
+
+const TABS = ["กล่องข้อความรวม", "ลูกค้า", "ออเดอร์ Marketplace", "ข้อความตอบด่วน", "กฎแจกงานและ SLA", "ระบบอัตโนมัติ", "ตั้งค่าช่องทาง", "บันทึกประวัติ"];
+
+export default function ChScreen({ section, onOpenSection }: { section?: string; onOpenSection?: (index: number) => void }) {
+  const tab = section && TABS.includes(section) ? section : undefined;
+  useData();
+  const now = useNow();
+  const line = useLineSync();
+  const [actingId, setActingId] = useState("a2");
+  const me = agentOf(actingId)!;
+  const openInbox = () => onOpenSection?.(0);
+
+  const picker = (
+    <label className="flex items-center gap-2 text-[12.5px] text-slate-500 dark:text-slate-400">
+      ทำงานในฐานะ
+      <select className={FIELD + " py-1.5"} value={actingId} onChange={(e) => setActingId(e.target.value)}>
+        {AGENTS.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name} · {a.role}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  const doors = (
+    <div hidden data-fitt-index>
+      <button data-fitt-screen="ภาพรวมแชทลูกค้า" />
+      {TABS.map((t) => (
+        <button key={t} data-fitt-screen={t} />
+      ))}
+    </div>
+  );
+
+  const lineNote = LINE ? (
+    line.error ? (
+      <Note tone="bad">LINE จริง ({LINE.name}): {line.error}</Note>
+    ) : (
+      <Note tone="ok">
+        เชื่อม LINE OA จริงแล้ว: {LINE.name} {LINE.basicId}
+        {line.lastAt ? \` · อัปเดตล่าสุด \${clock(line.lastAt)}\` : " · กำลังอ่านแชท…"}
+      </Note>
+    )
+  ) : null;
+
+  if (!tab) {
+    return (
+      <>
+        <Overview me={me.name} role={me.role} picker={picker} now={now} lineNote={lineNote} onOpenSection={onOpenSection} />
+        {doors}
+      </>
+    );
+  }
+
+  return (
+    <div>
+      <PageHead title="รวมแชทลูกค้า" meta={\`\${tab} · \${me.name} (\${me.role})\`} right={<div className="flex flex-wrap items-center gap-2">{picker}</div>} />
+      {lineNote && <div className="mb-3">{lineNote}</div>}
+      {tab === "กล่องข้อความรวม" && <InboxSection actingId={actingId} now={now} />}
+      {tab === "ลูกค้า" && <ContactsSection actingId={actingId} onOpenInbox={openInbox} />}
+      {tab === "ออเดอร์ Marketplace" && <OrdersSection onOpenInbox={openInbox} />}
+      {tab === "ข้อความตอบด่วน" && <QuickRepliesSection actingId={actingId} />}
+      {tab === "กฎแจกงานและ SLA" && <RoutingSection actingId={actingId} />}
+      {tab === "ระบบอัตโนมัติ" && <AutomationsSection actingId={actingId} />}
+      {tab === "ตั้งค่าช่องทาง" && <ChannelsSection actingId={actingId} />}
+      {tab === "บันทึกประวัติ" && <AuditSection />}
+      {doors}
+    </div>
+  );
+}
+
+function Overview({
+  me,
+  role,
+  picker,
+  now,
+  lineNote,
+  onOpenSection,
+}: {
+  me: string;
+  role: string;
+  picker: ReactNode;
+  now: number;
+  lineNote: ReactNode;
+  onOpenSection?: (index: number) => void;
+}) {
+  const open = CONVERSATIONS.filter((c) => c.status !== "ปิดแล้ว");
+  const over = open.filter((c) => slaOf(c, now).state === "เกินเวลา");
+  const nobody = open.filter((c) => c.agentId === null);
+  const answered = CONVERSATIONS.filter((c) => c.firstResponseAt !== null);
+  const avg = answered.length ? answered.reduce((n, c) => n + (c.firstResponseAt! - c.openedAt), 0) / answered.length : 0;
+  const waiting = open
+    .map((c) => ({ c, since: waitingSince(c) }))
+    .filter((x): x is { c: (typeof open)[number]; since: number } => x.since !== null)
+    .sort((a, b) => a.since - b.since);
+
+  const go = (id: string) => {
+    focusChat(id);
+    onOpenSection?.(0);
+  };
+
+  return (
+    <div>
+      <PageHead
+        title="ภาพรวมแชทลูกค้า"
+        meta={\`\${me} · \${role} · ข้อมูล ณ \${clock(now)}\`}
+        right={
+          <div className="flex flex-wrap items-center gap-2">
+            {picker}
+            {onOpenSection && (
+              <Button icon={<Inbox size={15} />} onClick={() => onOpenSection(0)}>
+                เปิดกล่องข้อความ
+              </Button>
+            )}
+          </div>
+        }
+      />
+      {lineNote && <div className="mb-3">{lineNote}</div>}
+      <Reveal>
+        <StatStrip
+          title="แชทวันนี้"
+          icon={<MessageCircle size={15} />}
+          cells={[
+            { icon: <Inbox size={15} />, label: "แชทที่เปิดอยู่", value: open.length, sub: \`รอลูกค้าตอบ \${open.filter((c) => c.status === "รอลูกค้า").length}\`, tone: "info" },
+            { icon: <TriangleAlert size={15} />, label: "เกินเวลา SLA", value: over.length, sub: \`เป้าตอบภายใน \${SETTINGS.firstResponseMinutes} นาที\`, tone: over.length ? "bad" : "ok" },
+            { icon: <UserX size={15} />, label: "ยังไม่มีผู้รับผิดชอบ", value: nobody.length, sub: "รอหัวหน้าทีมมอบหมาย", tone: nobody.length ? "warn" : "ok" },
+            { icon: <Timer size={15} />, label: "ตอบครั้งแรกเฉลี่ย", value: duration(avg), sub: \`จาก \${answered.length} แชท\` },
+          ]}
+        />
+      </Reveal>
+
+      <div className="mt-3 grid gap-3 xl:grid-cols-3">
+        <Card
+          className="xl:col-span-2"
+          title="ลูกค้าที่รอคำตอบนานที่สุด"
+          action={
+            onOpenSection && (
+              <Button variant="ghost" icon={<ArrowRight size={14} />} onClick={() => onOpenSection(0)}>
+                ดูทั้งหมด
+              </Button>
+            )
+          }
+        >
+          <div className="px-4 py-3">
+            {waiting.length === 0 ? (
+              <p className="py-6 text-center text-[13px] text-slate-400">ไม่มีลูกค้ารอคำตอบ</p>
+            ) : (
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {waiting.slice(0, 6).map(({ c, since: at }) => (
+                  <li key={c.id}>
+                    <button onClick={() => go(c.id)} className="flex w-full items-center gap-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <PlatformDot platform={c.platform} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13.5px] font-medium text-slate-800 dark:text-slate-100">
+                          {contactOf(c.contactId)?.name}
+                          {c.real && <span className="ml-1.5 text-[11px] text-emerald-600">LINE จริง</span>}
+                        </div>
+                        <div className="truncate text-[12px] text-slate-500">{c.messages.filter((m) => m.dir === "in").at(-1)?.text}</div>
+                      </div>
+                      <span className="hidden text-[12px] text-slate-500 sm:inline">{agentOf(c.agentId)?.name ?? "ยังไม่มีผู้รับผิดชอบ"}</span>
+                      <span className="text-[12px] text-slate-400">รอ {since(at, now)}</span>
+                      <SlaBadge c={c} now={now} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </Card>
+
+        <div className="space-y-3">
+          <Card title="แชทที่เปิดอยู่ตามช่องทาง">
+            <div className="px-4 py-3">
+              <ColumnChart data={PLATFORM_ORDER.map((p) => ({ label: PLATFORMS[p].name, value: open.filter((c) => c.platform === p).length }))} height={150} />
+            </div>
+          </Card>
+          <Card title="งานของทีม">
+            <ul className="space-y-2 px-4 py-3">
+              {AGENTS.filter((a) => a.role !== "ผู้ดูอย่างเดียว").map((a) => {
+                const mine = open.filter((c) => c.agentId === a.id);
+                const late = mine.filter((c) => slaOf(c, now).state === "เกินเวลา").length;
+                return (
+                  <li key={a.id} className="flex items-center gap-2 text-[12.5px]">
+                    <span className={"h-2 w-2 rounded-full " + (a.status === "ออนไลน์" ? "bg-emerald-500" : a.status === "ไม่ว่าง" ? "bg-amber-500" : "bg-slate-300")} />
+                    <span className="min-w-0 flex-1 truncate text-slate-700 dark:text-slate-200">{a.name}</span>
+                    <span className="text-slate-500">{mine.length} แชท</span>
+                    {late > 0 && <Badge tone="bad">เกิน {late}</Badge>}
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+          {!LINE && (
+            <Card title="LINE จริง">
+              <p className="flex gap-2 px-4 py-3 text-[12.5px] text-slate-500">
+                <Clock size={14} className="mt-0.5 shrink-0" />
+                ข้อมูลในหน้านี้เป็นตัวอย่าง สร้างโปรเจกต์จากระบบนี้แล้วกด “เชื่อม LINE” ในสตูดิโอ เพื่อให้คนที่ทัก LINE OA ของคุณเข้ามาในกล่องข้อความนี้จริง
+              </p>
+            </Card>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+`,
+
+  "ch/setup.tsx": `import { useMemo, useState } from "react";
+import { Bot, Download, Pencil, Plus, Trash2 } from "lucide-react";
+import { Badge, Button, Card, FIELD, Note, Search, Select } from "../ui";
+import { ConfirmDialog, DataTable, Field, FormModal, downloadCsv, notify, useData } from "../kit";
+import type { Column } from "../kit";
+import {
+  AGENTS, AUDIT, AUDIT_ACTIONS, AUTOMATIONS, CHANNELS, CONVERSATIONS, PLATFORMS, PLATFORM_ORDER, QUICK_REPLIES, RULES, SETTINGS, STRATEGIES,
+  may, removeQuickReply, saveAutomationText, saveQuickReply, saveRule, setAutomationActive, setChannelEnabled, setRuleActive, setServiceHours, windowOf,
+} from "./data";
+import type { AuditEntry, Platform, QuickReply, Rule, Strategy } from "./data";
+import { PlatformBadge, PlatformDot, dayTime } from "./bits";
+import { LINE } from "./line";
+
+/** ข้อความตอบด่วน · กฎแจกงานและ SLA · ระบบอัตโนมัติ · ตั้งค่าช่องทาง · บันทึกประวัติ */
+
+function Toggle({ on, disabled, onChange, label }: { on: boolean; disabled?: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+      className={
+        "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-50 " +
+        (on ? "bg-violet-600" : "bg-slate-300 dark:bg-slate-700")
+      }
+    >
+      <span className={"inline-block h-5 w-5 rounded-full bg-white shadow transition " + (on ? "translate-x-5" : "translate-x-0.5")} />
+    </button>
+  );
+}
+
+const tryDo = (fn: () => void, done?: string) => {
+  try {
+    fn();
+    if (done) notify(done);
+  } catch (e) {
+    notify((e as Error).message, "bad");
+  }
+};
+
+/* ---------------------------------------------------------- quick replies */
+
+const EMPTY_REPLY: QuickReply = { id: "", shortcut: "/", title: "", category: "ทั่วไป", text: "" };
+
+export function QuickRepliesSection({ actingId }: { actingId: string }) {
+  const version = useData();
+  const [editing, setEditing] = useState<QuickReply | null>(null);
+  const [removing, setRemoving] = useState<QuickReply | null>(null);
+  const can = may(actingId, "ตั้งค่า");
+  const rows = useMemo(() => [...QUICK_REPLIES], [version]);
+  const columns: Column<QuickReply>[] = [
+    { key: "shortcut", header: "คีย์ลัด", cell: (q) => <span className="font-mono text-violet-600">{q.shortcut}</span>, sort: (a, b) => a.shortcut.localeCompare(b.shortcut) },
+    { key: "title", header: "ชื่อ", cell: (q) => q.title },
+    { key: "category", header: "หมวด", cell: (q) => q.category },
+    { key: "text", header: "ข้อความ", cell: (q) => <span className="line-clamp-2 text-slate-600 dark:text-slate-300">{q.text}</span> },
+  ];
+  return (
+    <>
+      <Note tone="info">พิมพ์คีย์ลัดในช่องตอบแชท เช่น /greeting ระบบจะแนะนำข้อความให้เลือก หรือพิมพ์คีย์ลัดเต็มแล้วกดส่งเพื่อส่งข้อความนั้นทันที</Note>
+      <div className="mt-3">
+        <DataTable
+          rows={rows}
+          columns={columns}
+          getId={(q) => q.id}
+          onOpen={can ? (q) => setEditing({ ...q }) : undefined}
+          toolbar={
+            <Button icon={<Plus size={14} />} disabled={!can} onClick={() => setEditing({ ...EMPTY_REPLY })}>
+              เพิ่มข้อความตอบด่วน
+            </Button>
+          }
+          trailing={(q) =>
+            can ? (
+              <button aria-label={\`ลบ \${q.shortcut}\`} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600" onClick={() => setRemoving(q)}>
+                <Trash2 size={14} />
+              </button>
+            ) : null
+          }
+        />
+      </div>
+      <FormModal open={editing !== null} title={editing?.id ? \`แก้ \${editing.shortcut}\` : "เพิ่มข้อความตอบด่วน"} onClose={() => setEditing(null)}>
+        {editing && (
+          <div className="space-y-3 p-5">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="คีย์ลัด" hint="ขึ้นต้นด้วย / เช่น /greeting">
+                <input className={FIELD + " w-full font-mono"} value={editing.shortcut} onChange={(e) => setEditing({ ...editing, shortcut: e.target.value })} />
+              </Field>
+              <Field label="หมวด">
+                <input className={FIELD + " w-full"} value={editing.category} onChange={(e) => setEditing({ ...editing, category: e.target.value })} />
+              </Field>
+            </div>
+            <Field label="ชื่อ">
+              <input className={FIELD + " w-full"} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
+            </Field>
+            <Field label="ข้อความ">
+              <textarea className={FIELD + " w-full"} rows={4} value={editing.text} onChange={(e) => setEditing({ ...editing, text: e.target.value })} />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setEditing(null)}>
+                ยกเลิก
+              </Button>
+              <Button onClick={() => tryDo(() => { saveQuickReply(editing, actingId); setEditing(null); }, "บันทึกข้อความตอบด่วนแล้ว")}>บันทึก</Button>
+            </div>
+          </div>
+        )}
+      </FormModal>
+      <ConfirmDialog
+        open={removing !== null}
+        title="ลบข้อความตอบด่วน"
+        body="คีย์ลัดนี้จะใช้ในช่องตอบแชทไม่ได้อีก"
+        subject={removing?.shortcut}
+        confirmLabel="ลบ"
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          if (removing) tryDo(() => removeQuickReply(removing.id, actingId), \`ลบ \${removing.shortcut} แล้ว\`);
+          setRemoving(null);
+        }}
+      />
+    </>
+  );
+}
+
+/* ------------------------------------------------------- routing and SLA */
+
+export function RoutingSection({ actingId }: { actingId: string }) {
+  useData();
+  const can = may(actingId, "ตั้งค่า");
+  const [hours, setHours] = useState({ start: SETTINGS.businessStart, end: SETTINGS.businessEnd, minutes: String(SETTINGS.firstResponseMinutes) });
+  const [editing, setEditing] = useState<Omit<Rule, "cursor"> | null>(null);
+  const load = (id: string) => CONVERSATIONS.filter((c) => c.agentId === id && c.status !== "ปิดแล้ว").length;
+  const staff = AGENTS.filter((a) => a.role !== "ผู้ดูอย่างเดียว");
+
+  return (
+    <div className="grid gap-3 xl:grid-cols-3">
+      <div className="space-y-3 xl:col-span-2">
+        {RULES.map((r) => (
+          <Card
+            key={r.id}
+            title={r.name}
+            subtitle={\`\${r.strategy} · \${r.platforms.map((p) => PLATFORMS[p].name).join(", ")}\`}
+            action={
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" icon={<Pencil size={14} />} disabled={!can} onClick={() => setEditing({ id: r.id, name: r.name, platforms: [...r.platforms], strategy: r.strategy, agentIds: [...r.agentIds], active: r.active })}>
+                  แก้
+                </Button>
+                <Toggle on={r.active} disabled={!can} label={\`เปิดใช้กฎ \${r.name}\`} onChange={(on) => tryDo(() => setRuleActive(r.id, on, actingId), on ? "เปิดใช้กฎแล้ว" : "ปิดใช้กฎแล้ว")} />
+              </div>
+            }
+          >
+            <div className="flex flex-wrap gap-2 px-4 py-3">
+              {r.agentIds.map((id) => {
+                const a = AGENTS.find((x) => x.id === id);
+                return (
+                  <span key={id} className="rounded-full border border-slate-200 px-2.5 py-1 text-[12px] text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                    {a?.name} · แชทเปิด {load(id)}
+                  </span>
+                );
+              })}
+            </div>
+          </Card>
+        ))}
+        <Button
+          variant="secondary"
+          icon={<Plus size={14} />}
+          disabled={!can}
+          onClick={() => setEditing({ id: "", name: "", platforms: [], strategy: "วนตามคิว", agentIds: [], active: true })}
+        >
+          เพิ่มกฎแจกงาน
+        </Button>
+        <Note tone="idle">แชทใหม่ไปตามกฎแรกที่เปิดอยู่และตรงกับช่องทาง ถ้าไม่มีกฎใดตรง แชทจะอยู่ในมุมมอง “ยังไม่มีคนรับ” ให้หัวหน้าทีมมอบหมายเอง</Note>
+      </div>
+
+      <Card title="เวลาทำการและ SLA" subtitle="ใช้นับเวลาตอบครั้งแรกและเลือกข้อความต้อนรับหรือข้อความนอกเวลาทำการ">
+        <div className="space-y-3 px-4 py-4">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="เริ่ม">
+              <input type="time" className={FIELD + " w-full"} value={hours.start} disabled={!can} onChange={(e) => setHours({ ...hours, start: e.target.value })} />
+            </Field>
+            <Field label="เลิก">
+              <input type="time" className={FIELD + " w-full"} value={hours.end} disabled={!can} onChange={(e) => setHours({ ...hours, end: e.target.value })} />
+            </Field>
+          </div>
+          <p className="text-[12px] text-slate-500">วันจันทร์ถึงศุกร์ ตามเวลาประเทศไทย</p>
+          <Field label="ตอบครั้งแรกภายใน (นาที)">
+            <input className={FIELD + " w-full"} inputMode="numeric" value={hours.minutes} disabled={!can} onChange={(e) => setHours({ ...hours, minutes: e.target.value })} />
+          </Field>
+          <Button
+            disabled={!can}
+            onClick={() => tryDo(() => setServiceHours({ start: hours.start, end: hours.end, firstResponseMinutes: Number(hours.minutes) }, actingId), "บันทึกเวลาทำการและ SLA แล้ว")}
+          >
+            บันทึก
+          </Button>
+        </div>
+      </Card>
+
+      <FormModal open={editing !== null} title={editing?.id ? "แก้กฎแจกงาน" : "เพิ่มกฎแจกงาน"} onClose={() => setEditing(null)}>
+        {editing && (
+          <div className="space-y-3 p-5">
+            <Field label="ชื่อกฎ">
+              <input className={FIELD + " w-full"} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+            </Field>
+            <Field label="ช่องทาง">
+              <div className="flex flex-wrap gap-2">
+                {PLATFORM_ORDER.map((p) => (
+                  <label key={p} className="flex items-center gap-1.5 text-[13px]">
+                    <input
+                      type="checkbox"
+                      checked={editing.platforms.includes(p)}
+                      onChange={(e) => setEditing({ ...editing, platforms: e.target.checked ? [...editing.platforms, p] : editing.platforms.filter((x) => x !== p) })}
+                    />
+                    <PlatformDot platform={p} />
+                    {PLATFORMS[p].name}
+                  </label>
+                ))}
+              </div>
+            </Field>
+            <Field label="วิธีแจกงาน">
+              <Select value={editing.strategy} onChange={(v) => setEditing({ ...editing, strategy: v as Strategy })} options={STRATEGIES} className="w-full" />
+            </Field>
+            <Field label="เจ้าหน้าที่ที่รับงาน" hint="แบบระบุคน แชทไปที่คนแรกในรายการ">
+              <div className="flex flex-wrap gap-2">
+                {staff.map((a) => (
+                  <label key={a.id} className="flex items-center gap-1.5 text-[13px]">
+                    <input
+                      type="checkbox"
+                      checked={editing.agentIds.includes(a.id)}
+                      onChange={(e) => setEditing({ ...editing, agentIds: e.target.checked ? [...editing.agentIds, a.id] : editing.agentIds.filter((x) => x !== a.id) })}
+                    />
+                    {a.name}
+                  </label>
+                ))}
+              </div>
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setEditing(null)}>
+                ยกเลิก
+              </Button>
+              <Button onClick={() => tryDo(() => { saveRule(editing, actingId); setEditing(null); }, "บันทึกกฎแจกงานแล้ว")}>บันทึก</Button>
+            </div>
+          </div>
+        )}
+      </FormModal>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ automations */
+
+export function AutomationsSection({ actingId }: { actingId: string }) {
+  useData();
+  const can = may(actingId, "ตั้งค่า");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  return (
+    <div className="grid gap-3 lg:grid-cols-2">
+      {AUTOMATIONS.map((a) => {
+        const draft = drafts[a.id] ?? a.text;
+        return (
+          <Card
+            key={a.id}
+            title={a.name}
+            subtitle={a.kind === "ต้อนรับ" ? "ส่งเมื่อลูกค้าเริ่มแชทใหม่ในเวลาทำการ" : a.kind === "นอกเวลาทำการ" ? \`ส่งเมื่อลูกค้าทักนอกเวลา \${SETTINGS.businessStart}–\${SETTINGS.businessEnd}\` : \`ส่งเมื่อข้อความมีคำว่า “\${a.keyword}”\`}
+            action={<Toggle on={a.active} disabled={!can} label={\`เปิดใช้ \${a.name}\`} onChange={(on) => tryDo(() => setAutomationActive(a.id, on, actingId), on ? "เปิดใช้แล้ว" : "ปิดใช้แล้ว")} />}
+          >
+            <div className="space-y-2 px-4 py-3">
+              <textarea className={FIELD + " w-full"} rows={3} value={draft} disabled={!can} onChange={(e) => setDrafts({ ...drafts, [a.id]: e.target.value })} />
+              <div className="flex justify-end">
+                <Button variant="secondary" icon={<Bot size={14} />} disabled={!can || draft === a.text} onClick={() => tryDo(() => saveAutomationText(a.id, draft, actingId), "บันทึกข้อความแล้ว")}>
+                  บันทึกข้อความ
+                </Button>
+              </div>
+            </div>
+          </Card>
+        );
+      })}
+      <Note tone="idle">ข้อความอัตโนมัติไม่นับเป็นการตอบครั้งแรกของ SLA และไม่ส่งในแชท LINE จริง เพราะ OA ตั้งข้อความทักทายของตัวเองไว้ใน LINE Official Account Manager</Note>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------- channels */
+
+const STATE_TONE = { เชื่อมต่อแล้ว: "ok", รออนุมัติจากแพลตฟอร์ม: "warn", โทเคนใกล้หมดอายุ: "warn" } as const;
+
+export function ChannelsSection({ actingId }: { actingId: string }) {
+  useData();
+  const can = may(actingId, "ช่องทาง");
+  const sample = (p: Platform) => CONVERSATIONS.find((c) => c.platform === p) ?? null;
+  return (
+    <div className="space-y-3">
+      {LINE ? (
+        <Note tone="ok">เชื่อม LINE OA จริงแล้ว: {LINE.name} {LINE.basicId} ข้อความที่คนทักเข้า OA จะเข้ากล่องข้อความรวมภายในไม่กี่วินาที และคำตอบจากที่นี่ส่งถึงลูกค้าใน LINE</Note>
+      ) : (
+        <Note tone="info">ช่องทางทั้งหมดในหน้านี้เป็นข้อมูลตัวอย่าง ในโปรเจกต์ที่สร้างจากระบบนี้ กดปุ่ม “เชื่อม LINE” ในสตูดิโอเพื่อรับและตอบแชทจาก LINE OA จริงได้</Note>
+      )}
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {CHANNELS.map((ch) => {
+          const c = sample(ch.platform);
+          const rule = c ? windowOf(c).rule : "";
+          return (
+            <Card
+              key={ch.id}
+              title={
+                <span className="flex items-center gap-2">
+                  <PlatformBadge platform={ch.platform} real={ch.real} />
+                </span>
+              }
+              action={
+                ch.real ? (
+                  <Badge tone="ok">ผ่าน FITT Builder</Badge>
+                ) : (
+                  <Toggle on={ch.enabled} disabled={!can} label={\`เปิดช่องทาง \${ch.account}\`} onChange={(on) => tryDo(() => setChannelEnabled(ch.id, on, actingId), on ? "เปิดช่องทางแล้ว" : "ปิดช่องทางแล้ว")} />
+                )
+              }
+            >
+              <div className="space-y-1.5 px-4 py-3 text-[12.5px]">
+                <div className="font-medium text-slate-800 dark:text-slate-100">{ch.account}</div>
+                <Badge tone={STATE_TONE[ch.state]} dot>
+                  {ch.state}
+                </Badge>
+                {rule && <p className="text-slate-500">{rule}</p>}
+                <p className="text-slate-400">แชทเปิดอยู่ {CONVERSATIONS.filter((x) => x.channelId === ch.id && x.status !== "ปิดแล้ว").length}</p>
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+      <Card title="เมื่อเชื่อมของจริง" subtitle="สิ่งที่ระบบจริงต้องมีนอกเหนือจากหน้าจอนี้">
+        <ul className="list-disc space-y-1 px-8 py-3 text-[12.5px] text-slate-600 dark:text-slate-300">
+          <li>ตัวรับ webhook บนเซิร์ฟเวอร์ที่เปิดตลอดเวลา ตรวจลายเซ็นของแต่ละแพลตฟอร์ม แล้วเก็บข้อความลงฐานข้อมูล</li>
+          <li>Facebook และ Instagram ใช้ Meta app ของลูกค้า (เพจของตัวเองไม่ต้องส่งแอปให้ Meta ตรวจ)</li>
+          <li>TikTok Shop, Shopee และ Lazada ต้องสมัครแอปพาร์ตเนอร์ของแต่ละแพลตฟอร์มและรอการอนุมัติสิทธิ์แชท</li>
+          <li>token ของแต่ละช่องทางเก็บฝั่งเซิร์ฟเวอร์เท่านั้น หน้าจอนี้เรียกผ่าน API ของระบบ</li>
+        </ul>
+      </Card>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ audit */
+
+const ANY_ACTION = "ทุกการกระทำ";
+
+export function AuditSection() {
+  const version = useData();
+  const [action, setAction] = useState(ANY_ACTION);
+  const [query, setQuery] = useState("");
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return AUDIT.filter((a) => (action === ANY_ACTION || a.action === action) && (!q || \`\${a.actor} \${a.target} \${a.detail}\`.toLowerCase().includes(q))).sort((a, b) => b.at - a.at);
+  }, [version, action, query]);
+  const columns: Column<AuditEntry>[] = [
+    { key: "at", header: "เวลา", cell: (a) => dayTime(a.at), sort: (a, b) => a.at - b.at, width: "w-40" },
+    {
+      key: "actor",
+      header: "ผู้ทำรายการ",
+      cell: (a) => (
+        <div>
+          <div className="text-slate-800 dark:text-slate-100">{a.actor}</div>
+          <div className="text-[11.5px] text-slate-500">{a.role}</div>
+        </div>
+      ),
+    },
+    { key: "action", header: "การกระทำ", cell: (a) => <Badge tone={a.action === "เปลี่ยนการตั้งค่า" ? "warn" : a.action === "ปิดแชท" ? "idle" : "info"}>{a.action}</Badge> },
+    { key: "target", header: "รายการ", cell: (a) => a.target },
+    { key: "detail", header: "รายละเอียด", cell: (a) => <span className="text-slate-600 dark:text-slate-300">{a.detail}</span> },
+  ];
+  return (
+    <DataTable
+      rows={rows}
+      columns={columns}
+      getId={(a) => a.id}
+      empty="ยังไม่มีรายการที่ตรงกับเงื่อนไข"
+      toolbar={
+        <div className="flex flex-wrap items-center gap-2">
+          <Search value={query} onChange={setQuery} placeholder="ค้นผู้ทำรายการ ลูกค้า หรือรายละเอียด" />
+          <Select value={action} onChange={setAction} options={[ANY_ACTION, ...AUDIT_ACTIONS]} />
+          <Button
+            variant="secondary"
+            icon={<Download size={14} />}
+            onClick={() =>
+              downloadCsv(
+                "บันทึกประวัติ-รวมแชท.csv",
+                ["เวลา", "ผู้ทำรายการ", "บทบาท", "การกระทำ", "รายการ", "รายละเอียด"],
+                rows.map((a) => [new Date(a.at).toLocaleString("th-TH"), a.actor, a.role, a.action, a.target, a.detail])
+              )
+            }
+          >
+            ส่งออก CSV
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
+`,
+
   "co/data.ts": `import { commit } from "../kit";
 import { material, FINISHED_GOODS } from "../mm/data";
 import { BILLINGS, CREDIT_NOTES, customer, invoiceLines, isCancelled, salesOrder } from "../sd/data";

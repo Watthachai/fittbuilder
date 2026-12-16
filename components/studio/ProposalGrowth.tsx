@@ -2,7 +2,7 @@
 
 import { Boxes, Plus, Trash2 } from "lucide-react";
 import type { ProposalDoc } from "@/lib/proposal";
-import { newGrowth, type GrowthPage } from "@/lib/proposal-growth";
+import { GROWTH_BOX, newGrowth, type GrowthPage } from "@/lib/proposal-growth";
 import { Rows } from "./ProposalOnePager";
 import { Field, inputCls } from "./QuoteFields";
 
@@ -61,7 +61,7 @@ export default function ProposalGrowth({
 
           <div className="grid gap-3 lg:grid-cols-2">
             <div className="grid gap-2">
-              <p className={label}>1 เปิดใช้ (เฟสแรก)</p>
+              <p className={label}>1 วางรากฐาน ({GROWTH_BOX.phaseTag})</p>
               <Field label="เริ่มต้น (เว้นว่างได้)">
                 <input value={g.start} onChange={(e) => set({ start: e.target.value })} placeholder="เช่น โอนข้อมูลซื้อและขายจากโปรแกรมเดิม" className={inputCls} disabled={readOnly} />
               </Field>
@@ -70,7 +70,7 @@ export default function ProposalGrowth({
               </Field>
             </div>
             <div>
-              <p className={label}>2 ต่อยอดด้วย AI (รวมในค่ารายเดือนแล้ว)</p>
+              <p className={label}>2 {GROWTH_BOX.ai} ({GROWTH_BOX.includedTag})</p>
               <Rows
                 rows={g.ai.map((x) => [x.text, x.tag])}
                 heads={["สิ่งที่ได้", "ชื่อย่อ เช่น OCR"]}
@@ -80,10 +80,10 @@ export default function ProposalGrowth({
                 onChange={(rows) => set({ ai: rows.map(([text, tag]) => ({ text, tag })) })}
               />
             </div>
-            <Field label="3 ปรับให้ตรงหน้างาน (บรรทัดละข้อ)">
+            <Field label={`3 ${GROWTH_BOX.adjust} (บรรทัดละข้อ)`}>
               <textarea value={g.adjust.join("\n")} onChange={(e) => set({ adjust: lines(e.target.value) })} rows={4} className={inputCls} disabled={readOnly} />
             </Field>
-            <Field label="4 เพิ่มโมดูลใหม่เมื่อพร้อม (บรรทัดละข้อ)">
+            <Field label={`4 ขยายโมดูลใหม่ (${GROWTH_BOX.nextTag}) บรรทัดละข้อ`}>
               <textarea value={g.next.join("\n")} onChange={(e) => set({ next: lines(e.target.value) })} rows={4} className={inputCls} disabled={readOnly} />
             </Field>
           </div>

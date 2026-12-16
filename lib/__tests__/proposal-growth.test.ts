@@ -31,7 +31,7 @@ describe("a new page 3", () => {
   it("is titled for the customer", () => {
     const g = newGrowth(doc());
     expect(g.title).toBe("ระบบเดียว ที่โตไปกับไม้งาม ต่อยอด AI ได้โดยไม่ต้องเปลี่ยนโปรแกรมอีก");
-    expect(g.subtitle).toBe("ทุกโมดูล ทุกข้อมูล อยู่ในระบบเดียวกัน");
+    expect(g.subtitle).toBe("ทุกฝ่าย ทุกข้อมูล อยู่ในระบบเดียวกัน");
   });
 
   it("starts with the modules in rollout order, by their short names", () => {
@@ -43,17 +43,26 @@ describe("a new page 3", () => {
     expect(newGrowth(d).phase).toEqual(["สั่งผลิตและสต็อกไม้", "งานขาย"]);
   });
 
-  it("carries the company's AI and adjustment offers, without advertising lines", () => {
+  it("carries the company's AI and adjustment offers in the owner's v19 wording, the last AI line in the customer's name", () => {
     const g = newGrowth(doc());
-    expect(g.ai.map((x) => x.tag)).toEqual(["AI Forecast", "OCR", "AI Chat"]);
-    expect(g.adjust).toHaveLength(4);
-    expect([...g.ai.map((x) => x.text), ...g.adjust].join(" ")).not.toContain("อาวุธลับ");
+    expect(g.ai).toEqual([
+      { text: "รู้ล่วงหน้าว่าวัตถุดิบจะขาด", tag: "AI Forecast" },
+      { text: "ถ่ายรูปบิล ระบบกรอกให้เอง", tag: "OCR" },
+      { text: "ถามสต็อกได้เหมือนคุยกับคน", tag: "AI Chat" },
+      { text: "สร้างอาวุธลับ ที่คู่แข่งของไม้งามยังไม่มี", tag: "" },
+    ]);
+    expect(g.adjust).toEqual([
+      "เมื่อหน้างานเปลี่ยน ระบบสามารถปรับตามได้",
+      "ลดขั้นตอนการทำงานให้สั้นลง",
+      "เพิ่มรายงานที่ผู้บริหารอยากเห็น",
+      "ปรับสิทธิ์การมองเห็นตามตำแหน่ง",
+    ]);
   });
 
   it("has the shared-data line first among new modules, the banner, and no hardware yet", () => {
     const g = newGrowth(doc());
     expect(g.next).toEqual(["ใช้ข้อมูลร่วมกันทุกระบบที่มี ไม่ต้องคีย์ซ้ำ"]);
-    expect(g.banner).toBe("นอกจากการเพิ่มโมดูลใหม่ ทุกอย่างรวมในค่าบริการรายเดือน");
+    expect(g.banner).toBe("นอกจากการขยายโมดูลใหม่ ทุกอย่างรวมในค่าบริการรายเดือน");
     expect(g.start).toBe("");
     expect(g.hardware).toBeNull();
   });

@@ -3,7 +3,8 @@ import { moduleShortName, orderedModules } from "@/lib/proposal-facts";
 
 /**
  * Page 3 of a proposal with a first page: "ระบบเดียว ที่โตไปกับ{ลูกค้า}", after the
- * owner's v20 proposal (spec addendum 2026-12-14). Four boxes around the
+ * owner's v20 proposal (spec addendum 2026-12-14), worded as the owner's page-3 v19
+ * (2026-12-16). Four boxes around the
  * customer's data — what opens first, the AI that grows on it, the adjustments
  * the monthly service covers, the modules that come later — a banner, and, for
  * a system on the customer's own server, what that hardware buys them.
@@ -29,31 +30,45 @@ export interface GrowthPage {
   hardware: { users: number; price: number } | null;
 }
 
+/** The four boxes' headings and tags — the same words on paper, in Word and in the editor. */
+export const GROWTH_BOX = {
+  phase: (n: number) => `วางรากฐานด้วย ${n} โมดูลหลัก`,
+  phaseTag: "รวมในข้อเสนอนี้",
+  ai: "ต่อยอด AI สู่การทำงานจริง",
+  adjust: "พัฒนาต่อเนื่อง ปรับได้เสมอ",
+  includedTag: "รวมในค่าบริการรายเดือนแล้ว",
+  next: "ขยายโมดูลใหม่ ครอบคลุมทุกส่วนงาน",
+  nextTag: "เสนอราคาแยกเมื่อพร้อม",
+} as const;
+
 export const GROWTH_AI: GrowthPage["ai"] = [
   { text: "รู้ล่วงหน้าว่าวัตถุดิบจะขาด", tag: "AI Forecast" },
   { text: "ถ่ายรูปบิล ระบบกรอกให้เอง", tag: "OCR" },
-  { text: "ถามข้อมูลได้เหมือนคุยกับคน", tag: "AI Chat" },
+  { text: "ถามสต็อกได้เหมือนคุยกับคน", tag: "AI Chat" },
 ];
 
+/** The last AI line, in the customer's name (the owner's v19). */
+export const growthEdge = (who: string) => `สร้างอาวุธลับ ที่คู่แข่งของ${who}ยังไม่มี`;
+
 export const GROWTH_ADJUST = [
-  "แจ้งขอปรับปรุงแก้ไขภายในระบบได้ตลอด",
-  "ลดขั้นตอนหน้าจอที่กดหลายครั้ง",
+  "เมื่อหน้างานเปลี่ยน ระบบสามารถปรับตามได้",
+  "ลดขั้นตอนการทำงานให้สั้นลง",
   "เพิ่มรายงานที่ผู้บริหารอยากเห็น",
   "ปรับสิทธิ์การมองเห็นตามตำแหน่ง",
 ];
 
 export const GROWTH_NEXT_FIRST = "ใช้ข้อมูลร่วมกันทุกระบบที่มี ไม่ต้องคีย์ซ้ำ";
-export const GROWTH_BANNER = "นอกจากการเพิ่มโมดูลใหม่ ทุกอย่างรวมในค่าบริการรายเดือน";
+export const GROWTH_BANNER = "นอกจากการขยายโมดูลใหม่ ทุกอย่างรวมในค่าบริการรายเดือน";
 
 /** The page as first added: titled for the customer, box 1 from the rollout. */
 export function newGrowth(doc: ProposalDoc): GrowthPage {
   const who = doc.facts.customerShort.trim() || doc.customerName.trim();
   return {
     title: `ระบบเดียว ที่โตไปกับ${who} ต่อยอด AI ได้โดยไม่ต้องเปลี่ยนโปรแกรมอีก`,
-    subtitle: "ทุกโมดูล ทุกข้อมูล อยู่ในระบบเดียวกัน",
+    subtitle: "ทุกฝ่าย ทุกข้อมูล อยู่ในระบบเดียวกัน",
     start: "",
     phase: orderedModules(doc.modules, doc.facts).map((m) => moduleShortName(m.name)),
-    ai: GROWTH_AI.map((x) => ({ ...x })),
+    ai: [...GROWTH_AI.map((x) => ({ ...x })), { text: growthEdge(who), tag: "" }],
     adjust: [...GROWTH_ADJUST],
     next: [GROWTH_NEXT_FIRST],
     banner: GROWTH_BANNER,

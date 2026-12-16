@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowRight, CircleDollarSign, LockKeyhole, Server } from "lucide-react";
-import { hardwareStrip, type GrowthPage } from "@/lib/proposal-growth";
+import { GROWTH_BOX, hardwareStrip, type GrowthPage } from "@/lib/proposal-growth";
 
 /**
  * Page 3 on paper, after the owner's v20 proposal: four boxes around the
@@ -25,8 +25,8 @@ export default function ProposalGrowthPrint({ growth: g, customerShort }: { grow
       <div className="p-grow-grid">
         <div className="p-grow-box is-left">
           <p className="p-grow-head">
-            <span className="p-grow-n">1</span> เปิดใช้ {phase.length} โมดูล
-            <span className="p-grow-tag">เฟสแรก</span>
+            <span className="p-grow-n">1</span> {GROWTH_BOX.phase(phase.length)}
+            <span className="p-grow-tag">{GROWTH_BOX.phaseTag}</span>
           </p>
           <table className="p-grow-rows">
             <tbody>
@@ -48,8 +48,8 @@ export default function ProposalGrowthPrint({ growth: g, customerShort }: { grow
 
         <div className="p-grow-box">
           <p className="p-grow-head">
-            <span className="p-grow-n">2</span> ต่อยอดด้วย AI
-            <span className="p-grow-tag is-in">รวมในค่ารายเดือนแล้ว</span>
+            <span className="p-grow-n">2</span> {GROWTH_BOX.ai}
+            <span className="p-grow-tag is-in">{GROWTH_BOX.includedTag}</span>
           </p>
           <table className="p-grow-rows">
             <tbody>
@@ -65,8 +65,8 @@ export default function ProposalGrowthPrint({ growth: g, customerShort }: { grow
 
         <div className="p-grow-box is-left">
           <p className="p-grow-head">
-            <span className="p-grow-n">3</span> ปรับให้ตรงหน้างาน
-            <span className="p-grow-tag is-in">รวมในค่ารายเดือนแล้ว</span>
+            <span className="p-grow-n">3</span> {GROWTH_BOX.adjust}
+            <span className="p-grow-tag is-in">{GROWTH_BOX.includedTag}</span>
           </p>
           <ul className="p-grow-list">
             {adjust.map((x, i) => (
@@ -77,8 +77,8 @@ export default function ProposalGrowthPrint({ growth: g, customerShort }: { grow
 
         <div className="p-grow-box is-later">
           <p className="p-grow-head">
-            <span className="p-grow-n">4</span> เพิ่มโมดูลใหม่
-            <span className="p-grow-tag is-later">เมื่อพร้อม</span>
+            <span className="p-grow-n">4</span> {GROWTH_BOX.next}
+            <span className="p-grow-tag is-later">{GROWTH_BOX.nextTag}</span>
           </p>
           <ul className="p-grow-list">
             {next.map((x, i) => (

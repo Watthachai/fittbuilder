@@ -13,7 +13,7 @@ import {
 import { partPoints } from "@/lib/proposal-modules";
 import { orderedModules, rolloutLabel } from "@/lib/proposal-facts";
 import { hasOnePager, pageOneLabels } from "@/lib/proposal-onepager";
-import { hardwareStrip, moduleTitle, prepareLine, scopeIntro, type GrowthPage } from "@/lib/proposal-growth";
+import { GROWTH_BOX, hardwareStrip, moduleTitle, prepareLine, scopeIntro, type GrowthPage } from "@/lib/proposal-growth";
 import type { Shot } from "@/lib/shots";
 import {
   CONTENT,
@@ -484,15 +484,15 @@ function growthPage(g: GrowthPage, who: string, accent: string): (Paragraph | Ta
     });
   const blank = (w: number) => cell(w, [para([])]);
 
-  const box1 = box([head(1, `เปิดใช้ ${phase.length} โมดูล`, "เฟสแรก"), ...(g.start.trim() ? [row("เริ่มต้น", g.start)] : []), ...phase.map((m, i) => row(String(i + 1), m))]);
+  const box1 = box([head(1, GROWTH_BOX.phase(phase.length), GROWTH_BOX.phaseTag), ...(g.start.trim() ? [row("เริ่มต้น", g.start)] : []), ...phase.map((m, i) => row(String(i + 1), m))]);
   const box2 = box([
-    head(2, "ต่อยอดด้วย AI", "รวมในค่ารายเดือนแล้ว"),
+    head(2, GROWTH_BOX.ai, GROWTH_BOX.includedTag),
     ...g.ai
       .filter((x) => x.text.trim())
       .map((x) => para([run(x.text), run(`\t${x.tag}`, { size: fs(10), color: DIM })], { tabStops: [{ type: TabStopType.RIGHT, position: half - px(24) }], spacing: { before: px(3) } })),
   ]);
-  const box3 = box([head(3, "ปรับให้ตรงหน้างาน", "รวมในค่ารายเดือนแล้ว"), ...bullets(g.adjust)]);
-  const box4 = box([head(4, "เพิ่มโมดูลใหม่", "เมื่อพร้อม", true), ...bullets(g.next)], true);
+  const box3 = box([head(3, GROWTH_BOX.adjust, GROWTH_BOX.includedTag), ...bullets(g.adjust)]);
+  const box4 = box([head(4, GROWTH_BOX.next, GROWTH_BOX.nextTag, true), ...bullets(g.next)], true);
   const hex = cell(
     mid,
     [

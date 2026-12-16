@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID } from "@/lib/deploy/guard";
 import { linePlatform } from "./platform";
+import { rateLimit } from "@/lib/rate-limit";
 import type { ChannelRow, EventRow, LineDeps, LineStore, PersonRow } from "./handlers";
 import type { Database } from "@/lib/db/types";
 
@@ -184,4 +185,9 @@ export const lineStore: LineStore = {
 };
 
 /** What the routes run with: the real tables, the real LINE, the real clock. */
-export const lineDeps: LineDeps = { store: lineStore, platform: (token) => linePlatform(token), now: () => Date.now() };
+export const lineDeps: LineDeps = {
+  store: lineStore,
+  platform: (token) => linePlatform(token),
+  now: () => Date.now(),
+  sendBudget: async (channelId) => (await rateLimit(`line-send:${channelId}`, 30)).ok,
+};

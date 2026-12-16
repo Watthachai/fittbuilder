@@ -47,7 +47,13 @@ export interface LineStore {
   addOutbound(channelId: string, userId: string, text: string): Promise<EventRow>;
 }
 
-export type LineDeps = { store: LineStore; platform: (token: string) => LinePlatform; now: () => number };
+export type LineDeps = {
+  store: LineStore;
+  platform: (token: string) => LinePlatform;
+  now: () => number;
+  /** Whether this OA may send one more message now (rate limit), asked only after the demo key is checked. */
+  sendBudget: (channelId: string) => Promise<boolean>;
+};
 
 export type Answer = { status: number; body: unknown };
 
@@ -55,6 +61,8 @@ const KEEP_DAYS = 30;
 const MAX_TEXT = 5000;
 const PROFILE_LOOKUPS_PER_READ = 10;
 const UNKNOWN_PERSON = "ผู้ใช้ LINE";
+/** A demo answers only someone who wrote within this long, not anyone in the 30 days kept. */
+const ANSWER_WITHIN_MS = 24 * 3_600_000;
 
 const fail = (status: number, error: string): Answer => ({ status, body: { error } });
 
@@ -191,6 +199,8 @@ export async function sendText(input: { channelId: string; key: string; to: stri
 
   const last = await deps.store.lastInbound(channel.id, input.to);
   if (!last) return fail(403, "ตอบได้เฉพาะคนที่ทักเข้ามาที่ OA นี้แล้ว");
+  if (deps.now() - last.receivedAt > ANSWER_WITHIN_MS) return fail(403, "เดโมตอบได้ภายใน 24 ชม. หลังข้อความล่าสุดของลูกค้า");
+  if (!(await deps.sendBudget(channel.id))) return fail(429, "ส่งถี่เกินไป รอสักครู่");
 
   const line = deps.platform(channel.token);
   let way = sendWay(last, deps.now());

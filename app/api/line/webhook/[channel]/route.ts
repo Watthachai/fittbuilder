@@ -1,5 +1,6 @@
 import { receiveWebhook } from "@/lib/line/handlers";
 import { lineDeps } from "@/lib/line/store";
+import { readBounded } from "@/lib/line/http";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 /**
@@ -15,8 +16,8 @@ export async function POST(request: Request, ctx: { params: Promise<{ channel: s
   const limit = await rateLimit(`line-webhook:${clientIp(request)}`, 1200);
   if (!limit.ok) return Response.json({ error: "ถี่เกินไป" }, { status: 429 });
   const { channel } = await ctx.params;
-  const raw = new Uint8Array(await request.arrayBuffer());
-  if (raw.byteLength > MAX_BODY) return Response.json({ error: "เนื้อหาใหญ่เกินไป" }, { status: 413 });
+  const raw = await readBounded(request, MAX_BODY);
+  if (!raw) return Response.json({ error: "เนื้อหาใหญ่เกินไป" }, { status: 413 });
   const answer = await receiveWebhook({ channelId: channel, raw, signature: request.headers.get("x-line-signature") }, lineDeps);
   return Response.json(answer.body, { status: answer.status });
 }

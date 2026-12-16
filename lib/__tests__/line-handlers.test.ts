@@ -112,7 +112,7 @@ let deps: LineDeps;
 beforeEach(() => {
   store = memoryStore();
   line = fakeLine();
-  deps = { store, platform: line.platform as unknown as LineDeps["platform"], now: () => NOW };
+  deps = { store, platform: line.platform as unknown as LineDeps["platform"], now: () => NOW, sendBudget: async () => true };
 });
 
 const signed = (body: unknown, secret = SECRET) => {
@@ -276,6 +276,25 @@ describe("the demo reading and replying", () => {
       ["out", "ได้เลยครับ"],
       ["out", "ส่งใบเสนอราคาให้แล้ว"],
     ]);
+  });
+
+  it("only answers someone whose last message is under 24 hours old", async () => {
+    const { id, key } = await withMessage();
+    store.rows.events[0].createdAt = NOW - 25 * 3_600_000;
+    const r = await sendText({ channelId: id, key, to: "U1", text: "ตอบช้าไป" }, deps);
+    expect(r.status).toBe(403);
+    expect((r.body as { error: string }).error).toMatch(/24 ชม/);
+    expect(line.sent).toEqual([]);
+  });
+
+  it("stops at the OA's sending budget, counted only once the key is right", async () => {
+    const { id, key } = await withMessage();
+    let asked = 0;
+    deps = { ...deps, sendBudget: async () => (asked++, false) };
+    expect((await sendText({ channelId: id, key: "wrong", to: "U1", text: "x" }, deps)).status).toBe(401);
+    expect(asked).toBe(0);
+    expect((await sendText({ channelId: id, key, to: "U1", text: "x" }, deps)).status).toBe(429);
+    expect(asked).toBe(1);
   });
 
   it("only answers people who wrote to the OA, and only text LINE accepts", async () => {

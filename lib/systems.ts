@@ -11,9 +11,16 @@ import type { ProjectFiles } from "./types";
  * alone (docs/superpowers/specs/2026-12-09-linked-systems-design.md).
  */
 
-/** A module's code from its number: 1 → "B-01". Numbers are given once and never reused. */
-export function codeOf(seq: number): string {
-  return `B-${String(seq).padStart(2, "0")}`;
+/**
+ * B is a module of the system; C is a consult module — the same in every way,
+ * numbered on its own and listed after the B modules
+ * (docs/superpowers/specs/2026-12-19-consult-modules-design.md).
+ */
+export type ModuleKind = "B" | "C";
+
+/** A module's code from its kind and number: 1 → "B-01", (1, "C") → "C-01". Numbers are given once and never reused. */
+export function codeOf(seq: number, kind: ModuleKind = "B"): string {
+  return `${kind}-${String(seq).padStart(2, "0")}`;
 }
 
 /** The files that carry a kit project's look: tokens, the frame, the shared pieces. */
@@ -95,10 +102,11 @@ export function frameDiffers(target: ProjectFiles, frame: ProjectFiles): boolean
   return false;
 }
 
-export type SystemModule = { code: string; seq: number; projectId: string; name: string; sent: boolean };
+export type SystemModule = { code: string; kind: ModuleKind; seq: number; projectId: string; name: string; sent: boolean };
 export type SystemInfo = { id: string; name: string; baseProjectId: string; modules: SystemModule[] };
 
-const inOrder = (system: SystemInfo) => [...system.modules].sort((a, b) => a.seq - b.seq);
+/** Menu order: every B module by number, then the consult modules by number. */
+const inOrder = (system: SystemInfo) => [...system.modules].sort((a, b) => (a.kind === b.kind ? a.seq - b.seq : a.kind === "B" ? -1 : 1));
 
 export type SendMode =
   | { kind: "standalone" }
@@ -165,7 +173,7 @@ export function blockForSend(system: SystemInfo | null, projectId: string): Fitt
   return systemBlock(system!, projectId);
 }
 
-const CODE = /^B-\d{2}$/;
+const CODE = /^[BC]-\d{2}$/;
 
 /** Why a `system` block cannot be passed on to the Code Runner, or null when it can. */
 export function systemProblem(block: unknown, projectId: string): string | null {

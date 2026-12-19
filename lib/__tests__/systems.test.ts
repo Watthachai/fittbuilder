@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canUnlink, codeOf, frameDiffers, frameOf, sendMode, systemBlock, usesKit, withFrame , missingFromFrame } from "@/lib/systems";
+import { canUnlink, codeOf, frameDiffers, frameOf, sendMode, systemBlock, systemProblem, usesKit, withFrame , missingFromFrame } from "@/lib/systems";
 import type { SystemInfo } from "@/lib/systems";
 
 /**
@@ -45,8 +45,8 @@ const system = (sent: Record<string, boolean>): SystemInfo => ({
   name: "ระบบ Seishin",
   baseProjectId: "p1",
   modules: [
-    { code: "B-02", seq: 2, projectId: "p2", name: "การเงิน", sent: sent.p2 ?? false },
-    { code: "B-01", seq: 1, projectId: "p1", name: "MMDS", sent: sent.p1 ?? false },
+    { code: "B-02", kind: "B", seq: 2, projectId: "p2", name: "การเงิน", sent: sent.p2 ?? false },
+    { code: "B-01", kind: "B", seq: 1, projectId: "p1", name: "MMDS", sent: sent.p1 ?? false },
   ],
 });
 
@@ -55,6 +55,39 @@ describe("module codes", () => {
     expect(codeOf(1)).toBe("B-01");
     expect(codeOf(2)).toBe("B-02");
     expect(codeOf(12)).toBe("B-12");
+  });
+
+  it("are C and their own number for a consult module", () => {
+    expect(codeOf(1, "C")).toBe("C-01");
+    expect(codeOf(2, "C")).toBe("C-02");
+    expect(codeOf(3, "B")).toBe("B-03");
+  });
+});
+
+describe("consult modules (C)", () => {
+  // Same as a B module in every way; numbered on their own and listed after B.
+  const withConsult = (sent: Record<string, boolean>): SystemInfo => ({
+    ...system(sent),
+    modules: [
+      { code: "C-02", kind: "C", seq: 2, projectId: "c2", name: "คู่มือขาย", sent: false },
+      { code: "C-01", kind: "C", seq: 1, projectId: "c1", name: "NeuroSelling", sent: sent.c1 ?? false },
+      ...system(sent).modules,
+    ],
+  });
+
+  it("go to CRN after every B module, each kind by number", () => {
+    expect(systemBlock(withConsult({ p1: true }), "c1").modules.map((m) => m.code)).toEqual(["B-01", "B-02", "C-01", "C-02"]);
+  });
+
+  it("are added like any module once B-01 has been sent, and wait for it like any module", () => {
+    expect(sendMode(withConsult({ p1: true }), "c1")).toEqual({ kind: "add-module", code: "C-01" });
+    expect(sendMode(withConsult({}), "c1")).toEqual({ kind: "blocked", reason: "ต้องส่ง B-01 ก่อน" });
+  });
+
+  it("pass the check before a send, and other letters do not", () => {
+    const block = systemBlock(withConsult({ p1: true }), "c1");
+    expect(systemProblem(block, "c1")).toBeNull();
+    expect(systemProblem({ ...block, module: { code: "D-01", name: "x" } }, "c1")).toMatch(/รหัสโมดูล/);
   });
 });
 

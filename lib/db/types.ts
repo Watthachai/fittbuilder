@@ -187,6 +187,7 @@ export interface Database {
           name: string;
           base_project_id: string;
           last_seq: number;
+          last_c_seq: number;
           created_by: string | null;
           created_at: string;
           updated_at: string;
@@ -197,6 +198,7 @@ export interface Database {
           name: string;
           base_project_id: string;
           last_seq?: number;
+          last_c_seq?: number;
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -204,6 +206,7 @@ export interface Database {
         Update: {
           name?: string;
           last_seq?: number;
+          last_c_seq?: number;
           updated_at?: string;
         };
         Relationships: [];
@@ -803,6 +806,7 @@ export interface Database {
           updated_at: string;
           system_id: string | null;
           module_seq: number | null;
+          module_kind: string | null;
         };
         Insert: {
           id?: string;
@@ -827,6 +831,7 @@ export interface Database {
           updated_at?: string;
           system_id?: string | null;
           module_seq?: number | null;
+          module_kind?: string | null;
         };
         Update: {
           id?: string;
@@ -851,6 +856,7 @@ export interface Database {
           updated_at?: string;
           system_id?: string | null;
           module_seq?: number | null;
+          module_kind?: string | null;
         };
         Relationships: [];
       };
@@ -1356,8 +1362,8 @@ export interface Database {
       fittbuilder_join_by_token: { Args: { tok: string; uid: string }; Returns: string | null };
       /** Push a snapshot onto the undo stack; returns the new depth. */
       fittbuilder_history_push: { Args: { pid: string; snapshot: Json }; Returns: number };
-      /** Give a system's next module number, once: last_seq + 1 in one update (server only). */
-      fittbuilder_system_next_seq: { Args: { sid: string }; Returns: number };
+      /** Give a system's next module number of a kind ('B' or 'C'), once: its counter + 1 in one update (server only). */
+      fittbuilder_system_next_seq: { Args: { sid: string; kind?: string }; Returns: number };
       /** Move a project between tier versions in one transaction; returns the
        *  files that are now active. */
       fittbuilder_switch_version: {

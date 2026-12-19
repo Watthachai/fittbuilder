@@ -54,12 +54,14 @@ function query(table: string) {
 
 const fakeDb = {
   from: (t: string) => query(t),
-  rpc: async (name: string, args: { sid: string }) => {
+  rpc: async (name: string, args: { sid: string; kind?: string }) => {
     rpcCalls.push(name);
     const sys = tables.fittbuilder_systems.find((s) => s.id === args.sid);
     if (!sys) return { data: null, error: null };
-    sys.last_seq = Number(sys.last_seq) + 1;
-    return { data: sys.last_seq, error: null };
+    // Like the database: B and C count on their own (migration 0076).
+    const counter = (args.kind ?? "B") === "C" ? "last_c_seq" : "last_seq";
+    sys[counter] = Number(sys[counter] ?? 0) + 1;
+    return { data: sys[counter], error: null };
   },
 };
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => fakeDb }));
@@ -130,6 +132,55 @@ describe("adding modules", () => {
     await linkProject(id, "p2");
     await unlinkProject(id, "p2");
     expect(await linkProject(id, "p3")).toBe("B-03");
+  });
+});
+
+describe("consult modules (C)", () => {
+  it("are numbered on their own, and B keeps its own count", async () => {
+    const id = await createSystem("p1", "x", "u1");
+    expect(await linkProject(id, "p2", "C")).toBe("C-01");
+    expect(await linkProject(id, "p3", "C")).toBe("C-02");
+    const made = await createModuleProject(id, "การเงิน", "u9");
+    expect(made.code).toBe("B-02");
+    expect(tables.fittbuilder_projects.find((p) => p.id === "p2")).toMatchObject({ system_id: id, module_kind: "C", module_seq: 1 });
+  });
+
+  it("can be made new as C, written with its kind", async () => {
+    const id = await createSystem("p1", "x", "u1");
+    const made = await createModuleProject(id, "NeuroSelling", "u9", "C");
+    expect(made.code).toBe("C-01");
+    expect(tables.fittbuilder_projects.find((p) => p.id === made.projectId)).toMatchObject({ module_kind: "C", module_seq: 1 });
+  });
+
+  it("show on the system page after the B modules, with the next C code", async () => {
+    const id = await createSystem("p1", "x", "u1");
+    await linkProject(id, "p2", "C");
+    await linkProject(id, "p3");
+    const view = await loadSystem(fakeDb as never, id);
+    expect(view?.modules.map((m) => m.code)).toEqual(["B-01", "B-02", "C-01"]);
+    expect(view?.nextCode).toBe("B-03");
+    expect(view?.nextConsultCode).toBe("C-02");
+  });
+
+  it("read a module placed before kinds existed as B", async () => {
+    const id = await createSystem("p1", "x", "u1");
+    await linkProject(id, "p2");
+    delete tables.fittbuilder_projects.find((p) => p.id === "p2")!.module_kind;
+    const view = await loadSystem(fakeDb as never, id);
+    expect(view?.modules.map((m) => m.code)).toEqual(["B-01", "B-02"]);
+  });
+
+  it("build with their C code", async () => {
+    const id = await createSystem("p1", "x", "u1");
+    await linkProject(id, "p2", "C");
+    expect(await moduleContext("p2", false)).toMatchObject({ code: "C-01", isBase: false });
+  });
+
+  it("leave without their kind, so the project can join again as anything", async () => {
+    const id = await createSystem("p1", "x", "u1");
+    await linkProject(id, "p2", "C");
+    await unlinkProject(id, "p2");
+    expect(tables.fittbuilder_projects.find((p) => p.id === "p2")).toMatchObject({ system_id: null, module_seq: null, module_kind: null });
   });
 });
 

@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/db/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { canUnlink, codeOf } from "./systems";
-import type { SystemInfo, SystemModule } from "./systems";
+import type { ModuleKind, SystemInfo, SystemModule } from "./systems";
 
 /**
  * Making and growing a customer's system, on the server.
@@ -30,19 +30,25 @@ export class SystemError extends Error {
 /** One module as the system page shows it. */
 export type SystemModuleView = SystemModule & { phase: string; sentAt: string | null; updatedAt: string };
 
-/** `nextCode` comes from the database counter: a code that left the system is never given again. */
-export type SystemView = Omit<SystemInfo, "modules"> & { orgId: string; nextCode: string; modules: SystemModuleView[] };
+/** The next codes come from the database counters (one per kind): a code that left the system is never given again. */
+export type SystemView = Omit<SystemInfo, "modules"> & { orgId: string; nextCode: string; nextConsultCode: string; modules: SystemModuleView[] };
+
+/** A row placed before kinds existed (migration 0076) is a B module. */
+const kindOfRow = (k: string | null | undefined): ModuleKind => (k === "C" ? "C" : "B");
+
+/** Menu order: B by number, then C by number. */
+const byMenuOrder = (a: SystemModuleView, b: SystemModuleView) => (a.kind === b.kind ? a.seq - b.seq : a.kind === "B" ? -1 : 1);
 
 type RunnerLast = { sentAt?: string } | null;
 
 /** A system and its modules in code order, as the caller may see them — null when they may not. */
 export async function loadSystem(db: Db, id: string): Promise<SystemView | null> {
-  const { data: sys, error } = await db.from("fittbuilder_systems").select("id, org_id, name, base_project_id, last_seq").eq("id", id).maybeSingle();
+  const { data: sys, error } = await db.from("fittbuilder_systems").select("id, org_id, name, base_project_id, last_seq, last_c_seq").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!sys) return null;
   const { data: rows, error: rowsError } = await db
     .from("fittbuilder_projects")
-    .select("id, name, phase, module_seq, runner_last, updated_at")
+    .select("id, name, phase, module_kind, module_seq, runner_last, updated_at")
     .eq("system_id", id)
     .order("module_seq", { ascending: true });
   if (rowsError) throw rowsError;
@@ -52,11 +58,15 @@ export async function loadSystem(db: Db, id: string): Promise<SystemView | null>
     orgId: sys.org_id,
     baseProjectId: sys.base_project_id,
     nextCode: codeOf(sys.last_seq + 1),
-    modules: (rows ?? []).map((r) => {
+    nextConsultCode: codeOf((sys.last_c_seq ?? 0) + 1, "C"),
+    modules: (rows ?? [])
+      .map((r) => {
       const runner = r.runner_last as RunnerLast;
       const seq = r.module_seq ?? 0;
+      const kind = kindOfRow(r.module_kind);
       return {
-        code: codeOf(seq),
+        code: codeOf(seq, kind),
+        kind,
         seq,
         projectId: r.id,
         name: r.name,
@@ -65,7 +75,8 @@ export async function loadSystem(db: Db, id: string): Promise<SystemView | null>
         phase: r.phase,
         updatedAt: r.updated_at,
       };
-    }),
+      })
+      .sort(byMenuOrder),
   };
 }
 
@@ -94,18 +105,18 @@ async function systemRow(id: string) {
   return data;
 }
 
-async function nextSeq(systemId: string): Promise<number> {
-  const { data, error } = await createAdminClient().rpc("fittbuilder_system_next_seq", { sid: systemId });
+async function nextSeq(systemId: string, kind: ModuleKind): Promise<number> {
+  const { data, error } = await createAdminClient().rpc("fittbuilder_system_next_seq", { sid: systemId, kind });
   if (error) throw error;
   if (typeof data !== "number") throw new SystemError(404, "ไม่พบระบบ");
   return data;
 }
 
-/** Put a project into a system at a number, only if it is still in none. */
-async function place(projectId: string, systemId: string, seq: number) {
+/** Put a project into a system at a kind and number, only if it is still in none. */
+async function place(projectId: string, systemId: string, kind: ModuleKind, seq: number) {
   const { data, error } = await createAdminClient()
     .from("fittbuilder_projects")
-    .update({ system_id: systemId, module_seq: seq })
+    .update({ system_id: systemId, module_kind: kind, module_seq: seq })
     .eq("id", projectId)
     .is("system_id", null)
     .select("id");
@@ -128,7 +139,7 @@ export async function createSystem(projectId: string, name: string, userId: stri
     .single();
   if (error) throw error;
   try {
-    await place(project.id, data.id, 1);
+    await place(project.id, data.id, "B", 1);
   } catch (e) {
     await admin.from("fittbuilder_systems").delete().eq("id", data.id);
     throw e;
@@ -136,27 +147,32 @@ export async function createSystem(projectId: string, name: string, userId: stri
   return data.id;
 }
 
-/** Link a project of the same workspace as the system's next module. */
-export async function linkProject(systemId: string, projectId: string): Promise<string> {
+/** Link a project of the same workspace as the system's next module of a kind (B unless said). */
+export async function linkProject(systemId: string, projectId: string, kind: ModuleKind = "B"): Promise<string> {
   const system = await systemRow(systemId);
   const project = await projectRow(projectId);
   if (project.org_id !== system.org_id) throw new SystemError(400, "เชื่อมได้เฉพาะโปรเจกต์ใน workspace เดียวกับระบบ");
   if (project.system_id) throw new SystemError(409, "โปรเจกต์นี้อยู่ในระบบแล้ว");
-  const seq = await nextSeq(systemId);
-  await place(project.id, systemId, seq);
-  return codeOf(seq);
+  const seq = await nextSeq(systemId, kind);
+  await place(project.id, systemId, kind, seq);
+  return codeOf(seq, kind);
 }
 
 /**
  * A new project made as the system's next module: same workspace, same skill as
  * B-01. It has no files yet; its first build gets the system's frame (generate route).
  */
-export async function createModuleProject(systemId: string, name: string, userId: string): Promise<{ projectId: string; code: string }> {
+export async function createModuleProject(
+  systemId: string,
+  name: string,
+  userId: string,
+  kind: ModuleKind = "B"
+): Promise<{ projectId: string; code: string }> {
   const title = name.trim();
   if (!title) throw new SystemError(400, "ตั้งชื่อโมดูลก่อน");
   const system = await systemRow(systemId);
   const base = await projectRow(system.base_project_id);
-  const seq = await nextSeq(systemId);
+  const seq = await nextSeq(systemId, kind);
   const { data, error } = await createAdminClient()
     .from("fittbuilder_projects")
     .insert({
@@ -166,12 +182,13 @@ export async function createModuleProject(systemId: string, name: string, userId
       skill_id: base.skill_id,
       phase: "define",
       system_id: systemId,
+      module_kind: kind,
       module_seq: seq,
     })
     .select("id")
     .single();
   if (error) throw error;
-  return { projectId: data.id, code: codeOf(seq) };
+  return { projectId: data.id, code: codeOf(seq, kind) };
 }
 
 /** Take a module out of its system — never B-01, never one already sent to the Code Runner. */
@@ -183,7 +200,7 @@ export async function unlinkProject(systemId: string, projectId: string): Promis
   if (reason) throw new SystemError(409, reason);
   const { error } = await createAdminClient()
     .from("fittbuilder_projects")
-    .update({ system_id: null, module_seq: null })
+    .update({ system_id: null, module_kind: null, module_seq: null })
     .eq("id", projectId)
     .eq("system_id", systemId);
   if (error) throw error;
@@ -214,7 +231,7 @@ export type ModuleContext = {
 /** The system context of a project the caller was already allowed to build (null = in no system). */
 export async function moduleContext(projectId: string, withBaseFiles: boolean): Promise<ModuleContext | null> {
   const admin = createAdminClient();
-  const { data: me, error } = await admin.from("fittbuilder_projects").select("name, org_id, system_id, module_seq").eq("id", projectId).maybeSingle();
+  const { data: me, error } = await admin.from("fittbuilder_projects").select("name, org_id, system_id, module_kind, module_seq").eq("id", projectId).maybeSingle();
   if (error) throw error;
   if (!me?.system_id || !me.module_seq) return null;
   const view = await loadSystem(admin, me.system_id);
@@ -229,7 +246,7 @@ export async function moduleContext(projectId: string, withBaseFiles: boolean): 
     baseFiles = (base?.files as Record<string, string> | null) ?? null;
   }
   return {
-    code: codeOf(me.module_seq),
+    code: codeOf(me.module_seq, kindOfRow(me.module_kind)),
     name: me.name,
     systemName: view.name,
     modules: view.modules.map((m) => ({ code: m.code, name: m.name })),

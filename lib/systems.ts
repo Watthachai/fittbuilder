@@ -108,7 +108,14 @@ export function frameDiffers(target: ProjectFiles, frame: ProjectFiles): boolean
   return false;
 }
 
-export type SystemModule = { code: string; kind: ModuleKind; seq: number; projectId: string; name: string; sent: boolean };
+/**
+ * `crnOwned`: the module's code lives at the Code Runner — moved on there by change
+ * requests or merged in by hand — so a send from FITT Builder's older prototype would
+ * roll that work back. Such a module is never sent from here (set by the team).
+ */
+export type SystemModule = { code: string; kind: ModuleKind; seq: number; projectId: string; name: string; sent: boolean; crnOwned?: boolean };
+
+const CRN_OWNED = "โค้ดของโมดูลนี้ดูแลที่ Code Runner แล้ว ส่งจาก FITT Builder ไม่ได้ แก้ผ่านคำขอแก้ไขของ FITTCORE";
 export type SystemInfo = { id: string; name: string; baseProjectId: string; modules: SystemModule[] };
 
 /** Menu order: every B module by number, then the consult modules by number. */
@@ -125,6 +132,7 @@ export function sendMode(system: SystemInfo | null, projectId: string): SendMode
   if (!system) return { kind: "standalone" };
   const me = system.modules.find((m) => m.projectId === projectId);
   if (!me) return { kind: "standalone" };
+  if (me.crnOwned) return { kind: "blocked", reason: CRN_OWNED };
   if (projectId === system.baseProjectId) return { kind: "system-base", code: me.code };
   const base = system.modules.find((m) => m.projectId === system.baseProjectId);
   if (!base?.sent) return { kind: "blocked", reason: `ต้องส่ง ${base?.code ?? codeOf(1)} ก่อน` };
@@ -156,7 +164,7 @@ export function systemBlock(system: SystemInfo, projectId: string): FittcoreSyst
 export function canUnlink(system: SystemInfo, projectId: string): string | null {
   if (projectId === system.baseProjectId) return "B-01 เป็นโมดูลแรกของระบบ เอาออกไม่ได้";
   const me = system.modules.find((m) => m.projectId === projectId);
-  if (me?.sent) return `${me.code} ส่งไป Code Runner แล้ว ตารางของโมดูลอยู่ในระบบของลูกค้าแล้ว เอาออกไม่ได้`;
+  if (me?.sent || me?.crnOwned) return `${me.code} อยู่ในระบบที่ Code Runner แล้ว ตารางของโมดูลอยู่ในระบบของลูกค้าแล้ว เอาออกไม่ได้`;
   return null;
 }
 

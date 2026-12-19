@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Boxes, ExternalLink, Link2, Loader2, Pencil, Plus, Rocket, ShieldCheck, Sparkles, Unlink } from "lucide-react";
+import { ArrowLeft, Boxes, ExternalLink, Link2, Loader2, Lock, LockOpen, Pencil, Plus, Rocket, ShieldCheck, Sparkles, Unlink } from "lucide-react";
 import { useIsAdmin } from "@/lib/useIsAdmin";
 import { confirm, promptText } from "@/lib/confirm";
 import { toast } from "@/lib/toast";
 import { phaseLabel, type PhaseId } from "@/lib/phases";
 import { canUnlink, sendMode, type ModuleKind } from "@/lib/systems";
-import { addNewModule, getSystem, linkExisting, renameSystem, shownDate, unlinkModule } from "@/lib/systems-client";
+import { addNewModule, getSystem, linkExisting, markCrnOwned, renameSystem, shownDate, unlinkModule } from "@/lib/systems-client";
 import type { SystemModuleView, SystemView } from "@/lib/systems-client";
 import LinkProjectDialog from "./LinkProjectDialog";
 
@@ -27,6 +27,13 @@ const STANDARD = [
 const ROW = "grid grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:grid-cols-[72px_minmax(0,1fr)_minmax(0,220px)_auto]";
 
 function SendState({ system, m }: { system: SystemView; m: SystemModuleView }) {
+  if (m.crnOwned) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[0.75rem] text-amber-300" title="โค้ดจริงอยู่ที่ Code Runner แล้ว แก้ผ่านคำขอแก้ไขของ FITTCORE">
+        <Lock size={12} /> ดูแลที่ Code Runner · ไม่ส่งจาก FITT Builder
+      </span>
+    );
+  }
   if (m.sent) {
     return (
       <span className="inline-flex items-center gap-1.5 text-[0.75rem] text-emerald-300">
@@ -107,6 +114,29 @@ export default function SystemPage({ id }: { id: string }) {
     });
   };
 
+  const toggleCrnOwned = async (m: SystemModuleView) => {
+    const owned = !m.crnOwned;
+    const ok = await confirm(
+      owned
+        ? {
+            title: `${m.code} ${m.name}: ดูแลที่ Code Runner?`,
+            message: "ใช้กับโมดูลที่โค้ดจริงก้าวหน้าไปที่ Code Runner แล้ว (คำขอแก้ไขของ FITTCORE หรือรวมโค้ดเอง) ปุ่มส่งของโมดูลนี้จะกดไม่ได้ เพราะการส่งจากต้นแบบใน FITT Builder อาจย้อนงานที่ทำไว้",
+            confirmLabel: "ล็อกการส่ง",
+          }
+        : {
+            title: `ปลดล็อกการส่ง ${m.code} ${m.name}?`,
+            message: "ส่งจาก FITT Builder ได้อีกครั้ง Code Runner จะแก้โมดูลให้ตรงกับต้นแบบนี้ ทำเมื่อแน่ใจว่าต้นแบบใน FITT Builder ใหม่กว่าโค้ดที่ Code Runner",
+            confirmLabel: "ปลดล็อก",
+            danger: true,
+          }
+    );
+    if (!ok) return;
+    await run(async () => {
+      await markCrnOwned(system.id, m.projectId, owned);
+      return owned ? `${m.code} ล็อกการส่งแล้ว` : `${m.code} ปลดล็อกการส่งแล้ว`;
+    });
+  };
+
   const moduleRow = (m: SystemModuleView) => {
     const why = canUnlink(system, m.projectId);
     return (
@@ -132,6 +162,16 @@ export default function SystemPage({ id }: { id: string }) {
           >
             <ExternalLink size={12} /> เปิด
           </Link>
+          {isTeam && (
+            <button
+              onClick={() => void toggleCrnOwned(m)}
+              disabled={busy}
+              title={m.crnOwned ? "ปลดล็อกการส่ง (ส่งจาก FITT Builder ได้อีก)" : "ล็อกการส่ง: โค้ดจริงดูแลที่ Code Runner"}
+              className={`inline-flex items-center rounded-md border px-2 py-1 transition disabled:opacity-30 ${m.crnOwned ? "border-amber-300/50 text-amber-300 hover:border-amber-200" : "border-night-edge text-chalk-dim hover:border-shine hover:text-chalk"}`}
+            >
+              {m.crnOwned ? <Lock size={12} /> : <LockOpen size={12} />}
+            </button>
+          )}
           {isTeam && (
             <button
               onClick={() => void unlink(m)}

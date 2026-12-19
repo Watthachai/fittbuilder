@@ -170,6 +170,30 @@ describe("what a module is sent to the Code Runner as", () => {
   });
 });
 
+describe("a module whose code lives at the Code Runner", () => {
+  // Its code moved on at CRN (change requests, hand merges): a send from the
+  // older prototype would roll that work back, so FITT Builder never sends it.
+  const owned = (sent: Record<string, boolean>): SystemInfo => ({
+    ...system(sent),
+    modules: system(sent).modules.map((m) => (m.projectId === "p2" ? { ...m, crnOwned: true } : m)),
+  });
+
+  it("is never sent from FITT Builder, and says why", () => {
+    const mode = sendMode(owned({ p1: true }), "p2");
+    expect(mode.kind).toBe("blocked");
+    expect(mode.kind === "blocked" && mode.reason).toMatch(/ดูแลที่ Code Runner/);
+  });
+
+  it("does not stop the other modules from being sent", () => {
+    const sys = { ...owned({ p1: true }), modules: [...owned({ p1: true }).modules, { code: "C-01", kind: "C" as const, seq: 1, projectId: "c1", name: "x", sent: false }] };
+    expect(sendMode(sys, "c1")).toEqual({ kind: "add-module", code: "C-01" });
+  });
+
+  it("cannot leave the system", () => {
+    expect(canUnlink(owned({}), "p2")).toMatch(/Code Runner/);
+  });
+});
+
 describe("taking a module out", () => {
   it("is refused for B-01 and for a module already sent to the Code Runner", () => {
     expect(canUnlink(system({}), "p1")).toMatch(/B-01/);

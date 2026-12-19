@@ -184,7 +184,11 @@ export default function FittcoreExportModal({
                   }`}
                 >
                   {mode.kind === "blocked" ? (
-                    <>ยังส่งไม่ได้: {mode.reason} แล้วจึงส่งโมดูลนี้เพิ่มเข้าระบบ {system.name}</>
+                    system.modules.find((m) => m.projectId === project.id)?.crnOwned ? (
+                      <>ส่งไม่ได้: {mode.reason}</>
+                    ) : (
+                      <>ยังส่งไม่ได้: {mode.reason} แล้วจึงส่งโมดูลนี้เพิ่มเข้าระบบ {system.name}</>
+                    )
                   ) : mode.kind === "system-base" ? (
                     <>
                       ส่งเป็น: <strong>โมดูลแรก {mode.code}</strong> ของ {system.name} — Code Runner สร้างระบบพร้อมเมนูเลือกโมดูล (A-01) และผู้ใช้กับสิทธิ์ (A-02)

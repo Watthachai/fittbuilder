@@ -33,6 +33,9 @@ export const linkExisting = (id: string, projectId: string, kind: ModuleKind = "
 export const addNewModule = (id: string, name: string, kind: ModuleKind = "B") =>
   call<{ projectId: string; code: string }>(`/api/systems/${id}/modules/new`, { method: "POST", body: JSON.stringify({ name, kind }) });
 
+export const markCrnOwned = (id: string, projectId: string, crnOwned: boolean) =>
+  call<{ ok: true }>(`/api/systems/${id}/modules/${projectId}`, { method: "PATCH", body: JSON.stringify({ crnOwned }) });
+
 export const unlinkModule = (id: string, projectId: string) =>
   call<{ ok: true }>(`/api/systems/${id}/modules/${projectId}`, { method: "DELETE" });
 

@@ -807,6 +807,7 @@ export interface Database {
           system_id: string | null;
           module_seq: number | null;
           module_kind: string | null;
+          crn_owned: boolean;
         };
         Insert: {
           id?: string;
@@ -832,6 +833,7 @@ export interface Database {
           system_id?: string | null;
           module_seq?: number | null;
           module_kind?: string | null;
+          crn_owned?: boolean;
         };
         Update: {
           id?: string;
@@ -857,6 +859,7 @@ export interface Database {
           system_id?: string | null;
           module_seq?: number | null;
           module_kind?: string | null;
+          crn_owned?: boolean;
         };
         Relationships: [];
       };

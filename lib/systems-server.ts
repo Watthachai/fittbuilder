@@ -48,7 +48,7 @@ export async function loadSystem(db: Db, id: string): Promise<SystemView | null>
   if (!sys) return null;
   const { data: rows, error: rowsError } = await db
     .from("fittbuilder_projects")
-    .select("id, name, phase, module_kind, module_seq, runner_last, updated_at")
+    .select("id, name, phase, module_kind, module_seq, runner_last, crn_owned, updated_at")
     .eq("system_id", id)
     .order("module_seq", { ascending: true });
   if (rowsError) throw rowsError;
@@ -71,6 +71,7 @@ export async function loadSystem(db: Db, id: string): Promise<SystemView | null>
         projectId: r.id,
         name: r.name,
         sent: runner !== null,
+        crnOwned: r.crn_owned === true,
         sentAt: runner?.sentAt ?? null,
         phase: r.phase,
         updatedAt: r.updated_at,
@@ -204,6 +205,25 @@ export async function unlinkProject(systemId: string, projectId: string): Promis
     .eq("id", projectId)
     .eq("system_id", systemId);
   if (error) throw error;
+}
+
+/** Mark (or unmark) a module of the system as one whose code lives at the Code Runner. */
+export async function setCrnOwned(systemId: string, projectId: string, owned: boolean): Promise<void> {
+  const { data, error } = await createAdminClient()
+    .from("fittbuilder_projects")
+    .update({ crn_owned: owned })
+    .eq("id", projectId)
+    .eq("system_id", systemId)
+    .select("id");
+  if (error) throw error;
+  if (!data?.length) throw new SystemError(404, "โปรเจกต์นี้ไม่ได้อยู่ในระบบ");
+}
+
+/** Whether a project's code lives at the Code Runner — the send route refuses such a project. */
+export async function isCrnOwned(projectId: string): Promise<boolean> {
+  const { data, error } = await createAdminClient().from("fittbuilder_projects").select("crn_owned").eq("id", projectId).maybeSingle();
+  if (error) throw error;
+  return data?.crn_owned === true;
 }
 
 export async function renameSystem(systemId: string, name: string): Promise<void> {

@@ -3,6 +3,7 @@ import { getAdminUser } from "@/lib/admin-server";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import type { FittcorePayload } from "@/lib/fittcore";
 import { systemProblem } from "@/lib/systems";
+import { isCrnOwned } from "@/lib/systems-server";
 
 export const maxDuration = 25;
 
@@ -96,6 +97,15 @@ export async function POST(request: Request) {
 
   const bad = preCheck(payload);
   if (bad) return Response.json({ error: bad.error }, { status: bad.status });
+
+  // A module whose code lives at the Code Runner (moved on there by change requests
+  // or hand merges): a send from the older prototype would roll that work back.
+  if (await isCrnOwned(payload.project_id)) {
+    return Response.json(
+      { error: "โค้ดของโมดูลนี้ดูแลที่ Code Runner แล้ว ส่งจาก FITT Builder ไม่ได้ แก้ผ่านคำขอแก้ไขของ FITTCORE" },
+      { status: 409 }
+    );
+  }
 
   // --- LOCAL DEV: talk straight to CRN, bypassing the Gateway ---
   // CRN's /internal/projects is no-auth and returns a different shape than the

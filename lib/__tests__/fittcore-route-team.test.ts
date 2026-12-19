@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 // does anything else. The rate limiter stands in for "everything after".
 const state = { admin: null as { id: string } | null };
 const limiter = vi.fn(async () => ({ ok: false as const, retryAfter: 7 }));
+vi.mock("server-only", () => ({}));
 vi.mock("@/lib/admin-server", () => ({ getAdminUser: async () => state.admin }));
 vi.mock("@/lib/rate-limit", () => ({ clientIp: () => "1.2.3.4", rateLimit: limiter }));
 

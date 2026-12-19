@@ -39,6 +39,18 @@ export const CHANGE_BADGE: Record<ChangeType, { label: string; className: string
 // Newest first. SemVer: fix → PATCH, feature → MINOR, breaking → MAJOR.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.143.0",
+    date: "2026-12-19",
+    title: "ล็อกการส่งโมดูลที่โค้ดจริงดูแลที่ Code Runner แล้ว",
+    guide: "systems",
+    items: [
+      {
+        type: "feature",
+        text: "ทีม FITT ล็อกการส่งของโมดูลในหน้าระบบได้ (ปุ่มกุญแจ) ใช้กับโมดูลที่โค้ดจริงก้าวหน้าไปที่ Code Runner แล้ว เช่น แก้ผ่านคำขอแก้ไขของ FITTCORE หรือรวมโค้ดเอง โมดูลที่ล็อกแสดงว่า \"ดูแลที่ Code Runner\" ปุ่มส่งในสตูดิโอกดไม่ได้และบอกเหตุผล ระบบปฏิเสธการส่งซ้ำอีกชั้น และเอาออกจากระบบไม่ได้ เพราะการส่งจากต้นแบบที่เก่ากว่าอาจย้อนงานที่ทำไว้",
+      },
+    ],
+  },
+  {
     version: "0.142.0",
     date: "2026-12-19",
     title: "ระบบของลูกค้ามีโมดูล Consult (C-01, C-02, …) ได้แล้ว",

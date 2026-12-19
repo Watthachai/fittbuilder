@@ -66,7 +66,7 @@ const fakeDb = {
 };
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => fakeDb }));
 
-const { createSystem, linkProject, createModuleProject, unlinkProject, loadSystem, moduleContext, SystemError } = await import("@/lib/systems-server");
+const { createSystem, linkProject, createModuleProject, unlinkProject, loadSystem, moduleContext, setCrnOwned, isCrnOwned, SystemError } = await import("@/lib/systems-server");
 
 const project = (id: string, over: Row = {}): Row => ({ id, name: id, org_id: "org-1", skill_id: "erp", system_id: null, module_seq: null, phase: "build", runner_last: null, updated_at: "2026-12-09", ...over });
 
@@ -181,6 +181,23 @@ describe("consult modules (C)", () => {
     await linkProject(id, "p2", "C");
     await unlinkProject(id, "p2");
     expect(tables.fittbuilder_projects.find((p) => p.id === "p2")).toMatchObject({ system_id: null, module_seq: null, module_kind: null });
+  });
+});
+
+describe("a module whose code lives at the Code Runner", () => {
+  it("is marked and unmarked by the team, and the system page reads it", async () => {
+    const id = await createSystem("p1", "x", "u1");
+    await linkProject(id, "p2");
+    await setCrnOwned(id, "p2", true);
+    expect((await loadSystem(fakeDb as never, id))?.modules.find((m) => m.projectId === "p2")?.crnOwned).toBe(true);
+    expect(await isCrnOwned("p2")).toBe(true);
+    await setCrnOwned(id, "p2", false);
+    expect(await isCrnOwned("p2")).toBe(false);
+  });
+
+  it("is marked only on a module of that system", async () => {
+    const id = await createSystem("p1", "x", "u1");
+    await expect(setCrnOwned(id, "p3", true)).rejects.toThrow(/ไม่ได้อยู่ในระบบ/);
   });
 });
 

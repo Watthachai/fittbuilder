@@ -103,7 +103,7 @@ import { currentUser } from "@/lib/current-user";
 import { emitSystemLog } from "@/lib/team-chat-bus";
 import { toast } from "@/lib/toast";
 import { confirm, promptText } from "@/lib/confirm";
-import { withFrame } from "@/lib/systems";
+import { withFrame, type ModuleKind } from "@/lib/systems";
 import { linkExisting, makeSystem, systemOf, type SystemView } from "@/lib/systems-client";
 import SystemLookBar from "./SystemLookBar";
 import JoinSystemDialog from "@/components/systems/JoinSystemDialog";
@@ -2238,12 +2238,12 @@ export default function Studio({ projectId }: { projectId: string }) {
 
   /** Team: join a system of the workspace as its next module. */
   const handleJoinSystem = useCallback(
-    async (systemId: string) => {
+    async (systemId: string, kind: ModuleKind) => {
       setJoiningSystem(false);
       const current = projectRef.current;
       if (!current) return;
       try {
-        const code = await linkExisting(systemId, current.id);
+        const code = await linkExisting(systemId, current.id, kind);
         toast.success(`${current.name} เป็น ${code} ของระบบแล้ว`);
         await reloadSystem();
       } catch (e) {
@@ -3107,7 +3107,7 @@ export default function Studio({ projectId }: { projectId: string }) {
       />
       {system && <SystemLookBar system={system} project={project} readOnly={readOnly} onApply={applySystemLook} />}
       {joiningSystem && project.orgId && (
-        <JoinSystemDialog orgId={project.orgId} projectName={project.name} onClose={() => setJoiningSystem(false)} onPick={(id) => void handleJoinSystem(id)} />
+        <JoinSystemDialog orgId={project.orgId} projectName={project.name} onClose={() => setJoiningSystem(false)} onPick={(id, kind) => void handleJoinSystem(id, kind)} />
       )}
 
       <PhaseStepper

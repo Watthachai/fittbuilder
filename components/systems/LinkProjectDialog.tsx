@@ -7,6 +7,8 @@ import GlassSurface from "@/components/ui/GlassSurface";
 import { listProjects } from "@/lib/storage";
 import type { ProjectSummary } from "@/lib/types";
 import { shownDate, type SystemView } from "@/lib/systems-client";
+import type { ModuleKind } from "@/lib/systems";
+import KindChoice from "./KindChoice";
 
 /**
  * Pick a project to join the system: the workspace's projects that are in no
@@ -20,9 +22,10 @@ export default function LinkProjectDialog({
 }: {
   system: SystemView;
   onClose: () => void;
-  onPick: (projectId: string) => void;
+  onPick: (projectId: string, kind: ModuleKind) => void;
 }) {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
+  const [kind, setKind] = useState<ModuleKind>("B");
 
   useEffect(() => {
     let cancelled = false;
@@ -50,6 +53,10 @@ export default function LinkProjectDialog({
             <X size={16} />
           </button>
         </div>
+        <div className="flex flex-wrap items-center gap-2 border-b border-night-edge px-5 py-3 text-[0.75rem] text-chalk-dim">
+          เชื่อมเป็น
+          <KindChoice value={kind} onChange={setKind} nextCodes={{ B: system.nextCode, C: system.nextConsultCode }} />
+        </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {projects === null ? (
             <div className="flex items-center gap-2 p-4 text-sm text-chalk-dim">
@@ -61,7 +68,7 @@ export default function LinkProjectDialog({
             projects.map((p) => (
               <button
                 key={p.id}
-                onClick={() => onPick(p.id)}
+                onClick={() => onPick(p.id, kind)}
                 className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition hover:bg-chalk/5"
               >
                 <Link2 size={14} className="shrink-0 text-shine" />

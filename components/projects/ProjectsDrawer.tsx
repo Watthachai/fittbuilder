@@ -313,7 +313,7 @@ export default function ProjectsDrawer({
           <span className="block truncate text-sm text-chalk">
             {p.systemId && p.moduleSeq ? (
               <span className="mr-1.5 font-mono text-[0.6875rem] text-shine" title="รหัสโมดูลในระบบของลูกค้า">
-                {codeOf(p.moduleSeq)}
+                {codeOf(p.moduleSeq, p.moduleKind ?? "B")}
               </span>
             ) : null}
             {p.name}

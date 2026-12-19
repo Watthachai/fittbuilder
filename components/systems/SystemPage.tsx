@@ -7,7 +7,7 @@ import { useIsAdmin } from "@/lib/useIsAdmin";
 import { confirm, promptText } from "@/lib/confirm";
 import { toast } from "@/lib/toast";
 import { phaseLabel, type PhaseId } from "@/lib/phases";
-import { canUnlink, sendMode } from "@/lib/systems";
+import { canUnlink, sendMode, type ModuleKind } from "@/lib/systems";
 import { addNewModule, getSystem, linkExisting, renameSystem, shownDate, unlinkModule } from "@/lib/systems-client";
 import type { SystemModuleView, SystemView } from "@/lib/systems-client";
 import LinkProjectDialog from "./LinkProjectDialog";
@@ -91,16 +91,72 @@ export default function SystemPage({ id }: { id: string }) {
     );
   }
 
-  const { nextCode } = system;
+  const { nextCode, nextConsultCode } = system;
+  const ofKind = (kind: ModuleKind) => system.modules.filter((m) => m.kind === kind);
 
-  const newModule = async () => {
-    const name = await promptText({ title: `เพิ่มโมดูลใหม่ (${nextCode})`, label: "ชื่อโมดูล", placeholder: "เช่น การเงิน", confirmLabel: "สร้างโมดูล" });
+  const newModule = async (kind: ModuleKind) => {
+    const name = await promptText(
+      kind === "C"
+        ? { title: `เพิ่มโมดูล Consult (${nextConsultCode})`, label: "ชื่อโมดูล", placeholder: "เช่น คู่มืองานขาย", confirmLabel: "สร้างโมดูล" }
+        : { title: `เพิ่มโมดูลใหม่ (${nextCode})`, label: "ชื่อโมดูล", placeholder: "เช่น การเงิน", confirmLabel: "สร้างโมดูล" }
+    );
     if (!name) return;
     await run(async () => {
-      const made = await addNewModule(system.id, name);
+      const made = await addNewModule(system.id, name, kind);
       return `เพิ่ม ${made.code} ${name} เข้าระบบแล้ว — กด "เปิด" เพื่อเริ่มทำใน studio`;
     });
   };
+
+  const moduleRow = (m: SystemModuleView) => {
+    const why = canUnlink(system, m.projectId);
+    return (
+      <div key={m.projectId} className={`${ROW} border-b border-night-edge/60`}>
+        <span className="font-mono text-sm font-semibold text-shine">{m.code}</span>
+        <div className="min-w-0">
+          <div className="truncate text-sm text-chalk">{m.name}</div>
+          <div className="text-[0.75rem] text-chalk-dim">
+            {phaseLabel(m.phase as PhaseId)}
+            {m.projectId === system.baseProjectId ? " · โมดูลแรก กำหนดหน้าตาของระบบ" : ""}
+          </div>
+          <div className="sm:hidden">
+            <SendState system={system} m={m} />
+          </div>
+        </div>
+        <div className="hidden sm:block">
+          <SendState system={system} m={m} />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Link
+            href={`/project/${m.projectId}`}
+            className="inline-flex items-center gap-1 rounded-md border border-night-edge px-2 py-1 text-[0.75rem] text-chalk transition hover:border-shine"
+          >
+            <ExternalLink size={12} /> เปิด
+          </Link>
+          {isTeam && (
+            <button
+              onClick={() => void unlink(m)}
+              disabled={busy || why !== null}
+              title={why ?? "เอาออกจากระบบ"}
+              className="inline-flex items-center rounded-md border border-night-edge px-2 py-1 text-chalk-dim transition hover:border-rose-400 hover:text-rose-300 disabled:opacity-30"
+            >
+              <Unlink size={12} />
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const emptySlot = (code: string, text: string) => (
+    <div className={`${ROW} border-b border-night-edge/60 bg-chalk/[0.02]`}>
+      <span className="font-mono text-sm text-chalk-dim/60">{code}</span>
+      <div className="flex items-center gap-2 text-sm text-chalk-dim">
+        <Sparkles size={13} /> {text}
+      </div>
+      <span className="hidden sm:block" />
+      <span />
+    </div>
+  );
 
   const rename = async () => {
     const name = await promptText({ title: "เปลี่ยนชื่อระบบ", label: "ชื่อระบบ", defaultValue: system.name, confirmLabel: "บันทึก" });
@@ -160,7 +216,14 @@ export default function SystemPage({ id }: { id: string }) {
               <Link2 size={14} /> เชื่อมโปรเจกต์ที่มีอยู่
             </button>
             <button
-              onClick={() => void newModule()}
+              onClick={() => void newModule("C")}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-night-edge px-3 py-2 font-display text-xs text-chalk transition hover:border-shine disabled:opacity-40"
+            >
+              <Plus size={14} /> เพิ่มโมดูล Consult
+            </button>
+            <button
+              onClick={() => void newModule("B")}
               disabled={busy}
               className="inline-flex items-center gap-1.5 rounded-lg bg-shine px-3 py-2 font-display text-xs font-semibold text-night transition hover:brightness-110 disabled:opacity-40"
             >
@@ -190,66 +253,26 @@ export default function SystemPage({ id }: { id: string }) {
             <span />
           </div>
         ))}
-        {system.modules.map((m) => {
-          const why = canUnlink(system, m.projectId);
-          return (
-            <div key={m.projectId} className={`${ROW} border-b border-night-edge/60`}>
-              <span className="font-mono text-sm font-semibold text-shine">{m.code}</span>
-              <div className="min-w-0">
-                <div className="truncate text-sm text-chalk">{m.name}</div>
-                <div className="text-[0.75rem] text-chalk-dim">
-                  {phaseLabel(m.phase as PhaseId)}
-                  {m.projectId === system.baseProjectId ? " · โมดูลแรก กำหนดหน้าตาของระบบ" : ""}
-                </div>
-                <div className="sm:hidden">
-                  <SendState system={system} m={m} />
-                </div>
-              </div>
-              <div className="hidden sm:block">
-                <SendState system={system} m={m} />
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Link
-                  href={`/project/${m.projectId}`}
-                  className="inline-flex items-center gap-1 rounded-md border border-night-edge px-2 py-1 text-[0.75rem] text-chalk transition hover:border-shine"
-                >
-                  <ExternalLink size={12} /> เปิด
-                </Link>
-                {isTeam && (
-                  <button
-                    onClick={() => void unlink(m)}
-                    disabled={busy || why !== null}
-                    title={why ?? "เอาออกจากระบบ"}
-                    className="inline-flex items-center rounded-md border border-night-edge px-2 py-1 text-chalk-dim transition hover:border-rose-400 hover:text-rose-300 disabled:opacity-30"
-                  >
-                    <Unlink size={12} />
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-        <div className={`${ROW} bg-chalk/[0.02]`}>
-          <span className="font-mono text-sm text-chalk-dim/60">{nextCode}</span>
-          <div className="flex items-center gap-2 text-sm text-chalk-dim">
-            <Sparkles size={13} /> ช่องว่าง — เพิ่มโมดูลใหม่ให้ลูกค้าได้
-          </div>
-          <span className="hidden sm:block" />
-          <span />
+        {ofKind("B").map(moduleRow)}
+        {emptySlot(nextCode, "ช่องว่าง — เพิ่มโมดูลใหม่ให้ลูกค้าได้")}
+        <div className="border-b border-night-edge/60 px-4 pb-1.5 pt-4 font-mono text-[0.625rem] uppercase tracking-widest text-chalk-dim">
+          Consult — โมดูลจากทีมที่ปรึกษา ทำงานเหมือนโมดูล B แสดงต่อท้ายในเมนูของลูกค้า
         </div>
+        {ofKind("C").map(moduleRow)}
+        {emptySlot(nextConsultCode, "ช่องว่าง — เพิ่มโมดูล Consult ได้")}
       </section>
 
       <p className="mt-4 text-[0.75rem] leading-relaxed text-chalk-dim">
-        ส่งไป Code Runner จาก studio ของแต่ละโมดูล: {system.modules[0]?.code ?? "B-01"} ส่งก่อนเป็นโมดูลแรก Code Runner สร้างระบบพร้อมเมนู A-01 และสิทธิ์ A-02 จากนั้นโมดูลถัดไปส่งเป็น "เพิ่มเข้าระบบ" เข้า repo เดิม โมดูลที่ส่งไปแล้วไม่ถูกเขียนใหม่
+        ส่งไป Code Runner จาก studio ของแต่ละโมดูล: {system.modules[0]?.code ?? "B-01"} ส่งก่อนเป็นโมดูลแรก Code Runner สร้างระบบพร้อมเมนู A-01 และสิทธิ์ A-02 จากนั้นโมดูลถัดไป ทั้ง B และ C ส่งเป็น "เพิ่มเข้าระบบ" เข้า repo เดิม โมดูลที่ส่งไปแล้วไม่ถูกเขียนใหม่
       </p>
 
       {linking && (
         <LinkProjectDialog
           system={system}
           onClose={() => setLinking(false)}
-          onPick={(projectId) => {
+          onPick={(projectId, kind) => {
             setLinking(false);
-            void run(async () => `เชื่อมเข้าระบบเป็น ${await linkExisting(system.id, projectId)} แล้ว`);
+            void run(async () => `เชื่อมเข้าระบบเป็น ${await linkExisting(system.id, projectId, kind)} แล้ว`);
           }}
         />
       )}

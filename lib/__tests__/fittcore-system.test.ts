@@ -12,8 +12,8 @@ const system = (baseSent: boolean): SystemInfo => ({
   name: "ระบบ Seishin",
   baseProjectId: "p1",
   modules: [
-    { code: "B-01", seq: 1, projectId: "p1", name: "MMDS", sent: baseSent },
-    { code: "B-02", seq: 2, projectId: "p2", name: "การเงิน", sent: false },
+    { code: "B-01", kind: "B", seq: 1, projectId: "p1", name: "MMDS", sent: baseSent },
+    { code: "B-02", kind: "B", seq: 2, projectId: "p2", name: "การเงิน", sent: false },
   ],
 });
 

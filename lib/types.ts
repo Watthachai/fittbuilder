@@ -339,8 +339,9 @@ export interface ProjectSummary {
   fileCount: number;
   /** Workspace this project belongs to (null = unassigned / shared-with-me). */
   orgId: string | null;
-  /** The system this project is a module of, and its number in it (null = none). */
+  /** The system this project is a module of, and its kind and number in it (null = none). */
   systemId?: string | null;
+  moduleKind?: "B" | "C" | null;
   moduleSeq?: number | null;
   createdAt: string;
   updatedAt: string;

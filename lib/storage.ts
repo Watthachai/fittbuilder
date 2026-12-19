@@ -173,7 +173,7 @@ export async function listProjects(): Promise<ProjectSummary[]> {
     // NOT `files`. Listing pulled the entire source tree of every project the
     // user can see, to render a file count. file_count is maintained by a
     // trigger (migration 0027) precisely so this query stays small.
-    .select("id, owner_id, name, file_count, org_id, system_id, module_seq, created_at, updated_at")
+    .select("id, owner_id, name, file_count, org_id, system_id, module_kind, module_seq, created_at, updated_at")
     .order("updated_at", { ascending: false });
   if (error) throw error;
   const [{ data: memberships }, { data: owners }, { data: drafts }] = await Promise.all([
@@ -221,6 +221,7 @@ export async function listProjects(): Promise<ProjectSummary[]> {
       fileCount: (r as { file_count: number | null }).file_count ?? 0,
       orgId: (r as { org_id: string | null }).org_id ?? null,
       systemId: (r as { system_id: string | null }).system_id ?? null,
+      moduleKind: (r as { module_kind: string | null }).module_kind === "C" ? "C" : (r as { system_id: string | null }).system_id ? "B" : null,
       moduleSeq: (r as { module_seq: number | null }).module_seq ?? null,
       createdAt: r.created_at,
       updatedAt: r.updated_at,

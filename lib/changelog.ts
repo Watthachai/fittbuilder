@@ -39,6 +39,18 @@ export const CHANGE_BADGE: Record<ChangeType, { label: string; className: string
 // Newest first. SemVer: fix → PATCH, feature → MINOR, breaking → MAJOR.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.142.0",
+    date: "2026-12-19",
+    title: "ระบบของลูกค้ามีโมดูล Consult (C-01, C-02, …) ได้แล้ว",
+    guide: "systems",
+    items: [
+      {
+        type: "feature",
+        text: "เพิ่มโมดูลจากทีมที่ปรึกษาเข้าระบบของลูกค้าเป็นรหัส C-01, C-02, … ได้ ทำงานเหมือนโมดูล B ทุกอย่าง (เว็บเดียวกัน หน้าตาของระบบ สิทธิ์ผู้ใช้ของตัวเอง) นับเลขแยก และแสดงเป็นกลุ่ม Consult ต่อท้ายโมดูล B ในหน้าระบบและในเมนูของลูกค้า สร้างใหม่ได้จากปุ่ม \"เพิ่มโมดูล Consult\" หรือเลือก Consult (C) ตอนเชื่อมโปรเจกต์ที่มีอยู่และใน \"เพิ่มเข้าระบบ…\" ของ studio",
+      },
+    ],
+  },
+  {
     version: "0.141.1",
     date: "2026-12-16",
     title: "เชื่อม LINE OA ใช้งานได้จริง และหน้า 3 ของข้อเสนอใช้ถ้อยคำชุดใหม่",

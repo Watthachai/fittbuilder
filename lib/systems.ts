@@ -18,6 +18,12 @@ import type { ProjectFiles } from "./types";
  */
 export type ModuleKind = "B" | "C";
 
+/** The kind a request asks for: B when it names none, null when it names anything but B or C. */
+export function kindOf(value: unknown): ModuleKind | null {
+  if (value === undefined || value === null || value === "") return "B";
+  return value === "B" || value === "C" ? value : null;
+}
+
 /** A module's code from its kind and number: 1 → "B-01", (1, "C") → "C-01". Numbers are given once and never reused. */
 export function codeOf(seq: number, kind: ModuleKind = "B"): string {
   return `${kind}-${String(seq).padStart(2, "0")}`;

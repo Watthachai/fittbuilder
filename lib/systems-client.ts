@@ -1,5 +1,6 @@
 "use client";
 
+import type { ModuleKind } from "./systems";
 import type { SystemView } from "./systems-server";
 
 /**
@@ -26,11 +27,11 @@ export const makeSystem = (projectId: string, name: string) =>
 export const renameSystem = (id: string, name: string) =>
   call<{ ok: true }>(`/api/systems/${id}`, { method: "PATCH", body: JSON.stringify({ name }) });
 
-export const linkExisting = (id: string, projectId: string) =>
-  call<{ code: string }>(`/api/systems/${id}/modules`, { method: "POST", body: JSON.stringify({ projectId }) }).then((b) => b.code);
+export const linkExisting = (id: string, projectId: string, kind: ModuleKind = "B") =>
+  call<{ code: string }>(`/api/systems/${id}/modules`, { method: "POST", body: JSON.stringify({ projectId, kind }) }).then((b) => b.code);
 
-export const addNewModule = (id: string, name: string) =>
-  call<{ projectId: string; code: string }>(`/api/systems/${id}/modules/new`, { method: "POST", body: JSON.stringify({ name }) });
+export const addNewModule = (id: string, name: string, kind: ModuleKind = "B") =>
+  call<{ projectId: string; code: string }>(`/api/systems/${id}/modules/new`, { method: "POST", body: JSON.stringify({ name, kind }) });
 
 export const unlinkModule = (id: string, projectId: string) =>
   call<{ ok: true }>(`/api/systems/${id}/modules/${projectId}`, { method: "DELETE" });

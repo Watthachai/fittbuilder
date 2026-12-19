@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canUnlink, codeOf, frameDiffers, frameOf, sendMode, systemBlock, systemProblem, usesKit, withFrame , missingFromFrame } from "@/lib/systems";
+import { canUnlink, codeOf, frameDiffers, frameOf, kindOf, sendMode, systemBlock, systemProblem, usesKit, withFrame , missingFromFrame } from "@/lib/systems";
 import type { SystemInfo } from "@/lib/systems";
 
 /**
@@ -82,6 +82,15 @@ describe("consult modules (C)", () => {
   it("are added like any module once B-01 has been sent, and wait for it like any module", () => {
     expect(sendMode(withConsult({ p1: true }), "c1")).toEqual({ kind: "add-module", code: "C-01" });
     expect(sendMode(withConsult({}), "c1")).toEqual({ kind: "blocked", reason: "ต้องส่ง B-01 ก่อน" });
+  });
+
+  it("are asked for by kind in a request: B when none is given, nothing else accepted", () => {
+    expect(kindOf(undefined)).toBe("B");
+    expect(kindOf("B")).toBe("B");
+    expect(kindOf("C")).toBe("C");
+    expect(kindOf("c")).toBeNull();
+    expect(kindOf("D")).toBeNull();
+    expect(kindOf(3)).toBeNull();
   });
 
   it("pass the check before a send, and other letters do not", () => {

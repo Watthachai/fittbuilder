@@ -1,5 +1,6 @@
 import "server-only";
 import { getAdminUser } from "./admin-server";
+import { kindOf, type ModuleKind } from "./systems";
 import { SystemError } from "./systems-server";
 
 /**
@@ -19,9 +20,25 @@ export function answerError(e: unknown): Response {
   return Response.json({ error: "ทำรายการไม่สำเร็จ ลองอีกครั้ง" }, { status: 500 });
 }
 
-/** A JSON body's string field, or "" when it is missing. */
-export async function field(request: Request, name: string): Promise<string> {
-  const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+/** A request's JSON body, read once ({} when there is none). */
+export async function bodyOf(request: Request): Promise<Record<string, unknown>> {
+  return ((await request.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
+}
+
+/** A body's string field, or "" when it is missing. */
+export function text(body: Record<string, unknown>, name: string): string {
   const v = body[name];
   return typeof v === "string" ? v : "";
+}
+
+/** The module kind a body asks for ("B" when none); anything else is refused. */
+export function kindIn(body: Record<string, unknown>): ModuleKind {
+  const kind = kindOf(body.kind);
+  if (!kind) throw new SystemError(400, "ประเภทโมดูลไม่ถูกต้อง (ใช้ B หรือ C)");
+  return kind;
+}
+
+/** A JSON body's string field, or "" when it is missing. */
+export async function field(request: Request, name: string): Promise<string> {
+  return text(await bodyOf(request), name);
 }
